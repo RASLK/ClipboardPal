@@ -119,6 +119,8 @@ internal static class Program
     }
 
     /// <summary>A secondary launcher has no dispatcher or desktop services. Wait only for its bounded reply.</summary>
+    /// <param name="profile">Key of the desktop that should receive the command</param>
+    /// <param name="command">Requested desktop action</param>
     private static void Forward(string profile, DesktopCommand command)
     {
         var reply = DesktopActivation.ForwardAsync(DesktopLaunch.PipeName(profile), command).GetAwaiter().GetResult();
@@ -132,6 +134,7 @@ internal static class Program
     }
 
     /// <summary>Allow a Windows GUI executable to answer its invoking terminal without opening a new console.</summary>
+    /// <param name="message">Fixed message for the invoking terminal</param>
     internal static void WriteLaunchResult(string message)
     {
         if (OperatingSystem.IsWindows() && GetStdHandle(-11) is 0 or -1)
@@ -142,16 +145,21 @@ internal static class Program
     }
 
     /// <summary>Check for a preexisting standard output handle, including redirection.</summary>
+    /// <param name="standardHandle">Windows standard stream identifier</param>
+    /// <returns>Current native handle or an absent or invalid handle marker</returns>
     [DllImport("kernel32.dll")]
     private static extern nint GetStdHandle(int standardHandle);
 
     /// <summary>Join the initiating console only for an explicit CLI response.</summary>
+    /// <param name="processId">Process owning the requested console</param>
+    /// <returns>True if the console was attached</returns>
     [DllImport("kernel32.dll")]
     private static extern bool AttachConsole(uint processId);
 
     /// <summary>
     /// Configures Avalonia platform detection, fonts, and background-style macOS startup
     /// </summary>
+    /// <returns>Builder configured for the current desktop platform</returns>
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
@@ -162,7 +170,9 @@ internal static class Program
             .AfterPlatformServicesSetup(_ =>
             {
                 if (OperatingSystem.IsMacOS())
+                {
                     MacStartupActivation.PreserveForegroundDuringLaunch();
+                }
             })
             .WithInterFont();
 
@@ -185,7 +195,9 @@ internal static class Program
                 : $"  [fail] {engine.Name}: {problem}");
 
             if (samplePath is null || problem is not null)
+            {
                 continue;
+            }
 
             var attempt = engine.RecognizeAsync(samplePath, CancellationToken.None).GetAwaiter().GetResult();
             var preview = attempt.Text is { Length: > 0 } t

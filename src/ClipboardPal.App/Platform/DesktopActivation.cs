@@ -41,9 +41,13 @@ internal enum DesktopState : byte
 }
 
 /// <summary>Reports a dispatch result. Acceptance of a capture does not imply a successful save.</summary>
+/// <param name="Result">Outcome acknowledged by the desktop dispatcher</param>
+/// <param name="State">State flags returned for a status query</param>
 internal readonly record struct ActivationReply(ActivationResult Result, DesktopState State = DesktopState.None)
 {
     /// <summary>Produce fixed CLI text, never echo data received from a pipe or a user profile.</summary>
+    /// <param name="command">Command that produced this reply</param>
+    /// <returns>Fixed terminal message for the caller</returns>
     internal string Describe(DesktopCommand command) => Result switch
     {
         ActivationResult.Accepted when command == DesktopCommand.Status =>
@@ -62,9 +66,14 @@ internal readonly record struct ActivationReply(ActivationResult Result, Desktop
 }
 
 /// <summary>The absolute deadline travels with the command all the way to the UI thread.</summary>
+/// <param name="Command">Requested desktop action</param>
+/// <param name="Deadline">Last valid monotonic tick for the command</param>
 internal readonly record struct ActivationRequest(DesktopCommand Command, long Deadline)
 {
     /// <summary>A suspended process can resume its UI before cancellation callbacks have had a chance to run.</summary>
+    /// <param name="handle">UI handler invoked only for a current request</param>
+    /// <param name="token">Cancellation requested by the activation listener</param>
+    /// <returns>Dispatch reply or an unconfirmed result if the request expired</returns>
     internal ActivationReply Deliver(Func<DesktopCommand, ActivationReply> handle, CancellationToken token) =>
         token.IsCancellationRequested || Environment.TickCount64 >= Deadline ? default : handle(Command);
 }
@@ -77,6 +86,8 @@ internal static class DesktopLaunch
     internal static string CurrentProfileKey => Profile.Value;
 
     /// <summary>Identify the same directory through link aliases, including an as-yet uncreated leaf.</summary>
+    /// <param name="root">Selected profile directory</param>
+    /// <returns>Stable key for the resolved path</returns>
     internal static string ProfileKey(string root)
     {
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
@@ -85,6 +96,8 @@ internal static class DesktopLaunch
     }
 
     /// <summary>Resolve existing ancestors first. Do not create a directory during a status query.</summary>
+    /// <param name="directory">Directory whose existing ancestors may be aliases</param>
+    /// <returns>Physical path with missing descendants appended in order</returns>
     private static string ResolveDirectory(DirectoryInfo directory)
     {
         var missing = new Stack<string>();
@@ -102,6 +115,8 @@ internal static class DesktopLaunch
     }
 
     /// <summary>Process each directory component, since a junction may also be above the profile itself.</summary>
+    /// <param name="directory">Existing Windows directory to resolve</param>
+    /// <returns>Path after following junctions and symbolic links</returns>
     private static string ResolveWindowsLinks(DirectoryInfo directory)
     {
         var root = directory.Root.FullName;
@@ -116,6 +131,8 @@ internal static class DesktopLaunch
     }
 
     /// <summary>Resolve symbolic links and filesystem casing with the operating system's own path semantics.</summary>
+    /// <param name="path">Existing Unix directory to resolve</param>
+    /// <returns>Canonical path or the original spelling if the system could not resolve it</returns>
     private static string RealPath(string path)
     {
         var result = realpath(path, 0);
@@ -134,14 +151,19 @@ internal static class DesktopLaunch
     }
 
     /// <summary>Request a heap-allocated canonical name for an existing POSIX directory.</summary>
+    /// <param name="path">Existing UTF-8 path</param>
+    /// <param name="resolved">Output buffer, or zero to allocate one</param>
+    /// <returns>Canonical path buffer or zero on failure</returns>
     [DllImport("libc")]
     private static extern nint realpath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, nint resolved);
 
     /// <summary>Release the buffer allocated by realpath.</summary>
+    /// <param name="buffer">Buffer returned by realpath</param>
     [DllImport("libc")]
     private static extern void free(nint buffer);
 
     /// <summary>Separate user namespaces even when two users refer to the same shared directory.</summary>
+    /// <returns>Effective Unix user identifier</returns>
     [DllImport("libc")]
     private static extern uint geteuid();
 
@@ -151,11 +173,15 @@ internal static class DesktopLaunch
     internal static string UnixIdentity(string key) => $"{geteuid()}-{key[..24]}";
 
     /// <summary>Use a short absolute socket name independent of the launching terminal's temporary directory.</summary>
+    /// <param name="key">Profile identity shared by both processes</param>
+    /// <returns>Local pipe name for the current user and profile</returns>
     internal static string PipeName(string key) => OperatingSystem.IsWindows()
         ? $"cp1-{key[..24]}"
         : $"/tmp/clipboardpal-{UnixIdentity(key)}.sock";
 
     /// <summary>A status probe is always read-only. Keep the existing precedence of UI flags.</summary>
+    /// <param name="args">Application arguments after the executable name</param>
+    /// <returns>Highest-priority recognized desktop command</returns>
     internal static DesktopCommand Parse(string[] args)
     {
         if (args.Contains("--status", StringComparer.OrdinalIgnoreCase))
@@ -175,6 +201,13 @@ internal static class DesktopLaunch
     }
 
     /// <summary>Opening a launcher must not end a recording, replace OCR or toggle a visible panel off.</summary>
+    /// <param name="command">Requested desktop action</param>
+    /// <param name="state">Current state flags for this desktop</param>
+    /// <param name="stopping">Whether the application has begun shutdown</param>
+    /// <param name="showPanel">Opens the history panel</param>
+    /// <param name="showSettings">Opens the settings window</param>
+    /// <param name="startCapture">Starts the screenshot editor</param>
+    /// <returns>Dispatch outcome and any requested state flags</returns>
     internal static ActivationReply Dispatch(DesktopCommand command, DesktopState state, bool stopping,
         Action showPanel, Action showSettings, Action startCapture)
     {
@@ -226,12 +259,18 @@ internal sealed class DesktopActivation : IAsyncDisposable
     private readonly Task _loop;
 
     /// <summary>Start a single sequential listener, independent of the Avalonia synchronization context.</summary>
+    /// <param name="name">Local endpoint for this user and profile</param>
+    /// <param name="dispatch">Cancellable handoff to the UI owner</param>
     internal DesktopActivation(string name, Func<ActivationRequest, CancellationToken, Task<ActivationReply>> dispatch)
     {
         _loop = Task.Run(() => ServeAsync(name, dispatch, _stop.Token));
     }
 
     /// <summary>Connect until the owner is ready. Never repeat a command after the first write.</summary>
+    /// <param name="name">Activation endpoint of the existing desktop</param>
+    /// <param name="command">Action requested by the secondary process</param>
+    /// <param name="cancellationToken">Token that aborts connection or reply processing</param>
+    /// <returns>Acknowledged outcome or an unconfirmed result when delivery cannot be verified</returns>
     internal static async Task<ActivationReply> ForwardAsync(string name, DesktopCommand command,
         CancellationToken cancellationToken = default)
     {
@@ -240,8 +279,12 @@ internal sealed class DesktopActivation : IAsyncDisposable
         var expires = Environment.TickCount64 + RequestMs;
         try
         {
-            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, Options,
-                TokenImpersonationLevel.Identification);
+            await using var pipe = new NamedPipeClientStream(
+                serverName: ".",
+                pipeName: name,
+                direction: PipeDirection.InOut,
+                options: Options,
+                impersonationLevel: TokenImpersonationLevel.Identification);
             await pipe.ConnectAsync(RequestMs, limit.Token).ConfigureAwait(false);
             byte[] request = new byte[9];
             request[0] = (byte)command;
@@ -260,6 +303,9 @@ internal sealed class DesktopActivation : IAsyncDisposable
     }
 
     /// <summary>Own the endpoint until shutdown. A bad or abandoned request must not strand the next client.</summary>
+    /// <param name="name">Name on which to listen for same-user clients</param>
+    /// <param name="dispatch">Handoff to the UI owner</param>
+    /// <param name="stop">Desktop shutdown token</param>
     private static async Task ServeAsync(string name, Func<ActivationRequest, CancellationToken, Task<ActivationReply>> dispatch,
         CancellationToken stop)
     {
@@ -267,7 +313,12 @@ internal sealed class DesktopActivation : IAsyncDisposable
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, Options);
+                await using var pipe = new NamedPipeServerStream(
+                    pipeName: name,
+                    direction: PipeDirection.InOut,
+                    maxNumberOfServerInstances: 1,
+                    transmissionMode: PipeTransmissionMode.Byte,
+                    options: Options);
                 // Keep the native listening socket alive. Disposing it after a request drops
                 // clients that connected while the previous action was on the UI thread.
                 while (!stop.IsCancellationRequested)
@@ -301,6 +352,9 @@ internal sealed class DesktopActivation : IAsyncDisposable
     }
 
     /// <summary>Bound time in the pipe and the UI queue by the originating process's monotonic deadline.</summary>
+    /// <param name="pipe">Connected activation stream</param>
+    /// <param name="dispatch">Cancellable desktop handler</param>
+    /// <param name="limit">Request deadline linked to desktop shutdown</param>
     private static async Task ReplyAsync(Stream pipe, Func<ActivationRequest, CancellationToken, Task<ActivationReply>> dispatch,
         CancellationTokenSource limit)
     {

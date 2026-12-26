@@ -33,7 +33,11 @@ internal sealed class DesktopOwner(string profile, string userHome)
                 throw new IOException("A local home directory is required for profile ownership.");
             }
             var state = OperatingSystem.IsMacOS()
-                ? Path.Combine(userHome, "Library", "Application Support", "ClipboardPal Owners")
+                ? Path.Combine(
+                    path1: userHome,
+                    path2: "Library",
+                    path3: "Application Support",
+                    path4: "ClipboardPal Owners")
                 : Path.Combine(userHome, ".local", "state", "ClipboardPal", "owners");
             return Path.Combine(state, DesktopLaunch.UnixIdentity(profile));
         }
@@ -45,7 +49,11 @@ internal sealed class DesktopOwner(string profile, string userHome)
     {
         if (OperatingSystem.IsWindows())
         {
-            var owner = new Mutex(false, $"ClipboardPal.{profile}", WindowsScope, out var created);
+            var owner = new Mutex(
+                initiallyOwned: false,
+                name: $"ClipboardPal.{profile}",
+                options: WindowsScope,
+                createdNew: out var created);
             if (created)
             {
                 return owner;
