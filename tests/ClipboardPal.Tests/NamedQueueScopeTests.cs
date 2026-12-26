@@ -35,9 +35,16 @@ public sealed partial class PanelInteractionTests
                 ClipItem[] defaultOrder = [last, defaultOnly, first];
                 var defaultPositions = defaultOrder.Select(item => item.QueuePosition).ToArray();
 
-                var queue = new ClipList(Guid.NewGuid(), "A", ClipListKind.Queue,
-                    [last.Id, cards[1].Id, cards[2].Id, first.Id]);
-                var otherQueue = new ClipList(Guid.NewGuid(), "B", ClipListKind.Queue, [first.Id, last.Id]);
+                var queue = new ClipList(
+                    Id: Guid.NewGuid(),
+                    Name: "A",
+                    Kind: ClipListKind.Queue,
+                    ItemIds: [last.Id, cards[1].Id, cards[2].Id, first.Id]);
+                var otherQueue = new ClipList(
+                    Id: Guid.NewGuid(),
+                    Name: "B",
+                    Kind: ClipListKind.Queue,
+                    ItemIds: [first.Id, last.Id]);
                 Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, queue, token)).Status);
                 Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, otherQueue, token)).Status);
 
@@ -97,7 +104,11 @@ public sealed partial class PanelInteractionTests
             var first = model.Items[1];
             var second = model.Items[2];
             model.ToggleQueueCommand.Execute(defaultClip);
-            var queue = new ClipList(Guid.NewGuid(), "A", ClipListKind.Queue, [second.Id, first.Id]);
+            var queue = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "A",
+                Kind: ClipListKind.Queue,
+                ItemIds: [second.Id, first.Id]);
 
             Assert.True(model.OpenNamedQueue(queue));
             model.SetSpaceCommand.Execute(PanelSpace.History);
@@ -121,8 +132,15 @@ public sealed partial class PanelInteractionTests
             Assert.Empty(model.SearchText);
             Assert.Equal([second, first], model.FilteredItems);
 
-            var savedSearch = new SavedSearchCriteria(PanelSpace.Queue, "000", null, null,
-                TodayOnly: false, PinnedOnly: false, UseRegex: false, CaseSensitive: false);
+            var savedSearch = new SavedSearchCriteria(
+                Space: PanelSpace.Queue,
+                Text: "000",
+                Source: null,
+                Type: null,
+                TodayOnly: false,
+                PinnedOnly: false,
+                UseRegex: false,
+                CaseSensitive: false);
             Assert.True(model.ApplySavedSearch(savedSearch));
             await model.AwaitSearchAsync(token);
             Assert.Equal(PanelSpace.Queue, model.Space);
@@ -139,8 +157,16 @@ public sealed partial class PanelInteractionTests
             var shared = model.Items[0];
             var onlyInA = model.Items[1];
             var onlyInB = model.Items[2];
-            var queueA = new ClipList(Guid.NewGuid(), "A", ClipListKind.Queue, [shared.Id, onlyInA.Id]);
-            var queueB = new ClipList(Guid.NewGuid(), "B", ClipListKind.Queue, [onlyInB.Id, shared.Id]);
+            var queueA = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "A",
+                Kind: ClipListKind.Queue,
+                ItemIds: [shared.Id, onlyInA.Id]);
+            var queueB = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "B",
+                Kind: ClipListKind.Queue,
+                ItemIds: [onlyInB.Id, shared.Id]);
 
             Assert.True(model.OpenNamedQueue(queueA));
             model.SearchText = "001";
@@ -170,7 +196,11 @@ public sealed partial class PanelInteractionTests
             using var releaseWrite = new ManualResetEventSlim();
             var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cards = SampleCards(3);
-            var queue = new ClipList(Guid.NewGuid(), "A", ClipListKind.Queue, [cards[2].Id, cards[0].Id]);
+            var queue = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "A",
+                Kind: ClipListKind.Queue,
+                ItemIds: [cards[2].Id, cards[0].Id]);
             var store = new HistoryStore();
             var write = store.SaveAsync(WaitForRelease(), timeout.Token);
             MainViewModel? model = null;
@@ -178,8 +208,16 @@ public sealed partial class PanelInteractionTests
             {
                 await writeStarted.Task.WaitAsync(timeout.Token);
                 var platform = new Platform(holdSearchResults: false);
-                model = new MainViewModel(store, new AppSettings(), new ClipQueueService(),
-                    platform, platform, platform, platform, platform, new LocalizationService());
+                model = new MainViewModel(
+                    store: store,
+                    settings: new AppSettings(),
+                    queue: new ClipQueueService(),
+                    linkPreview: platform,
+                    ocr: platform,
+                    sound: platform,
+                    tray: platform,
+                    dispatcher: platform,
+                    l10n: new LocalizationService());
 
                 Assert.False(model.HistoryLoaded.IsCompleted);
                 Assert.True(model.OpenNamedQueue(queue));

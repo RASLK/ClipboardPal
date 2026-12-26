@@ -48,7 +48,9 @@ public sealed partial class PanelInteractionTests
     /// <summary>Publishes a queue move while the start of the virtualized collection is outside the viewport.</summary>
     [Fact]
     public Task FilteredQueueMoveFromOffscreenEndRestoresTheFirstCard() =>
-        WithPanelAsync(SampleCards(60), async (window, model, _, platform, token) =>
+        WithPanelAsync(
+            samples: SampleCards(60),
+            test: async (window, model, _, platform, token) =>
         {
             foreach (var clip in model.Items.ToArray())
             {
@@ -70,7 +72,11 @@ public sealed partial class PanelInteractionTests
                 var selected = model.FilteredItems.Last();
                 Assert.True(selected.IsSelected);
                 Assert.Null(cards.ContainerFromIndex(0));
-                Press(window, Key.Home, PhysicalKey.Home, RawInputModifiers.Alt);
+                Press(
+                    window: window,
+                    key: Key.Home,
+                    physicalKey: PhysicalKey.Home,
+                    modifiers: RawInputModifiers.Alt);
                 Assert.True(model.IsSearching);
                 while (model.IsSearching)
                 {
@@ -83,5 +89,7 @@ public sealed partial class PanelInteractionTests
             }
             Assert.Empty(platform.CopiedText);
             Assert.Equal(0, platform.PasteCount);
-        }, holdSearchResults: true, budget: TimeSpan.FromSeconds(25));
+        },
+            holdSearchResults: true,
+            budget: TimeSpan.FromSeconds(25));
 }
