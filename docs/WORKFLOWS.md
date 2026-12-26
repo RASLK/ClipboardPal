@@ -164,7 +164,9 @@ Use the [eight goals](RELEASE-GOALS.ru.md) to review product behavior and the [r
 | Workspaces | Replace an item under a palette command, reset collection filters and remove membership. Enter cannot copy the replacement until selected. History retains the card. | ContextPalette, ClipCollectionPanel, SpaceSearch |
 | Privacy | Restore old and protected archives. Interrupt a read, truncate data and try a wrong password. Only a verified new profile may become visible. | ProtectedHistoryTransfer, HistoryArchiveProtected, PasswordProtection |
 | Appearance | Change density, orientation and theme during selection, queue feedback or preview. Reduced motion shows the final state. Hit targets remain usable. | PanelDensityAndEffects, PanelRecycling, PanelMode |
-| Transfer | Use two isolated histories, a temporary file, loopback TLS and an in-memory HTTPS handler. Exercise refusal, expired data, duplicate, full history, password retry and unknown upload outcome. | ClipExchange, LanExchange |
+| Transfer | Use two isolated histories, a temporary file, direct pairing and WebDAV. Exercise refusal, expired data, duplicate, full history, password retry and unknown upload outcome. | ClipExchange, LanExchange, [WebDAV over loopback HTTPS](../tests/linux/webdav/Program.cs) |
+
+On Linux, run [`bash tests/linux/webdav-smoke.sh`](../tests/linux/webdav-smoke.sh) at the repository root. It starts Kestrel on IPv4 loopback and uses the production HTTP client. A first process must reject an unknown certificate before sending any HTTP request. A second process trusts its temporary certificate and must send exactly four requests. The server creates the encrypted object, rejects an overwrite, streams the original back in chunks and returns a redirect that the client must decline.
 
 ## Separate extensions
 

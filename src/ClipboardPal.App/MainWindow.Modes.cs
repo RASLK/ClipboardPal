@@ -438,7 +438,7 @@ public partial class MainWindow
             return null;
         }
 
-        using var stream = File.OpenRead(managedPath);
+        using var stream = ImagePreview.OpenSource(managedPath);
         return ImagePreview.Decode(stream, MaxPreviewPixels, token);
     }
 

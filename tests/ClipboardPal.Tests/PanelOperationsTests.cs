@@ -1,4 +1,5 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -224,17 +225,30 @@ public sealed partial class PanelInteractionTests
             var oldRequest = window.StartRegionOcrAsync(model.FilteredItems[0]);
             window.HidePanel();
             window.ShowPanel();
-            // Start the next request before the UI can run the cancelled request's finally block.
+            // Admit the next request in the same dispatcher turn as the reopen, while the old read is still pending.
             var nextRequest = window.StartRegionOcrAsync(model.FilteredItems[0]);
-            Assert.Empty(reads);
-            nextRead.SetResult(image);
+            var handoff = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.PropertyChanged += ObservePickerHandoff;
             try
             {
-                while (window.RegionPicker is null)
+                Assert.Empty(reads);
+                // Headless posts deactivation and activation to Input. Release pixels once the reopened panel owns focus.
+                await SettleLayoutAsync(window);
+                Assert.True(window.IsVisible);
+                Assert.True(window.IsActive);
+                Assert.True(platform.PanelVisible);
+                Assert.False(nextRequest.IsCompleted, "The new region request ended before its image became available.");
+                nextRead.SetResult(image);
+
+                var finished = await Task.WhenAny(handoff.Task, nextRequest).WaitAsync(token);
+                if (finished == nextRequest)
                 {
-                    await Task.Delay(10, token);
+                    await nextRequest;
+                    Assert.Fail("The new region request ended before opening its picker.");
                 }
-                var picker = window.RegionPicker;
+                var picker = Assert.IsType<RegionPickerWindow>(window.RegionPicker);
+                Assert.True(picker.IsVisible);
+                Assert.False(oldRead.Task.IsCompleted);
                 oldRead.SetResult(image);
                 await oldRequest.WaitAsync(token);
                 Assert.Same(picker, window.RegionPicker);
@@ -244,10 +258,23 @@ public sealed partial class PanelInteractionTests
             }
             finally
             {
+                window.PropertyChanged -= ObservePickerHandoff;
+                nextRead.TrySetCanceled();
                 oldRead.TrySetResult(image);
                 window.RegionPicker?.Close();
             }
             await nextRequest.WaitAsync(token);
+
+            /// <summary>Signals when the reopened panel yields to the picker on the UI dispatcher.</summary>
+            /// <param name="sender">Panel raising the visibility change</param>
+            /// <param name="change">Property change that marks the panel as hidden</param>
+            void ObservePickerHandoff(object? sender, AvaloniaPropertyChangedEventArgs change)
+            {
+                if (change.Property == Visual.IsVisibleProperty && !window.IsVisible)
+                {
+                    handoff.TrySetResult();
+                }
+            }
         },
             panelDiagnostics: diagnostics,
             readRegionImage: (_, _) => reads.Dequeue());

@@ -16,6 +16,9 @@ public sealed class ThumbnailTests
         var session = HeadlessTestHost.For<FeedbackRenderTests.RenderApplication>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var folder = Directory.CreateTempSubdirectory("clip-thumbs-");
+        var cache = new ThumbnailCache(0);
+        var readers = new List<Task>();
+        var closing = false;
         try
         {
             var red = CreatePng(folder, "old", SKColors.Red, 1400, 900);
@@ -24,7 +27,15 @@ public sealed class ThumbnailTests
             await File.WriteAllTextAsync(bad, "not a PNG", timeout.Token);
             await session.Dispatch<bool>(async () =>
             {
-                var image = new ClipThumbnail { ThumbnailPath = red };
+                var image = new ClipThumbnail { ThumbnailPath = red, ReadThumbnail = Read };
+                var published = new TaskCompletionSource<Bitmap>(TaskCreationOptions.RunContinuationsAsynchronously);
+                image.PropertyChanged += (_, change) =>
+                {
+                    if (change.Property == Image.SourceProperty && image.ThumbnailPath == blue && image.Source is Bitmap source)
+                    {
+                        published.TrySetResult(source);
+                    }
+                };
                 var window = new Window { Width = 160, Height = 200, Content = image };
                 window.Show();
                 try
@@ -35,11 +46,8 @@ public sealed class ThumbnailTests
                         image.ThumbnailPath = red;
                     }
                     image.ThumbnailPath = blue;
-                    while (image.Source is null)
-                    {
-                        await Task.Delay(10, timeout.Token);
-                    }
-                    var final = Assert.IsType<Bitmap>(image.Source);
+                    var final = await published.Task.WaitAsync(timeout.Token);
+                    Assert.Same(final, image.Source);
                     Assert.Equal(new PixelSize(20, 400), final.PixelSize);
                     using var output = new MemoryStream();
                     final.Save(output);
@@ -57,7 +65,64 @@ public sealed class ThumbnailTests
                     window.Close();
                 }
                 return true;
-            }, timeout.Token);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            lock (readers)
+            {
+                closing = true;
+            }
+            await Task.WhenAll(readers).WaitAsync(TimeSpan.FromSeconds(5));
+            folder.Delete(recursive: true);
+        }
+
+        /// <summary>Tracks active readers and prevents late decoder calls from reopening a fixture at teardown.</summary>
+        /// <param name="path">Fixture image requested by the card</param>
+        /// <param name="token">Token cancelled when the request is superseded or the card detaches</param>
+        /// <returns>The display lease, or null once teardown has begun</returns>
+        ThumbnailCache.Lease? Read(string path, CancellationToken token)
+        {
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (readers)
+            {
+                if (closing)
+                {
+                    return null;
+                }
+                readers.Add(completed.Task);
+            }
+            try
+            {
+                return cache.Get(path, token);
+            }
+            finally
+            {
+                completed.SetResult();
+            }
+        }
+    }
+
+    /// <summary>A thumbnail read must allow history cleanup to remove its source file during decoding.</summary>
+    [Fact]
+    public async Task SourceFileCanBeDeletedDuringThumbnailDecode()
+    {
+        var session = HeadlessTestHost.For<FeedbackRenderTests.RenderApplication>();
+        var folder = Directory.CreateTempSubdirectory("clip-retired-thumbnail-");
+        try
+        {
+            var path = CreatePng(folder, "retired", SKColors.Red, 64, 32);
+            await session.Dispatch(() =>
+            {
+                var cache = new ThumbnailCache(0, (stream, size, token) =>
+                {
+                    File.Delete(path);
+                    return ImagePreview.Decode(stream, size, token);
+                });
+                using var lease = Assert.IsType<ThumbnailCache.Lease>(cache.Get(path));
+                Assert.Equal(new PixelSize(64, 32), lease.Image.PixelSize);
+                Assert.False(File.Exists(path));
+            }, CancellationToken.None);
         }
         finally
         {

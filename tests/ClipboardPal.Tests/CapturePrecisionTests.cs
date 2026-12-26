@@ -403,11 +403,30 @@ public sealed class CapturePrecisionTests
                 {
                     Click(window, editor, "RecordingGoal");
                 }
-                Click(window, editor, command);
-                Assert.False(window.IsVisible);
-                if (!changeDuringRead)
+                // MouseUp can drain dispatcher jobs before returning, including the compositor delay.
+                // Move on the actual hide so the pre-read case cannot turn into a mid-read change.
+                var hidden = false;
+                EventHandler<AvaloniaPropertyChangedEventArgs> onHide = (_, args) =>
                 {
-                    window.Position = new PixelPoint(160, 0);
+                    if (args.Property == Visual.IsVisibleProperty && !window.IsVisible)
+                    {
+                        hidden = true;
+                        if (!changeDuringRead)
+                        {
+                            window.Position = new PixelPoint(160, 0);
+                        }
+                    }
+                };
+                window.PropertyChanged += onHide;
+                try
+                {
+                    Click(window, editor, command);
+                    Assert.True(hidden);
+                    Assert.False(window.IsVisible);
+                }
+                finally
+                {
+                    window.PropertyChanged -= onHide;
                 }
                 return Task.CompletedTask;
             });

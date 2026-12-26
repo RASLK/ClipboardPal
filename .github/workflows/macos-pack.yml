@@ -31,7 +31,7 @@ jobs:
       matrix:
         include:
           - rid: osx-arm64
-            os: macos-15
+            os: macos-26
             arch: arm64
             asset_stem: macos-arm64
           - rid: osx-x64

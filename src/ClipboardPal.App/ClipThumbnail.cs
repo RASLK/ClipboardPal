@@ -123,7 +123,8 @@ public sealed class ClipThumbnail : Image
 
 /// <summary>LRU by decoded pixel cost. The cache and each displayed card own independent references.</summary>
 /// <param name="budget">Maximum retained cost of decoded cache entries in bytes</param>
-internal sealed class ThumbnailCache(long budget)
+/// <param name="decode">Decoder for the opened file and requested size limit</param>
+internal sealed class ThumbnailCache(long budget, Func<Stream, int, CancellationToken, Bitmap?>? decode = null)
 {
     /// <summary>Holds the bitmap and pixel cost until its cache and display references are released.</summary>
     /// <param name="path">Source path used for eviction</param>
@@ -190,9 +191,12 @@ internal sealed class ThumbnailCache(long budget)
             }
         }
 
-        using var stream = File.OpenRead(path);
-        // A 2x card is 400 pixels wide. Bound height too for very tall screenshots.
-        var bitmap = ImagePreview.Decode(stream, 400, cancellationToken);
+        Bitmap? bitmap;
+        using (var stream = ImagePreview.OpenSource(path))
+        {
+            // A 2x card is 400 pixels wide. Bound height too for very tall screenshots.
+            bitmap = (decode ?? ImagePreview.Decode)(stream, 400, cancellationToken);
+        }
         if (bitmap is null)
         {
             return null;
@@ -244,6 +248,12 @@ internal sealed class ThumbnailCache(long budget)
 /// <summary>Decodes a bounded bitmap for use in a preview surface.</summary>
 internal static class ImagePreview
 {
+    /// <summary>Allow history cleanup to retire a PNG while an in-flight preview finishes reading it.</summary>
+    /// <param name="path">Path to the source image selected for display</param>
+    /// <returns>A read-only stream owned by the decoder's caller</returns>
+    internal static FileStream OpenSource(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
     /// <summary>
     /// Scales the longest side down to the requested bound, keeping both dimensions at least one pixel
     /// </summary>

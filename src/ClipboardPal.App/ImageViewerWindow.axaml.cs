@@ -102,7 +102,7 @@ public partial class ImageViewerWindow : Window
 
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = ImagePreview.OpenSource(path);
             _bitmap = new Bitmap(stream);
             Picture.Source = _bitmap;
             SizeText.Text = $"{_bitmap.PixelSize.Width} × {_bitmap.PixelSize.Height}";
