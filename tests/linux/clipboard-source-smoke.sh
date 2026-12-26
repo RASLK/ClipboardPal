@@ -104,7 +104,7 @@ xdotool windowactivate --sync "$private_window"
 
 # Keep the fixture independent of clipboard atom initialization on a cold X server.
 python3 "$fixture" init-atoms
-"$binary" --show-panel > "$work/app.log" 2>&1 &
+HOME="$work" "$binary" --show-panel > "$work/app.log" 2>&1 &
 app=$!
 children+=("$app")
 wait_for window_named ClipboardPal >/dev/null || fail 'ClipboardPal did not start.'

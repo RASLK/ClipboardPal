@@ -28,6 +28,7 @@ target.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
 target.arguments = ["--show-panel"]
 var environment = ProcessInfo.processInfo.environment
 environment["CLIPBOARDPAL_DATA_DIR"] = profile.path
+environment["HOME"] = profile.path
 target.environment = environment
 try target.run()
 

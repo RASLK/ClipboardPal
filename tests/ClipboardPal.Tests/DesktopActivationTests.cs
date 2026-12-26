@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using ClipboardPal.Platform;
+using Microsoft.Win32.SafeHandles;
 
 namespace ClipboardPal.Tests;
 
@@ -85,6 +87,19 @@ public sealed class DesktopActivationTests
             Assert.Equal(key, DesktopLaunch.ProfileKey(other));
             Directory.CreateDirectory(other);
             Assert.Equal(key, DesktopLaunch.ProfileKey(other));
+            var ownership = new DesktopOwner(key, sandbox.FullName);
+            using (var owner = ownership.TryAcquire())
+            {
+                Assert.NotNull(owner);
+                var canonical = Path.Combine(actual.FullName, "profile");
+                Directory.Move(canonical, Path.Combine(actual.FullName, "retired"));
+                Directory.CreateDirectory(canonical);
+                var replacement = DesktopLaunch.ProfileKey(canonical);
+                Assert.True(new DesktopOwner(replacement, sandbox.FullName).IsRunning());
+                using var second = new DesktopOwner(replacement, sandbox.FullName).TryAcquire();
+                Assert.Null(second);
+            }
+            Assert.False(ownership.IsRunning());
         }
         finally
         {
@@ -209,31 +224,167 @@ public sealed class DesktopActivationTests
         var root = Path.Combine(Path.GetTempPath(), $"ClipboardPal-status-{Guid.NewGuid():N}");
         var key = DesktopLaunch.ProfileKey(root);
         Assert.Equal(key, DesktopLaunch.ProfileKey(root + Path.DirectorySeparatorChar));
-        var absent = await ReadStatusAsync(root);
+        using var home = new SyntheticHome();
+        var ownership = new DesktopOwner(key, home.Path);
+        var absent = await ReadStatusAsync(root, home.Path);
         Assert.Equal(1, absent.ExitCode);
         Assert.Equal("ClipboardPal is not running.", absent.Output);
-        using var owner = new Mutex(
-            initiallyOwned: false,
-            name: $"ClipboardPal.{key}",
-            options: DesktopLaunch.OwnerOptions,
-            createdNew: out var created);
-        Assert.True(created);
-        await using var server = new DesktopActivation(DesktopLaunch.PipeName(key), (command, _) =>
-            Task.FromResult(command.Command == DesktopCommand.Status
-                ? new ActivationReply(ActivationResult.Accepted, DesktopState.Paused | DesktopState.Hook)
-                : default));
-        var running = await ReadStatusAsync(root);
-        Assert.Equal(0, running.ExitCode);
-        Assert.Contains("KeyboardHook=True", running.Output);
-        Assert.Contains("Paused=True", running.Output);
-        Assert.DoesNotContain(root, running.Output);
         Assert.False(Directory.Exists(root));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.False(Directory.Exists(ownership.UnixGuard));
+        }
+        using (var owner = ownership.TryAcquire())
+        {
+            Assert.NotNull(owner);
+            await using var server = new DesktopActivation(DesktopLaunch.PipeName(key), (command, _) =>
+                Task.FromResult(command.Command == DesktopCommand.Status
+                    ? new ActivationReply(ActivationResult.Accepted, DesktopState.Paused | DesktopState.Hook)
+                    : default));
+            var running = await ReadStatusAsync(root, home.Path);
+            Assert.Equal(0, running.ExitCode);
+            Assert.Contains("KeyboardHook=True", running.Output);
+            Assert.Contains("Paused=True", running.Output);
+            Assert.DoesNotContain(root, running.Output);
+            Assert.False(Directory.Exists(root));
+            using var duplicate = ownership.TryAcquire();
+            Assert.Null(duplicate);
+        }
+        Assert.Equal(absent, await ReadStatusAsync(root, home.Path));
+        Assert.False(Directory.Exists(root));
+        using var next = ownership.TryAcquire();
+        Assert.NotNull(next);
+    }
+
+    /// <summary>A read-only status check cannot masquerade as a desktop during concurrent startup.</summary>
+    [UnixOwnerFact]
+    public void SharedProbeIsNotAnOwner()
+    {
+        var key = DesktopLaunch.ProfileKey(Guid.NewGuid().ToString("N"));
+        using var home = new SyntheticHome();
+        var ownership = new DesktopOwner(key, home.Path);
+        using (var reader = Assert.IsType<SafeFileHandle>(ownership.TryAcquire()))
+        {
+            // Hold the exact shared probe operation past the startup deadline, without a timing race.
+            Assert.Equal(0, flock(reader, 1 | 4));
+            Assert.False(ownership.IsRunning());
+            Assert.Throws<IOException>(() => ownership.TryAcquire());
+        }
+        using var owner = ownership.TryAcquire();
+        Assert.NotNull(owner);
+    }
+
+    /// <summary>Model a paused Unix reader with an independent, kernel-enforced advisory lock.</summary>
+    /// <param name="handle">Descriptor of the synthetic guard</param>
+    /// <param name="operation">Nonblocking shared lock operation</param>
+    /// <returns>Zero when the descriptor has been downgraded to a reader</returns>
+    [DllImport("libc")]
+    private static extern int flock(SafeFileHandle handle, int operation);
+
+    /// <summary>A malformed guard cannot cause a second writer or create a profile through crash logging.</summary>
+    [UnixOwnerFact]
+    public async Task UnavailableUnixOwnerDoesNotCreateLogsOrReportAnAbsentDesktop()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ClipboardPal-status-{Guid.NewGuid():N}");
+        var key = DesktopLaunch.ProfileKey(root);
+        using var home = new SyntheticHome();
+        var ownership = new DesktopOwner(key, home.Path);
+        var guard = ownership.UnixGuard;
+        Directory.CreateDirectory(Path.GetDirectoryName(guard)!);
+        var target = Directory.CreateDirectory(Path.Combine(home.Path, "unrelated"));
+        Directory.CreateSymbolicLink(guard, target.FullName);
+        var failure = await ReadStatusAsync(root, home.Path);
+        Assert.Equal(2, failure.ExitCode);
+        Assert.Equal("ClipboardPal could not verify ownership of this profile.", failure.Output);
+        Assert.False(Directory.Exists(root));
+        Assert.Empty(target.EnumerateFileSystemInfos());
+        Assert.Throws<IOException>(() => ownership.TryAcquire());
+    }
+
+    /// <summary>A regular file in place of the profile must not prevent the owner from starting recovery.</summary>
+    [Fact]
+    public void OwnerCanStartWithoutOpeningTheProfile()
+    {
+        using var home = new SyntheticHome();
+        var profile = Path.Combine(home.Path, "unavailable");
+        File.WriteAllText(profile, "sentinel");
+        var ownership = new DesktopOwner(DesktopLaunch.ProfileKey(profile), home.Path);
+        using var owner = ownership.TryAcquire();
+        Assert.NotNull(owner);
+        Assert.True(ownership.IsRunning());
+        Assert.Equal("sentinel", File.ReadAllText(profile));
+    }
+
+    /// <summary>One writer survives a competing launch. Independent profiles can be active at the same time.</summary>
+    [Fact]
+    public async Task ConcurrentOwnersAreExclusivePerProfile()
+    {
+        var sandbox = Directory.CreateTempSubdirectory("clipboardpal-owners-");
+        try
+        {
+            var root = sandbox.CreateSubdirectory("profile").FullName;
+            var other = sandbox.CreateSubdirectory("other").FullName;
+            var key = DesktopLaunch.ProfileKey(root);
+            var otherKey = DesktopLaunch.ProfileKey(other);
+            var ownership = new DesktopOwner(key, sandbox.FullName);
+            var otherOwnership = new DesktopOwner(otherKey, sandbox.FullName);
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = Enumerable.Range(0, 8).Select(async _ =>
+            {
+                await start.Task;
+                return ownership.TryAcquire();
+            }).ToArray();
+            start.SetResult();
+            try
+            {
+                var results = await Task.WhenAll(attempts).WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Single(results, handle => handle is not null);
+                Assert.True(ownership.IsRunning());
+                using var independent = otherOwnership.TryAcquire();
+                Assert.NotNull(independent);
+            }
+            finally
+            {
+                foreach (var task in attempts.Where(task => task.IsCompletedSuccessfully))
+                {
+                    (await task)?.Dispose();
+                }
+            }
+            Assert.False(ownership.IsRunning());
+        }
+        finally
+        {
+            sandbox.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>Isolate ownership metadata from the actual user's home.</summary>
+    private sealed class SyntheticHome : IDisposable
+    {
+        private readonly DirectoryInfo _home = Directory.CreateTempSubdirectory("clipboardpal-home-");
+        public string Path => _home.FullName;
+
+        /// <summary>Clean up after the last synthetic desktop and its status process have stopped.</summary>
+        public void Dispose() => _home.Delete(recursive: true);
+    }
+
+    private sealed class UnixOwnerFactAttribute : FactAttribute
+    {
+        /// <summary>Report an explicit skip on platforms that do not use directory locks.</summary>
+        public UnixOwnerFactAttribute()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Skip = "Requires Unix directory locking.";
+            }
+        }
     }
 
     /// <summary>Run only the console status probe. Drain both streams without reporting arbitrary output.</summary>
     /// <param name="root">Isolated profile path passed to the status process</param>
+    /// <param name="home">Synthetic home shared with the test owner</param>
     /// <returns>Status process exit code and trimmed standard output</returns>
-    private static async Task<(int ExitCode, string Output)> ReadStatusAsync(string root)
+    private static async Task<(int ExitCode, string Output)> ReadStatusAsync(string root, string home)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -246,7 +397,9 @@ public sealed class DesktopActivationTests
         start.Environment["CLIPBOARDPAL_DATA_DIR"] = root;
         if (!OperatingSystem.IsWindows())
         {
+            start.Environment["HOME"] = home;
             start.Environment["TMPDIR"] = "/tmp";
+            start.Environment["XDG_RUNTIME_DIR"] = home;
         }
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();

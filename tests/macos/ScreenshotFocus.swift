@@ -106,7 +106,7 @@ struct ScreenshotFocus {
         launch.addsToRecentItems = false
         launch.createsNewApplicationInstance = true
         launch.arguments = ["--screenshot"]
-        launch.environment = ["CLIPBOARDPAL_DATA_DIR": profile.path, "TMPDIR": profile.path]
+        launch.environment = ["CLIPBOARDPAL_DATA_DIR": profile.path, "TMPDIR": profile.path, "HOME": profile.path]
         let clipboardPal: NSRunningApplication
         do {
             clipboardPal = try await workspace.openApplication(at: bundleURL, configuration: launch)

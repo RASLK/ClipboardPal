@@ -8,7 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 env -u DISPLAY -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 NO_AT_BRIDGE=1 \
-    CLIPBOARDPAL_DATA_DIR="$work/profile" DOTNET_BUNDLE_EXTRACT_BASE_DIR="$work/extract" \
+    HOME="$work" CLIPBOARDPAL_DATA_DIR="$work/profile" DOTNET_BUNDLE_EXTRACT_BASE_DIR="$work/extract" \
     timeout -k 3 65 xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp +extension XTEST' \
     python3 - "$binary" "$toolbar" <<'PY'
 import json

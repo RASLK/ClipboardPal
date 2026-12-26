@@ -36,6 +36,12 @@ internal static class Program
             return;
         }
 
+        using var instance = ClaimDesktopOrForward(DesktopLaunch.Parse(args));
+        if (instance is null)
+        {
+            return;
+        }
+
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             LogFatal("UnhandledException", e.ExceptionObject as Exception);
 
@@ -47,41 +53,6 @@ internal static class Program
 
         try
         {
-            // Separate terminal sessions can start separate local mutexes on Unix. Hold
-            // one handle per user and profile for the entire desktop lifetime, before
-            // setting up native hooks. OCR children and diagnostics do not own a profile.
-            var profile = DesktopLaunch.CurrentProfileKey;
-            var command = DesktopLaunch.Parse(args);
-            var name = $"ClipboardPal.{profile}";
-            if (command == DesktopCommand.Status)
-            {
-                if (!Mutex.TryOpenExisting(name, DesktopLaunch.OwnerOptions, out var owner))
-                {
-                    WriteLaunchResult("ClipboardPal is not running.");
-                    Environment.ExitCode = 1;
-                    return;
-                }
-                owner.Dispose();
-                Forward(profile, command);
-                return;
-            }
-
-            using var instance = new Mutex(false, name, DesktopLaunch.OwnerOptions, out var created);
-            if (!created)
-            {
-                // Do not keep a departing owner alive while waiting for an acknowledgement.
-                instance.Dispose();
-                if (command == DesktopCommand.Background)
-                {
-                    WriteLaunchResult("ClipboardPal is already running. Use --show-panel, --settings, --screenshot or --status.");
-                }
-                else
-                {
-                    Forward(profile, command);
-                }
-                return;
-            }
-
             X11Paste.PrepareClipboard();
             BuildAvaloniaApp()
                 .LogToTrace()
@@ -102,6 +73,49 @@ internal static class Program
             LogFatal("Main", ex);
             throw;
         }
+    }
+
+    /// <summary>Keep status and secondary launches outside desktop logging, which can create profile files.</summary>
+    /// <param name="command">Operation selected before starting a desktop</param>
+    /// <returns>A lifetime handle only for an authorized first desktop</returns>
+    private static IDisposable? ClaimDesktopOrForward(DesktopCommand command)
+    {
+        string profile;
+        try
+        {
+            profile = DesktopLaunch.CurrentProfileKey;
+            var ownership = new DesktopOwner(profile, Environment.GetFolderPath(
+                Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify));
+            if (command == DesktopCommand.Status)
+            {
+                if (!ownership.IsRunning())
+                {
+                    WriteLaunchResult("ClipboardPal is not running.");
+                    Environment.ExitCode = 1;
+                    return null;
+                }
+            }
+            else if (ownership.TryAcquire() is { } owner)
+            {
+                return owner;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+        {
+            // Ambiguous ownership must not create another writer or turn a failed probe into an absent result.
+            WriteLaunchResult("ClipboardPal could not verify ownership of this profile.");
+            Environment.ExitCode = 2;
+            return null;
+        }
+        if (command == DesktopCommand.Background)
+        {
+            WriteLaunchResult("ClipboardPal is already running. Use --show-panel, --settings, --screenshot or --status.");
+        }
+        else
+        {
+            Forward(profile, command);
+        }
+        return null;
     }
 
     /// <summary>A secondary launcher has no dispatcher or desktop services. Wait only for its bounded reply.</summary>

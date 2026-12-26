@@ -69,18 +69,12 @@ internal readonly record struct ActivationRequest(DesktopCommand Command, long D
         token.IsCancellationRequested || Environment.TickCount64 >= Deadline ? default : handle(Command);
 }
 
-/// <summary>Names the existing per-profile mutex and a short, versioned local pipe for the same owner.</summary>
+/// <summary>Identifies the selected profile and its short, versioned local activation pipe.</summary>
 internal static class DesktopLaunch
 {
-    // Both the mutex and the listener must use the identity established before any profile files are created.
+    // Both the launcher and the listener use the identity established before any profile files are created.
     private static readonly Lazy<string> Profile = new(() => ProfileKey(AppDataPaths.Root));
     internal static string CurrentProfileKey => Profile.Value;
-
-    internal static readonly NamedWaitHandleOptions OwnerOptions = new()
-    {
-        CurrentSessionOnly = false,
-        CurrentUserOnly = true
-    };
 
     /// <summary>Identify the same directory through link aliases, including an as-yet uncreated leaf.</summary>
     internal static string ProfileKey(string root)
@@ -151,10 +145,15 @@ internal static class DesktopLaunch
     [DllImport("libc")]
     private static extern uint geteuid();
 
+    /// <summary>Share a short name across the Unix ownership directory and same-user socket.</summary>
+    /// <param name="key">Canonical profile key</param>
+    /// <returns>Effective user ID and the stable prefix of the profile hash</returns>
+    internal static string UnixIdentity(string key) => $"{geteuid()}-{key[..24]}";
+
     /// <summary>Use a short absolute socket name independent of the launching terminal's temporary directory.</summary>
     internal static string PipeName(string key) => OperatingSystem.IsWindows()
         ? $"cp1-{key[..24]}"
-        : $"/tmp/clipboardpal-{geteuid()}-{key[..24]}.sock";
+        : $"/tmp/clipboardpal-{UnixIdentity(key)}.sock";
 
     /// <summary>A status probe is always read-only. Keep the existing precedence of UI flags.</summary>
     internal static DesktopCommand Parse(string[] args)
@@ -319,7 +318,7 @@ internal sealed class DesktopActivation : IAsyncDisposable
         await pipe.WriteAsync(new byte[] { (byte)reply.Result, (byte)reply.State }, limit.Token).ConfigureAwait(false);
     }
 
-    /// <summary>Cancel a pending connection, read or UI dispatch before releasing the profile mutex.</summary>
+    /// <summary>Cancel a pending connection, read or UI dispatch before releasing the profile lock.</summary>
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync().ConfigureAwait(false);

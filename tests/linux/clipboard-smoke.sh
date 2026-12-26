@@ -103,7 +103,7 @@ fail_handoff() {
     printf 'X11 handoff: active=%s focus=%s panel-mapped=%s\n' \
         "$(window_role "$active" "$visible")" "$(window_role "$focused" "$visible")" \
         "$([[ -n $visible ]] && printf yes || printf no)" >&2
-    status=$(timeout 2 "$binary" --status 2>/dev/null |
+    status=$(HOME="$work" timeout 2 "$binary" --status 2>/dev/null |
         sed -nE 's/^ClipboardPal running\. Panel=(True|False) .* KeyboardHook=(True|False) .*/Panel=\1 KeyboardHook=\2/p' || true)
     if [[ -n $status ]]; then
         printf 'ClipboardPal status: %s\n' "$status" >&2
@@ -172,9 +172,21 @@ grab_pid=$!
 children+=("$grab_pid")
 wait_for test -f "$work/race-observer-ready" || fail 'The X11 focus observer did not start.'
 xdotool windowactivate --sync "$target"
-"$binary" --show-panel > "$work/app.log" 2>&1 &
+HOME="$work" "$binary" --show-panel > "$work/app.log" 2>&1 &
 children+=("$!")
 wait_for panel_on_screen || fail 'ClipboardPal did not show its panel.'
+
+# A shell and a desktop launcher can supply different .NET runtime directories for the same profile.
+mkdir -m 700 "$work/other-runtime"
+secondary=(env HOME="$work" TMPDIR="$work/other-runtime" XDG_RUNTIME_DIR="$work/other-runtime" timeout -k 2 10 "$binary")
+if ! "${secondary[@]}" --status 2>/dev/null | grep -q '^ClipboardPal running\. Panel=True '; then
+    fail 'The second runtime directory could not query the active desktop.'
+fi
+if ! "${secondary[@]}" 2>/dev/null | grep -q '^ClipboardPal is already running\.'; then
+    fail 'The second launcher did not recognize the active profile.'
+fi
+panel_on_screen || fail 'A status query or second launch changed the visible panel.'
+printf '%s\n' 'Both runtime directories share one desktop owner.'
 
 failures=0
 printf '%s' "$incoming" > "$work/copy"
