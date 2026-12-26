@@ -20,7 +20,11 @@ namespace ClipboardPal.Tests;
 [Collection("Feedback rendering")]
 public sealed class RecordingPreparationTests
 {
-    private static readonly Rect Region = new(50, 180, 110, 75);
+    private static readonly Rect Region = new(
+        x: 50,
+        y: 180,
+        width: 110,
+        height: 75);
 
     /// <summary>Offers cancellation during preparation and the appropriate recording controls afterwards.</summary>
     [Fact]
@@ -40,24 +44,50 @@ public sealed class RecordingPreparationTests
             foreach (var language in Enum.GetValues<UiLanguage>())
             {
                 text.SetLanguage(language);
-                App.UpdateRecordingCommands(menu, text, true, false, true);
+                App.UpdateRecordingCommands(
+                    menu: menu,
+                    text: text,
+                    recording: true,
+                    burst: false,
+                    preparing: true);
                 Assert.False(pause.IsVisible);
                 Assert.False(stop.IsVisible);
                 Assert.True(discard.IsVisible);
                 Assert.Equal(text["shot.record.cancelPreparation"], discard.Header);
-                App.UpdateRecordingCommands(menu, text, true, false, false);
+                App.UpdateRecordingCommands(
+                    menu: menu,
+                    text: text,
+                    recording: true,
+                    burst: false,
+                    preparing: false);
                 Assert.True(pause.IsVisible);
                 Assert.Equal(text["shot.record.pause"], pause.Header);
                 Assert.True(stop.IsVisible);
                 Assert.True(discard.IsVisible);
                 Assert.Equal(text["shot.record.stop"], stop.Header);
                 Assert.Equal(text["shot.record.discard"], discard.Header);
-                App.UpdateRecordingCommands(menu, text, true, false, false, paused: true);
+                App.UpdateRecordingCommands(
+                    menu: menu,
+                    text: text,
+                    recording: true,
+                    burst: false,
+                    preparing: false,
+                    paused: true);
                 Assert.Equal(text["shot.record.resume"], pause.Header);
-                App.UpdateRecordingCommands(menu, text, true, true, false);
+                App.UpdateRecordingCommands(
+                    menu: menu,
+                    text: text,
+                    recording: true,
+                    burst: true,
+                    preparing: false);
                 Assert.False(pause.IsVisible);
                 Assert.Equal(text["shot.burst.stop"], stop.Header);
-                App.UpdateRecordingCommands(menu, text, false, false, false);
+                App.UpdateRecordingCommands(
+                    menu: menu,
+                    text: text,
+                    recording: false,
+                    burst: false,
+                    preparing: false);
                 Assert.False(pause.IsVisible);
                 Assert.False(stop.IsVisible);
                 Assert.False(discard.IsVisible);
@@ -70,7 +100,18 @@ public sealed class RecordingPreparationTests
     public void FullScreenPreparationHasAPlacement()
     {
         var viewport = new Size(1280, 720);
-        var area = new CaptureArea(new PixelRect(0, 0, 1280, 720), 1, false, default, 1, viewport, new Rect(viewport));
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720),
+            ScreenCount: 1,
+            NativeRegion: false,
+            Origin: default,
+            Scaling: 1,
+            Viewport: viewport,
+            Selection: new Rect(viewport));
         Assert.Null(RecordingIndicator.FindPlacement(area));
         Assert.True(area.DesktopRegion.Contains(RecordingIndicator.FindPlacement(area, preparing: true)!.Value.Frame));
     }
@@ -86,8 +127,13 @@ public sealed class RecordingPreparationTests
             {
                 var text = new LocalizationService();
                 var cancelled = 0;
-                var view = new RecordingCountdownView(3, text, () => throw new InvalidOperationException(),
-                    () => cancelled++, layout: layout, preparing: true);
+                var view = new RecordingCountdownView(
+                    seconds: 3,
+                    text: text,
+                    stop: () => throw new InvalidOperationException(),
+                    discard: () => cancelled++,
+                    layout: layout,
+                    preparing: true);
                 var size = RecordingCountdownView.SizeFor(layout);
                 var window = new Window { Width = size.Width, Height = size.Height, Content = view };
                 window.Show();
@@ -119,6 +165,7 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Escape, the tray stop or second shortcut, and discard cancel before the first recording sample.</summary>
+    /// <param name="command">Action that cancels preparation through Escape, stop, discard, or the synthetic hook</param>
     [Theory]
     [InlineData("escape")]
     [InlineData("stop")]
@@ -132,8 +179,16 @@ public sealed class RecordingPreparationTests
             var screen = window.Screens.Primary!;
             var handle = screen.TryGetPlatformHandle()!;
             var bounds = screen.Bounds;
-            var display = new CaptureDisplay(handle.HandleDescriptor!, handle.Handle,
-                new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), screen.Scaling, screen.CurrentOrientation);
+            var display = new CaptureDisplay(
+                Kind: handle.HandleDescriptor!,
+                Id: handle.Handle,
+                Bounds: new Rect(
+                    x: bounds.X,
+                    y: bounds.Y,
+                    width: bounds.Width,
+                    height: bounds.Height),
+                Scaling: screen.Scaling,
+                Orientation: screen.CurrentOrientation);
             var viewport = editor.FindControl<Canvas>("Surface")!.Bounds.Size;
 
             StartPreparation(window, editor);
@@ -218,13 +273,19 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Exposes and uses the scoped commands when the selected display leaves no room for an indicator.</summary>
+    /// <param name="prepare">Whether to enter the delayed preparation phase before recording starts</param>
+    /// <param name="loseHook">Whether the keyboard listener becomes unavailable during recording</param>
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]
     public Task FullScreenKeyboardControlsStartAfterPreparationAndDiscardWithoutWriting(bool prepare, bool loseHook)
     {
-        var keys = new RecordingKeyboardBindings(KeyCode.VcF8, KeyCode.VcF9, null, "Ctrl + Shift + 7");
+        var keys = new RecordingKeyboardBindings(
+            Pause: KeyCode.VcF8,
+            Discard: KeyCode.VcF9,
+            AlternateStop: null,
+            StopLabel: "Ctrl + Shift + 7");
         return WithEditorAsync(async (window, editor, source, settings, _, _, running, token) =>
         {
             var ready = new TaskCompletionSource<RecordingKeyboardSession>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -310,6 +371,7 @@ public sealed class RecordingPreparationTests
         }, bindings: null, selectRegion: false);
 
     /// <summary>Keeps the selected crop and redaction editable until the other app window is minimized.</summary>
+    /// <param name="burst">Whether to sample a frame series instead of encoding a recording</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -389,6 +451,7 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Discards capture when a different app window appears and hides during a native read.</summary>
+    /// <param name="burst">Whether to sample a frame series instead of encoding a recording</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -449,6 +512,10 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Selects the editor goal required by the visible recording command.</summary>
+    /// <param name="window">Headless host that dispatches the goal change</param>
+    /// <param name="editor">Editor with the committed selection</param>
+    /// <param name="burst">Whether to choose the frame series command</param>
+    /// <returns>The button that starts sampling the selected area</returns>
     private static Button GetSamplingCommand(Window window, ScreenshotOverlayWindow editor, bool burst)
     {
         if (!burst)
@@ -459,6 +526,11 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Runs a desktop overlay with its ordinary capture flow and isolated synthetic output.</summary>
+    /// <param name="check">Scenario invoked after the overlay has drawn its fixture selection</param>
+    /// <param name="desktopDisplay">Optional provider used to resolve the current desktop display</param>
+    /// <param name="bindings">Optional set of scoped recording shortcuts</param>
+    /// <param name="selectRegion">Whether to drag the fixture rectangle before running the scenario</param>
+    /// <param name="recordingWindows">Optional inventory of application windows used to test privacy checks</param>
     private static async Task WithEditorAsync(Func<Window, ScreenshotOverlayWindow, Frames, AppSettings,
         LastCaptureSelection, FeedbackCaptureTests.CaptureScenario, Task, CancellationToken, Task> check,
         Func<Screen?, CaptureDisplay?>? desktopDisplay = null, RecordingKeyboardBindings? bindings = null,
@@ -485,8 +557,12 @@ public sealed class RecordingPreparationTests
                     RecordGif = true
                 };
                 var memory = new LastCaptureSelection();
-                var editor = new ScreenshotOverlayWindow(source, new LocalizationService(), scenario.Capture, settings,
-                    scenario)
+                var editor = new ScreenshotOverlayWindow(
+                    screenCapture: source,
+                    l10n: new LocalizationService(),
+                    saveService: scenario.Capture,
+                    settings: settings,
+                    feedback: scenario)
                 {
                     LastSelection = memory,
                     RecordingBindings = bindings,
@@ -523,6 +599,8 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Opens the recording options and selects the explicit preparation command.</summary>
+    /// <param name="window">Headless window receiving toolbar pointer events</param>
+    /// <param name="editor">Editor that owns the preparation command</param>
     private static void StartPreparation(Window window, ScreenshotOverlayWindow editor)
     {
         Click(window, editor.FindControl<Button>("RecordingGoal")!);
@@ -535,6 +613,8 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Clicks a laid-out headless button in desktop coordinates.</summary>
+    /// <param name="window">Headless window receiving the click in its coordinate space</param>
+    /// <param name="button">Laid-out fixture button to click</param>
     private static void Click(Window window, Button button)
     {
         window.UpdateLayout();
@@ -544,6 +624,7 @@ public sealed class RecordingPreparationTests
     }
 
     /// <summary>Feeds desktop PNGs with a stable size and counts the calls before producing pixels.</summary>
+    /// <param name="bounds">Desktop pixel bounds, including the origin reported by the fixture</param>
     private sealed class Frames(PixelRect bounds) : IScreenCaptureService
     {
         private int _reads;
@@ -552,6 +633,8 @@ public sealed class RecordingPreparationTests
         public Func<int, CancellationToken, Task>? BeforeSample { get; set; }
 
         /// <summary>Returns a synthetic desktop frame and distinguishes the invocation still from later samples.</summary>
+        /// <param name="cancellationToken">Cancellation token checked before the fixture counts a sample</param>
+        /// <returns>Alternating blue and green desktop PNGs with stable dimensions and origin</returns>
         public async Task<ScreenCaptureResult?> CaptureScreenAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -574,6 +657,11 @@ public sealed class RecordingPreparationTests
         }
 
         /// <summary>Rejects native region reads in the desktop-only fixture.</summary>
+        /// <param name="x">Requested horizontal crop origin in desktop points</param>
+        /// <param name="y">Requested vertical crop origin in desktop points</param>
+        /// <param name="width">Requested crop width in desktop points</param>
+        /// <param name="height">Requested crop height in desktop points</param>
+        /// <param name="cancellationToken">Cancellation token for the unsupported read</param>
         public Task<ScreenCaptureResult?> CaptureRegionAsync(double x, double y, double width, double height,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

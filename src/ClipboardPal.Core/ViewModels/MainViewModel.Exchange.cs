@@ -12,6 +12,9 @@ public sealed partial class MainViewModel
     /// Imports a reviewed text on the dispatcher. Do not fetch link previews, use the clipboard, trust
     /// foreign clip IDs or evict an existing item as a side effect of a transfer.
     /// </summary>
+    /// <param name="message">Reviewed transfer containing the proposed text and transfer metadata</param>
+    /// <param name="token">Cancellation token for the import and history flush</param>
+    /// <returns>The import outcome, including whether the text was already present and whether storage confirmed a save</returns>
     public async Task<ClipImportResult> ImportSharedTextAsync(SharedText message, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

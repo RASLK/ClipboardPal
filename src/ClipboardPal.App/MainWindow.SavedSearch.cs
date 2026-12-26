@@ -14,6 +14,7 @@ public partial class MainWindow
     internal IClipListStore CollectionStore { get; init; } = new ClipListStore();
 
     /// <summary>Adds the collection library to the current filter menu.</summary>
+    /// <param name="menu">Filter menu receiving library commands for the current workspace</param>
     private void AddSavedSearchMenu(MenuFlyout menu)
     {
         menu.Items.Add(new Separator());
@@ -46,6 +47,7 @@ public partial class MainWindow
     }
 
     /// <summary>Shows saved rules only when their complete scope can be expressed in a rule.</summary>
+    /// <param name="store">Optional store for saved search rules, with the dialog default used when omitted</param>
     internal Task OpenSavedSearchesAsync(ISavedSearchStore? store = null)
     {
         if (_viewModel.HasActiveCollection || _viewModel.IsNamedQueueSpace)
@@ -70,16 +72,23 @@ public partial class MainWindow
     internal Task OpenNamedQueuesAsync() => OpenListsAsync(ClipListKind.Queue);
 
     /// <summary>Reloads the ordered list after a persistence conflict without replaying the paste.</summary>
+    /// <param name="sender">Queue review button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private async void ReloadQueue_Click(object? sender, RoutedEventArgs e) => await OpenNamedQueuesAsync();
 
     /// <summary>Captures a stable card identity and reconciles every committed edit, including on dismissal.</summary>
+    /// <param name="kind">Whether the editor manages manual collections or named queues</param>
     private Task OpenListsAsync(ClipListKind kind)
     {
         var selected = _viewModel.IsSearching || _viewModel.IsTrashSpace ? null : _viewModel.SelectedOrFirst();
         var current = kind == ClipListKind.Queue ? _viewModel.NamedQueue : _viewModel.ActiveCollection;
         return ShowLibraryAsync<ClipList>(
-            () => new ClipCollectionsWindow(selected?.Id, current?.Id, _l10n,
-                _viewModel.BindCollectionStore(CollectionStore, selected, _queueHandoff?.Task), kind),
+            () => new ClipCollectionsWindow(
+                clipId: selected?.Id,
+                activeCollectionId: current?.Id,
+                localization: _l10n,
+                store: _viewModel.BindCollectionStore(CollectionStore, selected, _queueHandoff?.Task),
+                kind: kind),
             (editor, chosen) =>
             {
                 if (editor is ClipCollectionsWindow { RequiresQueueReview: true })
@@ -109,6 +118,9 @@ public partial class MainWindow
     }
 
     /// <summary>Shares focus ownership and shortcut suspension across the two panel library dialogs.</summary>
+    /// <typeparam name="T">Reference type returned when the user confirms a library choice</typeparam>
+    /// <param name="create">Factory for the library window to open when the panel has no current editor</param>
+    /// <param name="apply">Callback receiving the closed editor and any result still valid for the visible panel</param>
     private async Task ShowLibraryAsync<T>(Func<Window> create, Action<Window, T?> apply) where T : class
     {
         if (_clipActionsStopped)
@@ -144,8 +156,16 @@ public partial class MainWindow
         // Enter in the panel until the release reaches either window, including modified Enter.
         // Avalonia 11.3 tunnels handlers on a target in reverse registration order. Register
         // after the dialog's own handlers to reject auto-repeat before it can arm an action.
-        editor.AddHandler(KeyDownEvent, Library_KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
-        editor.AddHandler(KeyUpEvent, Window_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        editor.AddHandler(
+            routedEvent: KeyDownEvent,
+            handler: Library_KeyDown,
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        editor.AddHandler(
+            routedEvent: KeyUpEvent,
+            handler: Window_KeyUp,
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
         // Moving focus from the panel to its dialog preserves the original application.
         // Moving on to another application invalidates that target even if the dialog is later reactivated.
         editor.Deactivated += CollectionsDeactivated;
@@ -192,6 +212,8 @@ public partial class MainWindow
     }
 
     /// <summary>Shares the panel's physical key latch without dispatching a panel command from the dialog.</summary>
+    /// <param name="sender">Library window receiving the key event</param>
+    /// <param name="e">Key event checked against the dialog's physical Enter latch</param>
     private void Library_KeyDown(object? sender, KeyEventArgs e)
     {
         var enter = PhysicalEnter(e);
@@ -202,6 +224,8 @@ public partial class MainWindow
     }
 
     /// <summary>Releases the old paste destination when the collection editor loses activation before closing.</summary>
+    /// <param name="sender">Library window that lost activation</param>
+    /// <param name="e">Window deactivation notification</param>
     private void CollectionsDeactivated(object? sender, EventArgs e)
     {
         _libraryEnterKeys.Clear();

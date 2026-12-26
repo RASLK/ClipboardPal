@@ -19,6 +19,7 @@ public partial class ScreenshotOverlayWindow
         static (callback, delay) => DispatcherTimer.RunOnce(callback, delay, DispatcherPriority.Background);
 
     /// <summary>Wait for deliberate hover. Keyboard navigation requests help without requiring a mouse.</summary>
+    /// <param name="control">Control whose hover and focus events trigger help</param>
     private void RegisterHint(Control control)
     {
         control.PointerEntered += (_, e) =>
@@ -52,6 +53,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Cancel pending work before a click, a capture, host teardown or another control taking ownership.</summary>
+    /// <param name="owner">Control allowed to dismiss its own hint, or null to dismiss any hint</param>
     private void DismissHint(Control? owner = null)
     {
         if (owner is not null && owner != _hintOwner)
@@ -70,6 +72,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Present one non-interactive example without changing the toolbar layout or the active tool.</summary>
+    /// <param name="control">Visible control whose accessible description and tool example supply the hint</param>
     private void ShowHint(Control control)
     {
         if (_finished || _gesturePointer is not null || !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled ||
@@ -104,6 +107,10 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Prefer a free side of the toolbar. On smaller screens keep the text outside the row of buttons.</summary>
+    /// <param name="bounds">Bounds the hint must avoid, normally the toolbar bounds</param>
+    /// <param name="anchor">Bounds of the control that opened the hint</param>
+    /// <param name="preview">Whether a tool example can be included if there is enough space</param>
+    /// <returns>True when the hint fits in the viewport without overlapping the protected bounds</returns>
     private bool PlaceHint(Rect bounds, Rect anchor, bool preview)
     {
         const double gap = 20;
@@ -134,7 +141,11 @@ public partial class ScreenshotOverlayWindow
         x = Math.Clamp(x, inset, Math.Max(inset, viewport.Width - inset - width));
         var top = SafeTopInset + inset;
         y = Math.Clamp(y, top, Math.Max(top, viewport.Height - inset - height));
-        if (new Rect(x, y, width, height).Intersects(bounds) || height > viewport.Height - top - inset)
+        if (new Rect(
+            x: x,
+            y: y,
+            width: width,
+            height: height).Intersects(bounds) || height > viewport.Height - top - inset)
         {
             return false;
         }
@@ -144,6 +155,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Describe the next gesture, including the actual number or a locked frame selection.</summary>
+    /// <param name="tool">Tool whose next action is described</param>
+    /// <returns>Localized guidance for the tool, or an empty string when no guidance applies</returns>
     private string ToolHelp(ScreenshotTool tool) => tool switch
     {
         ScreenshotTool.Select => _l10n[_showingBurst ? "shot.burst.lock" : "shot.tip.crop"],

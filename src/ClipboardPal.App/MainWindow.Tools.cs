@@ -39,13 +39,17 @@ public partial class MainWindow
             _searchSession++;
             _viewModel.QuickModeReset();
             if (IsPanelOnScreen)
+            {
                 _clipActions.Cancel();
+            }
             if (!_preparingRememberedSearch)
             {
                 _selectionAfterSearch = null;
                 _changingQuery = _viewModel.IsSearching;
                 if (!_changingQuery)
+                {
                     ResetSearchPosition();
+                }
             }
         }
         if (e.PropertyName == nameof(MainViewModel.IsSearching) && !_viewModel.IsSearching &&
@@ -83,7 +87,9 @@ public partial class MainWindow
         _selectionAfterSearch = selected >= 0 ? _viewModel.FilteredItems[selected] : null;
         _preparingRememberedSearch = rememberPosition;
         if (rememberPosition)
+        {
             _changingQuery = false;
+        }
         try
         {
             _viewModel.PrepareSearchForPanelOpen(rememberPosition);
@@ -98,7 +104,9 @@ public partial class MainWindow
     private void RestoreSelectionAfterSearch()
     {
         if (_selectionAfterSearch is not { } item)
+        {
             return;
+        }
         _selectionAfterSearch = null;
         var position = _viewModel.FilteredItems.IndexOf(item);
         if (position < 0)
@@ -118,13 +126,16 @@ public partial class MainWindow
     {
         ClipsScroll.Offset = default;
         if (_settings.SelectLastOnOpen)
+        {
             _viewModel.SelectFirst();
+        }
     }
 
     /// <summary>
     /// Routes panel shortcuts to pause, space cycling, marking, text tools, and rename
     /// </summary>
     /// <param name="e">Pressed key and modifiers for shortcut matching</param>
+    /// <returns>Whether a panel action consumed the shortcut, with search undo left to the text box when it owns editing</returns>
     private bool HandlePanelShortcut(KeyEventArgs e)
     {
         if (e.Key == Key.P && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
@@ -153,7 +164,9 @@ public partial class MainWindow
                     return _viewModel.TryUndoHistoryMove();
                 case Key.Space when !_viewModel.IsSearching:
                     if (_viewModel.SelectedOrFirst() is { } item)
+                    {
                         ToggleCombination(item);
+                    }
                     return true;
                 case Key.E:
                     ShowTextTools();
@@ -183,7 +196,9 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (!IsPanelOnScreen || !item.IsEditing)
+            {
                 return;
+            }
             var index = _viewModel.FilteredItems.IndexOf(item);
             var editor = index < 0 ? null : ClipsList.ContainerFromIndex(index)?.GetVisualDescendants()
                 .OfType<TextBox>().FirstOrDefault(box => box.IsVisible && ReferenceEquals(box.DataContext, item));
@@ -198,6 +213,8 @@ public partial class MainWindow
     }
 
     /// <summary>Returns to editing the corrected query without triggering a clipboard action.</summary>
+    /// <param name="sender">Suggestion button whose tag carries the replacement query</param>
+    /// <param name="e">Routed click notification</param>
     private void Correction_Click(object? sender, RoutedEventArgs e)
     {
         if (IsPanelOnScreen && sender is Button { Tag: SearchCorrection suggestion } &&
@@ -217,14 +234,32 @@ public partial class MainWindow
     private void Filters_Click(object? sender, RoutedEventArgs e)
     {
         var menu = new MenuFlyout();
-        AddChoice(menu, _l10n["filters.any"], () => _viewModel.SearchType = null, _viewModel.SearchType is null);
-        AddChoice(menu, _l10n["type.text"], () => _viewModel.SearchType = ClipItemType.Text, _viewModel.SearchType == ClipItemType.Text);
-        AddChoice(menu, _l10n["type.image"], () => _viewModel.SearchType = ClipItemType.Image, _viewModel.SearchType == ClipItemType.Image);
+        AddChoice(
+            menu: menu,
+            title: _l10n["filters.any"],
+            run: () => _viewModel.SearchType = null,
+            selected: _viewModel.SearchType is null);
+        AddChoice(
+            menu: menu,
+            title: _l10n["type.text"],
+            run: () => _viewModel.SearchType = ClipItemType.Text,
+            selected: _viewModel.SearchType == ClipItemType.Text);
+        AddChoice(
+            menu: menu,
+            title: _l10n["type.image"],
+            run: () => _viewModel.SearchType = ClipItemType.Image,
+            selected: _viewModel.SearchType == ClipItemType.Image);
         menu.Items.Add(new Separator());
-        AddChoice(menu, _l10n["filters.pinned"], () => _viewModel.SearchPinnedOnly = !_viewModel.SearchPinnedOnly,
-            _viewModel.SearchPinnedOnly);
-        AddChoice(menu, _l10n["filters.today"], () => _viewModel.SearchTodayOnly = !_viewModel.SearchTodayOnly,
-            _viewModel.SearchTodayOnly);
+        AddChoice(
+            menu: menu,
+            title: _l10n["filters.pinned"],
+            run: () => _viewModel.SearchPinnedOnly = !_viewModel.SearchPinnedOnly,
+            selected: _viewModel.SearchPinnedOnly);
+        AddChoice(
+            menu: menu,
+            title: _l10n["filters.today"],
+            run: () => _viewModel.SearchTodayOnly = !_viewModel.SearchTodayOnly,
+            selected: _viewModel.SearchTodayOnly);
         var sources = new MenuItem { Header = _l10n["filters.source"] };
         sources.Items.Add(Choice(_l10n["filters.any"], () => _viewModel.SearchSource = null, _viewModel.SearchSource is null));
         foreach (var source in _viewModel.GetSearchSources())
@@ -255,17 +290,23 @@ public partial class MainWindow
         foreach (var shortcut in PanelShortcuts)
         {
             if (shortcut.Command is PanelCommand.Layout or PanelCommand.SavedSearches or PanelCommand.DefaultQueue)
+            {
                 continue;
+            }
             if (_viewModel.IsTrashSpace && shortcut.Command is not (PanelCommand.Paste or PanelCommand.Find or
                 PanelCommand.OpenPalette or PanelCommand.Templates or PanelCommand.Collections or PanelCommand.NamedQueues or PanelCommand.ReceiveClip))
             {
                 continue;
             }
             if (shortcut.Command == PanelCommand.ToggleQueue && _viewModel.IsNamedQueueSpace)
+            {
                 continue;
+            }
             if (shortcut.Command is PanelCommand.PasteFields or PanelCommand.QueueFront or PanelCommand.QueueUp or PanelCommand.QueueDown &&
                 !_viewModel.IsQueueSpace)
+            {
                 continue;
+            }
             var label = DescribeCommand(shortcut, item);
             var choice = Choice(label.ToString(), async () =>
             {
@@ -280,8 +321,16 @@ public partial class MainWindow
             if (shortcut.Command == PanelCommand.PasteFields)
             {
                 // A separate PopupRoot may own the activating Enter while its repeats reach the main window.
-                choice.AddHandler(KeyDownEvent, FieldMenu_KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
-                choice.AddHandler(KeyUpEvent, Window_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+                choice.AddHandler(
+                    routedEvent: KeyDownEvent,
+                    handler: FieldMenu_KeyDown,
+                    routes: RoutingStrategies.Tunnel,
+                    handledEventsToo: true);
+                choice.AddHandler(
+                    routedEvent: KeyUpEvent,
+                    handler: Window_KeyUp,
+                    routes: RoutingStrategies.Tunnel,
+                    handledEventsToo: true);
             }
             choice.Icon = MenuGlyph(label.Icon);
             choice.IsEnabled = CanExecutePanelCommand(shortcut.Command, item);
@@ -317,12 +366,22 @@ public partial class MainWindow
             menu.Items.Add(action);
         }
         if (_combined.Count > 0)
+        {
             card.Items.Add(Choice(_l10n["tools.unmark"], ClearCombination));
+        }
         if (card.Items.Count > 0)
+        {
             menu.Items.Add(card);
+        }
         menu.Items.Add(new Separator());
         if (_settings.Privacy.IsPaused)
-            AddChoice(menu, _l10n["privacy.resume"], () => PauseFor(0), icon: GlyphRole.Privacy);
+        {
+            AddChoice(
+                menu: menu,
+                title: _l10n["privacy.resume"],
+                run: () => PauseFor(0),
+                icon: GlyphRole.Privacy);
+        }
         else
         {
             var pause = new MenuItem { Header = _l10n["privacy.pause"], Icon = MenuGlyph(GlyphRole.Privacy),
@@ -341,11 +400,15 @@ public partial class MainWindow
         }
         else
         {
-            AddChoice(menu, _viewModel.ClearTooltip, () =>
+            AddChoice(
+                menu: menu,
+                title: _viewModel.ClearTooltip,
+                run: () =>
             {
                 menu.Hide();
                 RequestPanelClear(fromTray: false);
-            }, icon: GlyphRole.Delete);
+            },
+                icon: GlyphRole.Delete);
         }
         ShowPanelMenu(menu, OptionsButton);
     }
@@ -365,7 +428,9 @@ public partial class MainWindow
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(_panelMenu, menu))
+            {
                 _panelMenu = null;
+            }
         };
         menu.ShowAt(anchor);
     }
@@ -389,6 +454,8 @@ public partial class MainWindow
     }
 
     /// <summary>Keeps the active panel theme and a consistent hit area in the command menu.</summary>
+    /// <param name="role">Artwork role for the command</param>
+    /// <returns>Theme-aware glyph sized for a command menu row</returns>
     private static ThemeGlyph MenuGlyph(GlyphRole role) => new() { Role = role, Width = 16, Height = 16 };
 
     /// <summary>
@@ -397,6 +464,7 @@ public partial class MainWindow
     /// <param name="title">Text visible in the menu</param>
     /// <param name="run">Action invoked on selection</param>
     /// <param name="selected">Checked state for a toggle, or null when no check mark is used</param>
+    /// <returns>Menu item that invokes the supplied callback and shows a check box when a toggle state is supplied</returns>
     private static MenuItem Choice(string title, Action run, bool? selected = null)
     {
         var choice = new MenuItem { Header = title };
@@ -415,7 +483,9 @@ public partial class MainWindow
     internal void TogglePause()
     {
         if (!_settings.ClipboardMonitoringEnabled)
+        {
             return;
+        }
         PauseFor(_settings.Privacy.IsPaused ? 0 : 15);
         _feedback.Flash(ClipboardPal.Core.Abstractions.FeedbackKind.Success,
             caption: _settings.Privacy.IsPaused ? PauseIndicator.Text : _l10n["row.monitor"]);
@@ -428,9 +498,13 @@ public partial class MainWindow
     private void PauseFor(int minutes)
     {
         if (minutes > 0)
+        {
             _settings.Privacy.Pause(TimeSpan.FromMinutes(minutes));
+        }
         else
+        {
             _settings.Privacy.Resume();
+        }
         UpdatePauseState();
     }
 
@@ -462,13 +536,19 @@ public partial class MainWindow
         if (!_combined.Contains(item) && (!CanUseMarkedItem(item) ||
             (!item.IsImage && string.IsNullOrEmpty(item.Text ?? item.OcrText))))
         {
-            _viewModel.ShowToast(_l10n["tools.nothing"], null, null, TimeSpan.FromSeconds(3));
+            _viewModel.ShowToast(
+                message: _l10n["tools.nothing"],
+                actionText: null,
+                action: null,
+                duration: TimeSpan.FromSeconds(3));
             return;
         }
         _clipActions.Cancel();
         _viewModel.QuickModeReset();
         if (!_combined.Remove(item))
+        {
             _combined.Add(item);
+        }
         item.IsMarked = _combined.Contains(item);
         UpdateCombination();
     }
@@ -485,6 +565,8 @@ public partial class MainWindow
     }
 
     /// <summary>Prunes marks after live history removes or replaces cards, independently of the visible search.</summary>
+    /// <param name="sender">Live history collection reporting the change</param>
+    /// <param name="e">Change notification identifying removed, replaced, or reset cards for mark cleanup</param>
     private void HistoryMarksChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_combined.Count == 0 || e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move)
@@ -560,16 +642,21 @@ public partial class MainWindow
     }
 
     /// <summary>Restricts marked operations to live clips allowed by the current privacy preferences.</summary>
+    /// <param name="item">Marked clip to validate against live history</param>
+    /// <returns>Whether the card is still live, outside the trash, and allowed under the current visibility settings</returns>
     private bool CanUseMarkedItem(ClipItem item) => !item.IsInTrash && _viewModel.Items.Contains(item) &&
         (!_settings.HideExcludedAppHistory || !_settings.IsAppExcluded(item.SourceApp));
 
     /// <summary>Requires both marked clips to still be present, in the same order, with actual text.</summary>
+    /// <returns>Whether the current panel can compare exactly two marked live cards with nonblank text or OCR</returns>
     private bool CanCompareMarkedClips() =>
         !_viewModel.IsTrashSpace && _combined.Count == 2 &&
         _combined.All(item => CanUseMarkedItem(item) &&
             !string.IsNullOrWhiteSpace(item.Text ?? item.OcrText));
 
     /// <summary>Snapshots marked text before hiding the panel, which clears the selection.</summary>
+    /// <param name="tool">Comparison or template command, or <c>null</c> for the text draft editor</param>
+    /// <param name="selected">Selected card to supply initial text when opening templates</param>
     private void ShowTextTools(PanelCommand? tool = null, ClipItem? selected = null)
     {
         if (_toolsOpen || _viewModel.IsSearching || _viewModel.IsTrashSpace ||
@@ -584,7 +671,11 @@ public partial class MainWindow
             {
                 var message = missing ? "tools.nothing" :
                     _combined.All(item => item.IsImage) && !HasImagePair ? "imageCompare.needPair" : "imageCompare.mixed";
-                _viewModel.ShowToast(_l10n[message], null, null, TimeSpan.FromSeconds(4));
+                _viewModel.ShowToast(
+                    message: _l10n[message],
+                    actionText: null,
+                    action: null,
+                    duration: TimeSpan.FromSeconds(4));
                 return;
             }
         }
@@ -603,6 +694,7 @@ public partial class MainWindow
     }
 
     /// <summary>Keeps one owned editor and closes its draft when the main window shuts down.</summary>
+    /// <param name="editor">Tool window that owns the draft until it closes</param>
     private void ShowToolsEditor(Window editor)
     {
         ToolsEditor = editor;

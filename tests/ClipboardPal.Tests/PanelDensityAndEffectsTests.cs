@@ -58,7 +58,14 @@ public sealed partial class PanelInteractionTests
             await using var service = new SettingsService(path);
             var localization = new LocalizationService();
             var platform = new Platform(false);
-            var model = new SettingsViewModel(service, null!, new InertAutostart(), platform, localization, null!, platform);
+            var model = new SettingsViewModel(
+                settingsService: service,
+                main: null!,
+                autostart: new InertAutostart(),
+                hotkeys: platform,
+                l10n: localization,
+                updates: null!,
+                ocr: platform);
             var window = new SettingsWindow(model);
             try
             {
@@ -112,6 +119,7 @@ public sealed partial class PanelInteractionTests
         }, CancellationToken.None);
 
     /// <summary>Checks each density independently in all views, panel positions and localized layouts.</summary>
+    /// <param name="language">Localization used for all panel views and positions in this case</param>
     [Theory]
     [InlineData(UiLanguage.English)]
     [InlineData(UiLanguage.Russian)]
@@ -123,7 +131,9 @@ public sealed partial class PanelInteractionTests
     {
         var localization = new LocalizationService();
         localization.SetLanguage(language);
-        return WithPanelAsync(SampleCards(4), async (window, model, settings, platform, _) =>
+        return WithPanelAsync(
+            samples: SampleCards(4),
+            test: async (window, model, settings, platform, _) =>
         {
             foreach (var dock in Enum.GetValues<PanelDock>())
             {
@@ -172,7 +182,9 @@ public sealed partial class PanelInteractionTests
                 }
                 platform.ChangeQuickChord(false);
             }
-        }, localization: localization, budget: TimeSpan.FromSeconds(20));
+        },
+            localization: localization,
+            budget: TimeSpan.FromSeconds(20));
     }
 
     /// <summary>Follows real navigation, queue presses and preview selection without changing their targets.</summary>
@@ -359,7 +371,11 @@ public sealed partial class PanelInteractionTests
             await SampleFramesAsync(8);
             SaveDocumentationFrame(450);
 
-            Press(window, Key.J, PhysicalKey.J, RawInputModifiers.Control);
+            Press(
+                window: window,
+                key: Key.J,
+                physicalKey: PhysicalKey.J,
+                modifiers: RawInputModifiers.Control);
             await SettleLayoutAsync(window);
             Assert.True(model.SelectedClip!.IsQueued);
             Assert.Equal(PanelMotionKind.Queue, layer.ActiveKind);
@@ -400,6 +416,8 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Checks readable text and digit pairs on each opaque plate used by the panel.</summary>
+    /// <param name="app">Application that supplies the panel brush resources</param>
+    /// <param name="theme">Theme variant used to resolve the brush pairs</param>
     private static void AssertPanelPaletteContrast(App app, ThemeVariant theme)
     {
         var plate = new[] { "CardBrush", "CardHoverBrush", "CardSelectedBrush", "FieldBrush" };
@@ -424,6 +442,8 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Converts an sRGB color to relative luminance for the text contrast assertions.</summary>
+    /// <param name="color">sRGB color whose red, green and blue channels are converted to linear light</param>
+    /// <returns>Linear-light luminance weighted by the red, green and blue contributions</returns>
     private static double RelativeLuminance(Color color)
     {
         static double Linear(byte channel)
@@ -441,9 +461,11 @@ public sealed partial class PanelInteractionTests
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         /// <summary>Returns the synthetic time used by the production animation tick.</summary>
+        /// <returns>Elapsed fixture time in ticks</returns>
         public override long GetTimestamp() => _time;
 
         /// <summary>Steps frames without starting a separate animation system in the tests.</summary>
+        /// <param name="milliseconds">Elapsed milliseconds added to the synthetic animation clock</param>
         internal void Advance(int milliseconds) => _time += TimeSpan.FromMilliseconds(milliseconds).Ticks;
     }
 
@@ -452,6 +474,7 @@ public sealed partial class PanelInteractionTests
         public bool IsEnabled => false;
 
         /// <summary>Fails if opening the appearance control attempts to mutate native autostart.</summary>
+        /// <param name="enabled">Requested native autostart state supplied by an unexpected call</param>
         public void SetEnabled(bool enabled) => throw new InvalidOperationException("The appearance test cannot change autostart.");
     }
 }

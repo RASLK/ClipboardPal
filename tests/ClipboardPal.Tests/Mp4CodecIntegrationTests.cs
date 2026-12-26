@@ -23,7 +23,9 @@ public sealed class Mp4CodecIntegrationTests
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         using var output = new MemoryStream();
         int samples = 0;
-        var preview = await RegionRecording.WriteMp4Async(output, async token =>
+        var preview = await RegionRecording.WriteMp4Async(
+            output: output,
+            sample: async token =>
         {
             switch (++samples)
             {
@@ -36,7 +38,12 @@ public sealed class Mp4CodecIntegrationTests
                     await Task.Delay(Timeout.Infinite, token);
                     return second;
             }
-        }, 2, 90, default, limit.Token, EncoderPath);
+        },
+            seconds: 2,
+            quality: 90,
+            stop: default,
+            shutdown: limit.Token,
+            ffmpegPath: EncoderPath);
 
         Assert.Equal(0, output.Position);
         Assert.Same(second, preview);
@@ -92,8 +99,14 @@ public sealed class Mp4CodecIntegrationTests
         using var output = new MemoryStream();
         int samples = 0;
         var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            RegionRecording.WriteMp4Async(output, _ => Task.FromResult(++samples == 1 ? first : second),
-                2, 80, default, limit.Token, EncoderPath));
+            RegionRecording.WriteMp4Async(
+                output: output,
+                sample: _ => Task.FromResult(++samples == 1 ? first : second),
+                seconds: 2,
+                quality: 80,
+                stop: default,
+                shutdown: limit.Token,
+                ffmpegPath: EncoderPath));
         Assert.Equal("All recording frames must have the same dimensions.", exception.Message);
         Assert.Empty(output.ToArray());
     }
@@ -107,7 +120,9 @@ public sealed class Mp4CodecIntegrationTests
         using var output = new MemoryStream();
         int samples = 0;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            RegionRecording.WriteMp4Async(output, token =>
+            RegionRecording.WriteMp4Async(
+                output: output,
+                sample: token =>
             {
                 if (++samples == 2)
                 {
@@ -116,7 +131,12 @@ public sealed class Mp4CodecIntegrationTests
                 }
 
                 return Task.FromResult(frame);
-            }, 2, 80, default, shutdown.Token, EncoderPath));
+            },
+                seconds: 2,
+                quality: 80,
+                stop: default,
+                shutdown: shutdown.Token,
+                ffmpegPath: EncoderPath));
         Assert.Equal(2, samples);
         Assert.Empty(output.ToArray());
     }
@@ -134,7 +154,9 @@ public sealed class Mp4CodecIntegrationTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var interrupted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int samples = 0;
-        var recording = RegionRecording.WriteMp4Async(output, async token =>
+        var recording = RegionRecording.WriteMp4Async(
+            output: output,
+            sample: async token =>
         {
             switch (Interlocked.Increment(ref samples))
             {
@@ -157,7 +179,12 @@ public sealed class Mp4CodecIntegrationTests
                     await Task.Delay(Timeout.Infinite, token);
                     return stale;
             }
-        }, session, 90, default, limit.Token, EncoderPath);
+        },
+            session: session,
+            quality: 90,
+            stop: default,
+            shutdown: limit.Token,
+            ffmpegPath: EncoderPath);
 
         await started.Task.WaitAsync(limit.Token);
         Assert.True(session.TogglePause());
@@ -217,9 +244,21 @@ public sealed class Mp4CodecIntegrationTests
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int samples = 0;
         int workerId = 0;
-        Task<byte[]> recording = Mp4Encoder.WriteFramesAsync(output,
-            (append, token) => RegionRecording.SampleAsync(SampleAsync, append, session, default, token),
-            session.WallLimit, 90, default, discard.Token, EncoderPath, session.FramesPerSecond, id => workerId = id);
+        Task<byte[]> recording = Mp4Encoder.WriteFramesAsync(
+            output: output,
+            source: (append, token) => RegionRecording.SampleAsync(
+                sample: SampleAsync,
+                append: append,
+                session: session,
+                stop: default,
+                shutdown: token),
+            captureTime: session.WallLimit,
+            quality: 90,
+            stop: default,
+            shutdown: discard.Token,
+            ffmpegPath: EncoderPath,
+            framesPerSecond: session.FramesPerSecond,
+            workerStarted: id => workerId = id);
 
         await started.Task.WaitAsync(limit.Token);
         Assert.True(session.TogglePause());
@@ -230,11 +269,20 @@ public sealed class Mp4CodecIntegrationTests
         AssertWorkerExited(workerId);
 
         int retryWorkerId = 0;
-        var preview = await Mp4Encoder.WriteFramesAsync(output, async (append, _) =>
+        var preview = await Mp4Encoder.WriteFramesAsync(
+            output: output,
+            source: async (append, _) =>
         {
             await append(first, 200, true);
             return first;
-        }, TimeSpan.Zero, 90, default, limit.Token, EncoderPath, 10, id => retryWorkerId = id);
+        },
+            captureTime: TimeSpan.Zero,
+            quality: 90,
+            stop: default,
+            shutdown: limit.Token,
+            ffmpegPath: EncoderPath,
+            framesPerSecond: 10,
+            workerStarted: id => retryWorkerId = id);
         Assert.Same(first, preview);
         Assert.NotEmpty(output.ToArray());
         AssertWorkerExited(retryWorkerId);
@@ -260,6 +308,7 @@ public sealed class Mp4CodecIntegrationTests
     }
 
     /// <summary>Checks only the locally launched worker's PID after the encoder has returned.</summary>
+    /// <param name="workerId">Process ID reported by the encoder under test</param>
     private static void AssertWorkerExited(int workerId)
     {
         Assert.True(workerId > 0);
@@ -278,22 +327,44 @@ public sealed class Mp4CodecIntegrationTests
     private static string ProbePath => Environment.GetEnvironmentVariable(ProbeVariable)!;
 
     /// <summary>Creates synthetic screen pixels and composites the same vector layer used by the editor.</summary>
+    /// <param name="color">Color beneath the synthetic lime annotation</param>
+    /// <param name="width">Source frame width in pixels, with the fixture height fixed</param>
+    /// <returns>PNG bytes containing the background and rendered annotation</returns>
     private static byte[] MakePng(SKColor color, int width = SourceWidth)
     {
         using var bitmap = new SKBitmap(width, SourceHeight);
         bitmap.Erase(color);
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         using var recorder = new SKPictureRecorder();
-        var bounds = new SKRect(0, 0, width, SourceHeight);
+        var bounds = new SKRect(
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: SourceHeight);
         var canvas = recorder.BeginRecording(bounds);
         using var paint = new SKPaint { Color = SKColors.Lime };
-        canvas.DrawRect(new SKRect(10, 7, 23, 18), paint);
+        canvas.DrawRect(new SKRect(
+            left: 10,
+            top: 7,
+            right: 23,
+            bottom: 18), paint);
         using var marks = recorder.EndRecording();
-        return CaptureRenderer.BuildAnnotatedPngPreCropped(png.ToArray(), marks,
-            new Size(width, SourceHeight), new Rect(0, 0, width, SourceHeight));
+        return CaptureRenderer.BuildAnnotatedPngPreCropped(
+            png: png.ToArray(),
+            annotations: marks,
+            viewport: new Size(width, SourceHeight),
+            selection: new Rect(
+                x: 0,
+                y: 0,
+                width: width,
+                height: SourceHeight));
     }
 
     /// <summary>Runs a diagnostic tool on a synthetic MP4 with bounded stdout, discarded stderr and a local timeout.</summary>
+    /// <param name="executable">Path to the configured local diagnostic executable</param>
+    /// <param name="video">Synthetic MP4 bytes streamed to standard input</param>
+    /// <param name="arguments">Diagnostic arguments in command-line order</param>
+    /// <returns>Bytes captured from standard output after a successful exit</returns>
     private static async Task<byte[]> InspectAsync(string executable, byte[] video, params string[] arguments)
     {
         var start = Mp4Encoder.CreateLocalProcessInfo(executable);

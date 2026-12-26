@@ -18,8 +18,11 @@ public partial class ScreenshotOverlayWindow
     private bool _frameError;
     private bool _burstInterrupted;
     private bool _showingBurst;
-    private Thickness BurstFrameMargin => new(_selection.Left, _selection.Top,
-        ViewportSize.Width - _selection.Right, ViewportSize.Height - _selection.Bottom);
+    private Thickness BurstFrameMargin => new(
+        left: _selection.Left,
+        top: _selection.Top,
+        right: ViewportSize.Width - _selection.Right,
+        bottom: ViewportSize.Height - _selection.Bottom);
     private IReadOnlyList<BurstFrame> _burstFrames = [];
     private CaptureArea? _burstArea;
     private Rect _burstSelection;
@@ -29,6 +32,7 @@ public partial class ScreenshotOverlayWindow
     private string BurstHint => string.Format(_l10n["shot.burst.hint"], FrameBurst.Seconds);
 
     /// <summary>Allow a second shortcut to interrupt a hidden desktop read even without keyboard focus.</summary>
+    /// <returns>True when a pending display read receives a cancellation request</returns>
     internal bool CancelPendingFrame()
     {
         if (_pendingFrame is null)
@@ -66,6 +70,9 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Bound the entire display read, including any platform-specific fallback tools.</summary>
+    /// <param name="waitForCompositor">Whether to give the desktop compositor time to remove the editor before capture</param>
+    /// <param name="liveViewport">Expected viewport for a new live read, or null for the initial frame</param>
+    /// <returns>PNG bytes for the captured display</returns>
     private async Task<byte[]> ReadDisplayAsync(bool waitForCompositor, Size? liveViewport = null)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
@@ -79,8 +86,12 @@ public partial class ScreenshotOverlayWindow
             }
             EnsureCaptureDisplay(liveViewport.HasValue, liveViewport);
             read.CancelAfter(TimeSpan.FromSeconds(10));
-            var png = await CaptureArea.FreezeAsync(_screenCapture, _display, _screenCount,
-                _desktopWindow is null, read.Token);
+            var png = await CaptureArea.FreezeAsync(
+                source: _screenCapture,
+                display: _display,
+                screenCount: _screenCount,
+                nativeRegion: _desktopWindow is null,
+                token: read.Token);
             read.Token.ThrowIfCancellationRequested();
             EnsureCaptureDisplay(liveViewport.HasValue, liveViewport);
             return png;
@@ -125,6 +136,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Change the current source without modifying the saved preference.</summary>
+    /// <param name="sender">Button identifying the requested capture source</param>
+    /// <param name="args">Routed click event</param>
     private void Frame_Click(object? sender, RoutedEventArgs args)
     {
         if (sender is Button button)
@@ -134,10 +147,14 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Step exactly one sample even when the screen is narrow or frames arrived unevenly.</summary>
+    /// <param name="sender">Previous or next button that determines the step direction</param>
+    /// <param name="args">Routed click event</param>
     private void StepFrame_Click(object? sender, RoutedEventArgs args) =>
         RecentSlider.Value += sender == PreviousFrame ? -1 : 1;
 
     /// <summary>Use the actual crop as the preview instead of decoding every frame into a thumbnail strip.</summary>
+    /// <param name="sender">Slider that raised the change notification</param>
+    /// <param name="args">Slider value change notification</param>
     private void RecentSlider_Changed(object? sender, RangeBaseValueChangedEventArgs args)
     {
         if (RecentBar.IsVisible && _burstFrames.Count > 0)
@@ -150,6 +167,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>A fast slider replaces the pending request while the current decoder finishes.</summary>
+    /// <param name="source">Button identifying the desired capture source</param>
     private void RequestFrame(Button source)
     {
         if (_finished || _strip is not null || _gesturePointer is not null || IsTakingBurst)
@@ -231,6 +249,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Freeze geometry before hiding the host. Never restore an editor closed during a native read.</summary>
+    /// <param name="burst">Whether to sample a timed burst of the crop or freeze one full-display frame</param>
     private async Task SampleWithoutOverlayAsync(bool burst)
     {
         var area = CurrentArea();
@@ -244,7 +263,11 @@ public partial class ScreenshotOverlayWindow
             else
             {
                 var png = await ReadDisplayAsync(waitForCompositor: true, liveViewport: area.Viewport);
-                await DisplayFrameAsync(FreezeNow, png, _l10n["shot.still"], area.Viewport);
+                await DisplayFrameAsync(
+                    source: FreezeNow,
+                    png: png,
+                    label: _l10n["shot.still"],
+                    liveViewport: area.Viewport);
             }
         }
         catch (CaptureDisplayChangedException)
@@ -276,6 +299,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Acquire only the selected rectangle. Keep marks editable so they are composited just once on export.</summary>
+    /// <param name="area">Capture area saved before hiding the editor</param>
     private async Task TakeBurstAsync(CaptureArea area)
     {
         area = area.ForBurst();
@@ -293,10 +317,17 @@ public partial class ScreenshotOverlayWindow
                 await Task.Delay(150, stop.Token);
             }
             EnsureCaptureDisplay(true, area.Viewport);
-            using var indicator = RecordingIndicator.Show(area, FrameBurst.Seconds, _l10n,
-                stop.Cancel, discard.Cancel, burst: true);
+            using var indicator = RecordingIndicator.Show(
+                area: area,
+                seconds: FrameBurst.Seconds,
+                text: _l10n,
+                stop: stop.Cancel,
+                discard: discard.Cancel,
+                burst: true);
             frames = await Task.Run(() => FrameBurst.CaptureAsync(
-                ct => ReadLiveAreaAsync(area, null, ct), stop.Token, discard.Token,
+                sample: ct => ReadLiveAreaAsync(area, null, ct),
+                stop: stop.Token,
+                shutdown: discard.Token,
                 onInterrupted: () => interrupted = true), discard.Token);
             discard.Token.ThrowIfCancellationRequested();
             EnsureCaptureDisplay(true, area.Viewport);
@@ -335,9 +366,12 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Formats the selected sample's timestamp without consulting a potentially stale UI label.</summary>
+    /// <param name="frame">Sample whose actual elapsed capture time is displayed</param>
+    /// <returns>Localized elapsed time for the sample</returns>
     private string BurstTime(BurstFrame frame) => string.Format(_l10n["shot.burst.elapsed"], frame.Elapsed.TotalSeconds);
 
     /// <summary>Use actual sample times and the original selected region, including on scaled displays.</summary>
+    /// <param name="liveViewport">Viewport to revalidate when first displaying a newly captured burst</param>
     private async Task ShowBurstFrameAsync(Size? liveViewport = null)
     {
         var index = Math.Clamp((int)Math.Round(RecentSlider.Value), 0, _burstFrames.Count - 1);
@@ -351,7 +385,11 @@ public partial class ScreenshotOverlayWindow
             ModeLabel.Text = label;
             return;
         }
-        await DisplayFrameAsync(RecentButton, frame.Png, label, liveViewport);
+        await DisplayFrameAsync(
+            source: RecentButton,
+            png: frame.Png,
+            label: label,
+            liveViewport: liveViewport);
     }
 
     /// <summary>Drop captured regions when a user changes geometry or leaves the editor.</summary>
@@ -364,6 +402,10 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Keep full resolution for output, disposing superseded display previews before returning.</summary>
+    /// <param name="source">Button representing the frame source</param>
+    /// <param name="png">Lossless frame bytes retained for output</param>
+    /// <param name="label">Localized label to display for this frame</param>
+    /// <param name="liveViewport">Expected viewport to revalidate before publishing a new live preview</param>
     private async Task DisplayFrameAsync(Button source, byte[] png, string label, Size? liveViewport = null)
     {
         var bitmap = await Task.Run(() => DecodePreview(png, 2560), _shutdown.Token);
@@ -391,6 +433,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Commit the output source and its visible name together, including after a retry.</summary>
+    /// <param name="source">Button to mark as the active source</param>
+    /// <param name="label">Localized label for the committed source</param>
     private void MarkSource(Button source, string label)
     {
         _frameError = false;

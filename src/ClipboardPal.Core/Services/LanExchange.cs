@@ -50,7 +50,11 @@ public static class LanExchange
     public static bool IsValidCode(string? code)
     {
         Span<byte> pairing = stackalloc byte[PairingSize];
-        var valid = TryParseCode(code, allowLoopback: false, pairing: pairing, endpoint: out _);
+        var valid = TryParseCode(
+            code: code,
+            allowLoopback: false,
+            pairing: pairing,
+            endpoint: out _);
         CryptographicOperations.ZeroMemory(pairing);
         return valid;
     }
@@ -70,8 +74,14 @@ public static class LanExchange
         Action<string> showCode,
         Func<IPAddress, CancellationToken, Task<bool>> confirm,
         CancellationToken cancellationToken) =>
-        SendCoreAsync(localAddress, envelope, showCode, confirm,
-            allowLoopback: false, lifetime: ExchangeLifetime, cancellationToken: cancellationToken);
+        SendCoreAsync(
+            localAddress: localAddress,
+            envelope: envelope,
+            showCode: showCode,
+            confirm: confirm,
+            allowLoopback: false,
+            lifetime: ExchangeLifetime,
+            cancellationToken: cancellationToken);
 
     /// <summary>
     /// Requests the envelope over TLS and checks the certificate fingerprint carried by the code
@@ -97,8 +107,14 @@ public static class LanExchange
         Func<IPAddress, CancellationToken, Task<bool>> confirm,
         TimeSpan lifetime,
         CancellationToken cancellationToken) =>
-        SendCoreAsync(IPAddress.Loopback, envelope, showCode, confirm,
-            allowLoopback: true, lifetime: lifetime, cancellationToken: cancellationToken);
+        SendCoreAsync(
+            localAddress: IPAddress.Loopback,
+            envelope: envelope,
+            showCode: showCode,
+            confirm: confirm,
+            allowLoopback: true,
+            lifetime: lifetime,
+            cancellationToken: cancellationToken);
 
     /// <summary>
     /// Exercises the receiver against an isolated loopback listener
@@ -173,7 +189,11 @@ public static class LanExchange
                 }
 
                 using var tls = new SslStream(client.GetStream());
-                if (!await IsPairedPeerAsync(tls, options, pairing.AsMemory(0, TokenSize), deadline.Token).ConfigureAwait(false))
+                if (!await IsPairedPeerAsync(
+                    tls: tls,
+                    options: options,
+                    token: pairing.AsMemory(0, TokenSize),
+                    cancellationToken: deadline.Token).ConfigureAwait(false))
                 {
                     continue;
                 }
@@ -261,7 +281,11 @@ public static class LanExchange
         deadline.CancelAfter(ExchangeLifetime);
         try
         {
-            if (!TryParseCode(code, allowLoopback, pairing, out var endPoint))
+            if (!TryParseCode(
+                code: code,
+                allowLoopback: allowLoopback,
+                pairing: pairing,
+                endpoint: out var endPoint))
             {
                 throw new ArgumentException("Enter a valid connection code.", nameof(code));
             }
@@ -360,7 +384,11 @@ public static class LanExchange
         if (parts.Length != 4 || parts[0] != CodePrefix ||
             !IPAddress.TryParse(parts[1], out var address) || !IsAllowedAddress(address, allowLoopback) ||
             parts[1] != address.ToString() ||
-            !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+            !int.TryParse(
+                s: parts[2],
+                style: NumberStyles.None,
+                provider: CultureInfo.InvariantCulture,
+                result: out var port) ||
             port is < 1 or > IPEndPoint.MaxPort ||
             parts[3].Length != EncodedPairingSize || !Base64Url.IsValid(parts[3]) ||
             !Base64Url.TryDecodeFromChars(parts[3], pairing, out var written) || written != PairingSize)

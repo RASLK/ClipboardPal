@@ -9,6 +9,8 @@ namespace ClipboardPal.Tests;
 public sealed class ManagedRecordingTests
 {
     /// <summary>Keeps the selected rate across reopening and normalizes old or out-of-range values.</summary>
+    /// <param name="input">Frame rate stored before the settings round trip</param>
+    /// <param name="expected">Normalized frame rate expected after reopening</param>
     [Theory]
     [InlineData(5, 5)]
     [InlineData(10, 10)]
@@ -57,6 +59,7 @@ public sealed class ManagedRecordingTests
     }
 
     /// <summary>Decodes both formats after a pause that interrupts the previous sample and a stop during the next pause.</summary>
+    /// <param name="gif">Selects GIF when true or animated WebP when false</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -74,7 +77,14 @@ public sealed class ManagedRecordingTests
         var finalRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int reads = 0;
 
-        var recording = RegionRecording.WriteAsync(output, SampleAsync, session, 100, stop.Token, shutdown.Token, gif);
+        var recording = RegionRecording.WriteAsync(
+            output: output,
+            sample: SampleAsync,
+            session: session,
+            quality: 100,
+            stop: stop.Token,
+            shutdown: shutdown.Token,
+            gif: gif);
         await pausedRead.Task.WaitAsync(shutdown.Token);
         Assert.True(session.TogglePause());
         var before = session.Read().Elapsed;
@@ -133,14 +143,19 @@ public sealed class ManagedRecordingTests
         using var output = new MemoryStream();
         byte[] red = MakePng(SKColors.Red);
         byte[] blue = MakePng(SKColors.Blue);
-        await RegionRecording.WriteAnimationAsync(output, async (append, _) =>
+        await RegionRecording.WriteAnimationAsync(
+            output: output,
+            source: async (append, _) =>
         {
             for (int index = 0; index < 30; index++)
             {
                 await append(index % 2 == 0 ? red : blue, index % 3 == 2 ? 66 : 67, index == 29);
             }
             return blue;
-        }, 100, gif: true, default);
+        },
+            quality: 100,
+            gif: true,
+            shutdown: default);
 
         using var codec = SKCodec.Create(output)!;
         Assert.Equal(30, codec.FrameCount);
@@ -161,6 +176,8 @@ public sealed class ManagedRecordingTests
     }
 
     /// <summary>Creates synthetic pixels with odd dimensions so implicit rescaling is visible.</summary>
+    /// <param name="color">Solid fill for the source frame</param>
+    /// <returns>PNG bytes for a 33 by 25 pixel frame</returns>
     private static byte[] MakePng(SKColor color)
     {
         using var bitmap = new SKBitmap(33, 25);
@@ -170,12 +187,23 @@ public sealed class ManagedRecordingTests
     }
 
     /// <summary>Decodes an independent replacement frame at its declared size.</summary>
+    /// <param name="codec">Decoder for the encoded test animation</param>
+    /// <param name="index">Zero-based frame index passed to the decoder</param>
+    /// <returns>Decoded color at pixel (16, 12)</returns>
     private static SKColor ReadPixel(SKCodec codec, int index)
     {
-        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        var info = new SKImageInfo(
+            width: codec.Info.Width,
+            height: codec.Info.Height,
+            colorType: SKColorType.Bgra8888,
+            alphaType: SKAlphaType.Premul);
         using var bitmap = new SKBitmap(info);
         Assert.Equal(SKCodecResult.Success,
-            codec.GetPixels(info, bitmap.GetPixels(), bitmap.RowBytes, new SKCodecOptions(index)));
+            codec.GetPixels(
+                info: info,
+                pixels: bitmap.GetPixels(),
+                rowBytes: bitmap.RowBytes,
+                options: new SKCodecOptions(index)));
         return bitmap.GetPixel(16, 12);
     }
 
@@ -186,9 +214,11 @@ public sealed class ManagedRecordingTests
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         /// <summary>Returns the current synthetic time in ticks.</summary>
+        /// <returns>Current synthetic timestamp in <see cref="TimeSpan"/> ticks</returns>
         public override long GetTimestamp() => _ticks;
 
         /// <summary>Advances the test clock explicitly.</summary>
+        /// <param name="milliseconds">Number of synthetic milliseconds to add to the clock</param>
         internal void Advance(long milliseconds) => _ticks += milliseconds * TimeSpan.TicksPerMillisecond;
     }
 }

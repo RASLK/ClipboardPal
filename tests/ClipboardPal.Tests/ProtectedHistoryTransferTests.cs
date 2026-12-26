@@ -27,7 +27,14 @@ public sealed partial class SettingsStorageUsageTests
                 await using var settings = new SettingsService(Path.Combine(root, "settings.json"));
                 var loc = new LocalizationService();
                 var platform = new SettingsPlatform();
-                var model = new SettingsViewModel(settings, null!, platform, platform, loc, null!, null!);
+                var model = new SettingsViewModel(
+                    settingsService: settings,
+                    main: null!,
+                    autostart: platform,
+                    hotkeys: platform,
+                    l10n: loc,
+                    updates: null!,
+                    ocr: null!);
                 var source = Path.Combine(root, "history.json");
                 const string history = """[{"Type":"text","Text":"sample"}]""";
                 await File.WriteAllTextAsync(source, history);
@@ -86,7 +93,11 @@ public sealed partial class SettingsStorageUsageTests
                     prompt.FindControl<TextBox>("PasswordInput")!.Text = sample;
                     prompt.FindControl<Button>("ConfirmButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await WaitUntilAsync(() => restore.IsEnabled, timeout.Token);
-                    Assert.Equal(string.Format(loc["archive.restored"], "restored", 1, 0), status.Text);
+                    Assert.Equal(string.Format(
+                        format: loc["archive.restored"],
+                        arg0: "restored",
+                        arg1: 1,
+                        arg2: 0), status.Text);
                     Assert.Equal("sample", Assert.Single(HistoryStore.Parse(
                         await File.ReadAllBytesAsync(Path.Combine(restored, "history.json"))).Items).Text);
                     Assert.Equal(history, await File.ReadAllTextAsync(source));
@@ -105,6 +116,9 @@ public sealed partial class SettingsStorageUsageTests
     }
 
     /// <summary>Returns the single owned password prompt once the settings command opens it.</summary>
+    /// <param name="owner">Window that owns the expected password prompt</param>
+    /// <param name="token">Cancellation token bounding the wait for the prompt</param>
+    /// <returns>The only password prompt owned by the settings window</returns>
     private static async Task<PasswordPromptWindow> WaitForPasswordPromptAsync(Window owner, CancellationToken token)
     {
         await WaitUntilAsync(() => owner.OwnedWindows.OfType<PasswordPromptWindow>().Any(), token);

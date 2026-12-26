@@ -14,6 +14,8 @@ namespace ClipboardPal.Tests;
 public sealed class PasteHotkeyTests
 {
     /// <summary>A disabled shortcut from another device must remain editable without breaking the next launch.</summary>
+    /// <param name="key">Persisted key name from the disabled shortcut</param>
+    /// <param name="ctrl">Whether the persisted shortcut includes Ctrl</param>
     [Theory]
     [InlineData("D7", false)]
     [InlineData("", true)]
@@ -47,6 +49,9 @@ public sealed class PasteHotkeyTests
     }
 
     /// <summary>A broken chord must never intercept an ordinary letter, a native unknown key or Ctrl+V.</summary>
+    /// <param name="screenshot">Whether to install the invalid chord as the screenshot shortcut instead of the panel shortcut</param>
+    /// <param name="name">Persisted key name used to form the invalid chord</param>
+    /// <param name="ctrl">Whether the invalid chord includes Ctrl</param>
     [Theory]
     [InlineData(true, "V", false)]
     [InlineData(false, "V", false)]
@@ -454,7 +459,11 @@ public sealed class PasteHotkeyTests
     {
         using var native = new NativeHook();
         var ui = new PendingUi();
-        await using var service = Start(native, ui, quickSlots: false, secondModifier: true);
+        await using var service = Start(
+            native: native,
+            ui: ui,
+            quickSlots: false,
+            secondModifier: true);
         var actions = new List<string>();
         service.QuickModeCycle += () => actions.Add("cycle");
         service.QuickModeCommit += () => actions.Add("commit");
@@ -596,6 +605,7 @@ public sealed class PasteHotkeyTests
     /// <param name="quickSlots">Whether numbered shortcuts are enabled</param>
     /// <param name="secondModifier">Whether the panel chord includes Shift as well as Ctrl</param>
     /// <param name="quickMode">Whether the chord cycles an already visible panel.</param>
+    /// <returns>The hotkey service configured with the fake native loop and a visible panel</returns>
     private static SharpHookHotkeyService Start(
         NativeHook native, PendingUi ui, bool quickSlots = true, bool secondModifier = false, bool quickMode = true)
     {
@@ -612,6 +622,7 @@ public sealed class PasteHotkeyTests
     /// <summary>
     /// Reads the persisted settings from the isolated profile to verify a settings action survived serialization
     /// </summary>
+    /// <returns>The settings deserialized from the isolated profile</returns>
     private static async Task<AppSettings> ReadSettingsAsync() => Assert.IsType<AppSettings>(
         JsonSerializer.Deserialize(await File.ReadAllTextAsync(AppDataPaths.SettingsFile), AppJson.SettingsType));
 
@@ -650,9 +661,24 @@ public sealed class PasteHotkeyTests
                 """);
             _settings = new SettingsService();
             Hotkeys = new SharpHookHotkeyService(_settings.Settings, Ui, _native);
-            _main = new MainViewModel(new HistoryStore(), _settings.Settings, new ClipQueueService(),
-                this, this, this, this, Ui, Localization);
-            View = new SettingsViewModel(_settings, _main, this, Hotkeys, Localization, this, this);
+            _main = new MainViewModel(
+                store: new HistoryStore(),
+                settings: _settings.Settings,
+                queue: new ClipQueueService(),
+                linkPreview: this,
+                ocr: this,
+                sound: this,
+                tray: this,
+                dispatcher: Ui,
+                l10n: Localization);
+            View = new SettingsViewModel(
+                settingsService: _settings,
+                main: _main,
+                autostart: this,
+                hotkeys: Hotkeys,
+                l10n: Localization,
+                updates: this,
+                ocr: this);
         }
 
         /// <summary>
@@ -766,6 +792,7 @@ public sealed class PasteHotkeyTests
         /// <summary>
         /// Models the test caller as the UI thread
         /// </summary>
+        /// <returns>True for every test caller</returns>
         public bool CheckAccess() => true;
         /// <summary>
         /// Rejects synchronous dispatch because inputs in these cases use the posted callback queue
@@ -800,6 +827,7 @@ public sealed class PasteHotkeyTests
         /// <summary>
         /// Signals that input can be delivered and blocks the fake hook thread until it is stopped
         /// </summary>
+        /// <returns>A success result after the fixture loop is released</returns>
         public UioHookResult Run()
         {
             _ready.Set();
@@ -810,15 +838,18 @@ public sealed class PasteHotkeyTests
         /// <summary>
         /// Uses the shared fake loop for keyboard-only startup
         /// </summary>
+        /// <returns>A success result after the shared loop is released</returns>
         public UioHookResult RunKeyboard() => Run();
         /// <summary>
         /// Uses the shared fake loop for mouse-only startup
         /// </summary>
+        /// <returns>A success result after the shared loop is released</returns>
         public UioHookResult RunMouse() => Run();
 
         /// <summary>
         /// Releases the fake hook loop so the owning service can shut down
         /// </summary>
+        /// <returns>A success result after signaling the stop gate</returns>
         public UioHookResult Stop()
         {
             _stop.Set();
@@ -831,6 +862,7 @@ public sealed class PasteHotkeyTests
         /// <param name="type">Native key press or release event type</param>
         /// <param name="key">Physical key sent by the provider</param>
         /// <param name="mask">Native modifier state included with the event</param>
+        /// <returns>True when the service requests suppression of the synthetic key event</returns>
         public bool Key(EventType type, KeyCode key, ModifierMask mask) =>
             Dispatch(new UioHookEvent
             {
@@ -852,6 +884,7 @@ public sealed class PasteHotkeyTests
         /// Waits for hook readiness and reports the suppression flag written by SharpHook
         /// </summary>
         /// <param name="evt">Synthetic native event passed by reference to the callback</param>
+        /// <returns>True when the hook marks the event for suppression</returns>
         private bool Dispatch(UioHookEvent evt)
         {
             Assert.True(_ready.Wait(TimeSpan.FromSeconds(5)));

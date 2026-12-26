@@ -20,6 +20,9 @@ public static partial class HistoryArchive
     private const int MaxJsonTokens = 12_000_000;
 
     /// <summary>Writes a bounded JSON record with the checksum of its exact bytes.</summary>
+    /// <param name="output">Archive stream positioned at the start of the next record</param>
+    /// <param name="bytes">Serialized JSON payload to write and hash</param>
+    /// <param name="cancellationToken">Cancellation token for the record write</param>
     private static async Task WriteRecordAsync(Stream output, ReadOnlyMemory<byte> bytes,
         CancellationToken cancellationToken)
     {
@@ -29,9 +32,17 @@ public static partial class HistoryArchive
     }
 
     /// <summary>Reads and verifies a bounded JSON record before its contents are parsed.</summary>
+    /// <param name="input">Archive stream positioned at the next record length</param>
+    /// <param name="maximum">Largest accepted JSON payload in bytes</param>
+    /// <param name="cancellationToken">Cancellation token for reading the record and its checksum</param>
+    /// <returns>Raw JSON payload whose bytes match the stored checksum</returns>
     private static async Task<byte[]> ReadRecordAsync(Stream input, int maximum, CancellationToken cancellationToken)
     {
-        var length = await ReadLengthAsync(input, 2, maximum, cancellationToken).ConfigureAwait(false);
+        var length = await ReadLengthAsync(
+            input: input,
+            minimum: 2,
+            maximum: maximum,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
         var bytes = new byte[length];
         await input.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
         await VerifyDigestAsync(input, SHA256.HashData(bytes), cancellationToken).ConfigureAwait(false);
@@ -39,6 +50,8 @@ public static partial class HistoryArchive
     }
 
     /// <summary>Limits JSON token and clip counts before the allocating history parser reads untrusted data.</summary>
+    /// <param name="json">UTF-8 history JSON to scan before deserialization</param>
+    /// <param name="cancellationToken">Cancellation token checked periodically during the token scan</param>
     private static void CheckPortableJson(ReadOnlySpan<byte> json, CancellationToken cancellationToken)
     {
         try
@@ -84,6 +97,9 @@ public static partial class HistoryArchive
     }
 
     /// <summary>Writes a record size after reserving capacity for its contents and checksum.</summary>
+    /// <param name="output">Archive stream whose position determines the remaining capacity</param>
+    /// <param name="length">Payload size in bytes, excluding the length prefix and checksum</param>
+    /// <param name="cancellationToken">Cancellation token for writing the length prefix</param>
     private static async Task WriteLengthAsync(Stream output, int length, CancellationToken cancellationToken)
     {
         if (output.Position > MaxArchiveBytes - sizeof(int) - length - SHA256.HashSizeInBytes)
@@ -96,6 +112,11 @@ public static partial class HistoryArchive
     }
 
     /// <summary>Rejects impossible and oversized record lengths before reading a payload.</summary>
+    /// <param name="input">Archive stream positioned at the next record length</param>
+    /// <param name="minimum">Smallest permitted payload size in bytes</param>
+    /// <param name="maximum">Largest permitted payload size in bytes</param>
+    /// <param name="cancellationToken">Cancellation token for reading the length prefix</param>
+    /// <returns>Declared payload length in bytes after bounds and remaining space checks</returns>
     private static async Task<int> ReadLengthAsync(Stream input, int minimum, int maximum,
         CancellationToken cancellationToken)
     {
@@ -111,6 +132,9 @@ public static partial class HistoryArchive
     }
 
     /// <summary>Checks an archive record's raw bytes against the checksum that follows it.</summary>
+    /// <param name="input">Archive stream positioned at the stored checksum after the payload</param>
+    /// <param name="actual">SHA-256 digest calculated from the payload bytes</param>
+    /// <param name="cancellationToken">Cancellation token for reading the stored checksum</param>
     private static async Task VerifyDigestAsync(Stream input, byte[] actual, CancellationToken cancellationToken)
     {
         var expected = new byte[SHA256.HashSizeInBytes];

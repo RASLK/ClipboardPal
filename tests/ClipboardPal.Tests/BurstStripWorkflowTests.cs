@@ -15,6 +15,7 @@ namespace ClipboardPal.Tests;
 public sealed partial class CaptureWorkflowTests
 {
     /// <summary>A temporarily clipped annotation canvas must never expose the original pixels under a redaction.</summary>
+    /// <param name="pendingLayout">Whether to leave the editor resize awaiting layout when the export is requested</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -23,7 +24,11 @@ public sealed partial class CaptureWorkflowTests
         {
             var writes = new List<byte[]>();
             scenario.Clipboard.ImageWrite = bytes => { writes.Add(bytes); return Task.CompletedTask; };
-            await CaptureStripAsync(window, editor, source, token);
+            await CaptureStripAsync(
+                window: window,
+                editor: editor,
+                source: source,
+                token: token);
             Click(window, editor, "MarkupGoal");
             window.UpdateLayout();
             Click(window, editor, "RedactButton");
@@ -69,7 +74,11 @@ public sealed partial class CaptureWorkflowTests
             var writes = new List<byte[]>();
             scenario.Clipboard.ImageWrite = bytes => { writes.Add(bytes); return Task.CompletedTask; };
             editor.SafeTopInset = 42;
-            await CaptureStripAsync(window, editor, source, token);
+            await CaptureStripAsync(
+                window: window,
+                editor: editor,
+                source: source,
+                token: token);
             var reads = source.Count;
             var slider = editor.GetControl<Slider>("RecentSlider");
             var view = await OpenStripAsync(window, editor, token);
@@ -82,15 +91,27 @@ public sealed partial class CaptureWorkflowTests
             PressStripKey(window, Key.Home, PhysicalKey.Home);
             Assert.Equal(0, view.SelectedIndex);
 
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyPress(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
             var other = new Window();
             other.Show();
             other.Activate();
             other.Close();
             window.Activate();
             editor.Focus();
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyPress(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Assert.False(view.IsEffectivelyVisible);
             Assert.Null(view.GetControl<Image>("PreviewImage").Source);
@@ -105,7 +126,11 @@ public sealed partial class CaptureWorkflowTests
             Assert.Equal(slider.Value, view.SelectedIndex);
             ClickStrip(window, view, "UseFrameButton");
             // Confirmation may close the headless top-level before release.
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyPress(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
             await source.Finished.WaitAsync(token);
             Assert.Equal(reads, source.Count);
             using var png = SKBitmap.Decode(Assert.Single(writes));
@@ -114,6 +139,7 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>Cancel, retry and decode the selected two frames. No output may expose the covered pixels.</summary>
+    /// <param name="gif">Selects GIF when true or animated WebP when false</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -122,7 +148,11 @@ public sealed partial class CaptureWorkflowTests
         {
             var writes = 0;
             scenario.Clipboard.ImageWrite = _ => { writes++; return Task.CompletedTask; };
-            await CaptureStripAsync(window, editor, source, token);
+            await CaptureStripAsync(
+                window: window,
+                editor: editor,
+                source: source,
+                token: token);
             var reads = source.Count;
             Click(window, editor, "MarkupGoal");
             window.UpdateLayout();
@@ -188,7 +218,11 @@ public sealed partial class CaptureWorkflowTests
             {
                 using var bitmap = new SKBitmap(info);
                 Assert.Equal(SKCodecResult.Success,
-                    codec.GetPixels(info, bitmap.GetPixels(), bitmap.RowBytes, new SKCodecOptions(index)));
+                    codec.GetPixels(
+                        info: info,
+                        pixels: bitmap.GetPixels(),
+                        rowBytes: bitmap.RowBytes,
+                        options: new SKCodecOptions(index)));
                 Assert.Equal(index == 0 ? SKColors.Blue : SKColors.Yellow, bitmap.GetPixel(10, 10));
                 Assert.Equal(SKColors.Black, bitmap.GetPixel(50, 40));
             }
@@ -204,7 +238,11 @@ public sealed partial class CaptureWorkflowTests
         {
             int writes = 0;
             scenario.Clipboard.ImageWrite = _ => { writes++; return Task.CompletedTask; };
-            await CaptureStripAsync(window, editor, source, token);
+            await CaptureStripAsync(
+                window: window,
+                editor: editor,
+                source: source,
+                token: token);
             var reads = source.Count;
             Click(window, editor, "MarkupGoal");
             window.UpdateLayout();
@@ -254,7 +292,11 @@ public sealed partial class CaptureWorkflowTests
     public Task BurstStripShutdownDuringExportReleasesTheView() =>
         InEditorAsync(ScreenshotTiming.Frozen, async (window, editor, source, scenario, settings, token) =>
         {
-            await CaptureStripAsync(window, editor, source, token);
+            await CaptureStripAsync(
+                window: window,
+                editor: editor,
+                source: source,
+                token: token);
             var view = await OpenStripAsync(window, editor, token);
             Task? closed = null;
             view.ExportRequested += () =>
@@ -273,6 +315,10 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>Generate distinct first frames followed by a static tail using only the synthetic desktop.</summary>
+    /// <param name="window">Headless window receiving the selection and recording gestures</param>
+    /// <param name="editor">Editor that records and finishes the burst</param>
+    /// <param name="source">Synthetic desktop source whose frame colors and read count the fixture controls</param>
+    /// <param name="token">Cancellation token for waiting on capture and layout</param>
     private static async Task CaptureStripAsync(Window window, ScreenshotOverlayWindow editor, Frames source,
         CancellationToken token)
     {
@@ -289,6 +335,10 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Open the production view through its toolbar button and await its first real preview.</summary>
+    /// <param name="window">Headless window receiving input for the editor toolbar</param>
+    /// <param name="editor">Editor that hosts the filmstrip</param>
+    /// <param name="token">Cancellation token for waiting until filmstrip controls become usable</param>
+    /// <returns>The visible filmstrip with its Use Frame action enabled</returns>
     private static async Task<BurstStripView> OpenStripAsync(Window window, ScreenshotOverlayWindow editor,
         CancellationToken token)
     {
@@ -301,6 +351,9 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Drain layout and rendering after a real state transition without sleeping for an assumed frame rate.</summary>
+    /// <param name="window">Headless window whose layout is updated after the transition</param>
+    /// <param name="ready">Condition that signals the required filmstrip state</param>
+    /// <param name="token">Cancellation token for polling the condition</param>
     private static async Task WaitForStripAsync(Window window, Func<bool> ready, CancellationToken token)
     {
         while (!ready())
@@ -312,6 +365,9 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Click the actual hit target, including child controls inside the filmstrip namescope.</summary>
+    /// <param name="window">Headless window receiving pointer events</param>
+    /// <param name="view">Filmstrip that owns the named button</param>
+    /// <param name="name">Button name in the filmstrip namescope</param>
     private static void ClickStrip(Window window, BurstStripView view, string name)
     {
         var button = view.GetControl<Button>(name);
@@ -327,9 +383,20 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Press and release through Avalonia's keyboard input route.</summary>
+    /// <param name="window">Headless window receiving both key events</param>
+    /// <param name="key">Logical key sent to Avalonia</param>
+    /// <param name="physicalKey">Physical key reported for the press and release</param>
     private static void PressStripKey(Window window, Key key, PhysicalKey physicalKey)
     {
-        window.KeyPress(key, RawInputModifiers.None, physicalKey, null);
-        window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+        window.KeyPress(
+            key: key,
+            modifiers: RawInputModifiers.None,
+            physicalKey: physicalKey,
+            keySymbol: null);
+        window.KeyRelease(
+            key: key,
+            modifiers: RawInputModifiers.None,
+            physicalKey: physicalKey,
+            keySymbol: null);
     }
 }

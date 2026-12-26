@@ -15,6 +15,8 @@ public partial class MainWindow
     private bool _openingPaletteWorkspace;
 
     /// <summary>Returns text or OCR only from a live, visible card allowed by current privacy settings.</summary>
+    /// <param name="item">Candidate card from the visible search results</param>
+    /// <returns>Plain text or recognized image text when the card is eligible and has content, otherwise <c>null</c></returns>
     private string? ContextText(ClipItem? item)
     {
         if (_viewModel.IsSearching || _viewModel.IsTrashSpace || item is null ||
@@ -49,6 +51,7 @@ public partial class MainWindow
     }
 
     /// <summary>Observes in-place text or OCR changes only while the card supplies palette actions.</summary>
+    /// <param name="item">Card to observe, or <c>null</c> to remove the previous subscription</param>
     private void TrackPaletteItem(ClipItem? item)
     {
         if (_paletteItem is not null)
@@ -63,6 +66,8 @@ public partial class MainWindow
     }
 
     /// <summary>Rechecks text when OCR finishes or the card's content or source changes.</summary>
+    /// <param name="sender">Card currently supplying the text context</param>
+    /// <param name="e">Change notification checked for text, OCR text, or source application changes</param>
     private void PaletteItem_Changed(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ClipItem.Text) or nameof(ClipItem.OcrText) or nameof(ClipItem.SourceApp))
@@ -72,6 +77,8 @@ public partial class MainWindow
     }
 
     /// <summary>Refreshes eligible actions when a source becomes excluded.</summary>
+    /// <param name="sender">Application settings that changed</param>
+    /// <param name="e">Change notification checked for application exclusions or the visibility of excluded history</param>
     private void PalettePrivacy_Changed(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(AppSettings.ExcludedApps) or nameof(AppSettings.HideExcludedAppHistory))
@@ -81,6 +88,7 @@ public partial class MainWindow
     }
 
     /// <summary>Runs local format detection off the UI thread after selection settles.</summary>
+    /// <param name="input">Captured text to inspect for suitable local transformations</param>
     private async Task DetectPaletteActionsAsync(string input)
     {
         using var request = new CancellationTokenSource();
@@ -121,6 +129,7 @@ public partial class MainWindow
     }
 
     /// <summary>Places draft transformations and explicit space exits near the top of the palette.</summary>
+    /// <returns>Detected draft transformations followed by available built-in workspace destinations</returns>
     private IEnumerable<PaletteResult> ContextPaletteResults()
     {
         foreach (var action in _paletteActions)
@@ -146,6 +155,7 @@ public partial class MainWindow
     }
 
     /// <summary>Adds saved workspaces as direct choices, with the type distinguishing equal names.</summary>
+    /// <returns>Labeled entries for saved lists other than the active list</returns>
     private IEnumerable<PaletteResult> SavedWorkspacePaletteResults()
     {
         var active = CurrentPaletteScope().ListId;
@@ -160,10 +170,12 @@ public partial class MainWindow
     }
 
     /// <summary>Identifies the displayed base space and any active list within it.</summary>
+    /// <returns>Current base space and the active collection or named queue identifier, if any</returns>
     private (PanelSpace Space, Guid? ListId) CurrentPaletteScope() => (_viewModel.Space,
         _viewModel.ActiveCollection?.Id ?? (_viewModel.IsNamedQueueSpace ? _viewModel.NamedQueueId : null));
 
     /// <summary>Names the active workspace without relying on selection color or the visible result count.</summary>
+    /// <returns>Localized workspace label with the user-defined list name when a named workspace is active</returns>
     private string ActiveWorkspaceLabel()
     {
         var list = _viewModel.ActiveCollection ?? (_viewModel.IsNamedQueueSpace ? _viewModel.NamedQueue : null);
@@ -176,10 +188,13 @@ public partial class MainWindow
     }
 
     /// <summary>Prefixes a user-defined name with its localized workspace type.</summary>
+    /// <param name="list">Named collection or queue to display</param>
+    /// <returns>User-defined name paired with the localized workspace kind</returns>
     private string NamedWorkspaceLabel(ClipList list) =>
         string.Format(_l10n[list.Kind == ClipListKind.Collection ? "context.collection" : "context.queue"], list.Name);
 
     /// <summary>Loads the library without allowing a read from an earlier palette to publish into a later one.</summary>
+    /// <param name="session">Token canceled when the palette session ends</param>
     private async Task LoadPaletteWorkspacesAsync(CancellationToken session)
     {
         var result = await ReadPaletteWorkspacesAsync(session);
@@ -191,6 +206,8 @@ public partial class MainWindow
     }
 
     /// <summary>Reads definitions after in-flight list writes and bounds the wait to remain dismissible.</summary>
+    /// <param name="session">Token canceled when the palette session ends</param>
+    /// <returns>List store result with its access status, or <c>null</c> if the session or time limit cancels the read</returns>
     private async Task<ClipListResult?> ReadPaletteWorkspacesAsync(CancellationToken session)
     {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(session);
@@ -207,6 +224,8 @@ public partial class MainWindow
     }
 
     /// <summary>Dispatches a local draft or workspace action after validating the exact source at confirmation.</summary>
+    /// <param name="result">Selected draft transformation or workspace destination</param>
+    /// <param name="item">Card associated with a draft transformation, if any</param>
     private async Task ExecuteContextPaletteResultAsync(PaletteResult result, ClipItem? item)
     {
         if (result.Transformation is { } transformation)
@@ -219,7 +238,11 @@ public partial class MainWindow
                 return;
             }
             CloseCommandPalette(restoreFocus: false);
-            ShowToolsEditor(new TextToolsWindow([input], _l10n, _clipboard, transformation));
+            ShowToolsEditor(new TextToolsWindow(
+                parts: [input],
+                l10n: _l10n,
+                clipboard: _clipboard,
+                initialAction: transformation));
         }
         else if (result.Space is { } space)
         {
@@ -244,6 +267,7 @@ public partial class MainWindow
     }
 
     /// <summary>Resolves the chosen list again so a pending change or deletion cannot open an obsolete revision.</summary>
+    /// <param name="list">Named workspace entry whose identifier and kind must match a fresh library read</param>
     private async Task OpenPaletteWorkspaceAsync(ClipList list)
     {
         if (_openingPaletteWorkspace || _paletteLifetime is not { } lifetime)
@@ -273,7 +297,11 @@ public partial class MainWindow
         if (latest is null)
         {
             var message = result is { Status: ClipListStatus.Success } ? "context.workspace.removed" : "context.workspace.unavailable";
-            _viewModel.ShowToast(_l10n[message], null, null, TimeSpan.FromSeconds(4));
+            _viewModel.ShowToast(
+                message: _l10n[message],
+                actionText: null,
+                action: null,
+                duration: TimeSpan.FromSeconds(4));
             return;
         }
         if (latest.Kind == ClipListKind.Collection)

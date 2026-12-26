@@ -91,6 +91,7 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Exercises region loading before and after the initiating panel loses ownership.</summary>
+    /// <param name="loadBeforeReopen">Whether the image read completes while the initiating panel still owns the request</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -100,7 +101,9 @@ public sealed partial class PanelInteractionTests
         using var diagnostics = new AppDiagnostics();
         var image = await File.ReadAllBytesAsync(cards.Items[0].ImagePath!);
         var read = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await WithPanelAsync(cards.Items, async (window, model, _, platform, token) =>
+        await WithPanelAsync(
+            samples: cards.Items,
+            test: async (window, model, _, platform, token) =>
         {
             var request = window.StartRegionOcrAsync(model.FilteredItems[0]);
             Assert.False(request.IsCompleted);
@@ -132,7 +135,9 @@ public sealed partial class PanelInteractionTests
             Assert.Empty(platform.CopiedText);
             var load = Assert.Single(diagnostics.Snapshot().RecentOperations, entry => entry.Stage == DiagnosticStage.RegionLoad);
             Assert.Equal(loadBeforeReopen ? DiagnosticReason.Completed : DiagnosticReason.Cancelled, load.Reason);
-        }, panelDiagnostics: diagnostics, readRegionImage: (_, _) => read.Task);
+        },
+            panelDiagnostics: diagnostics,
+            readRegionImage: (_, _) => read.Task);
     }
 
     /// <summary>Expires a clipboard write without allowing its late receipt to paste or hide a reopened panel.</summary>
@@ -140,7 +145,9 @@ public sealed partial class PanelInteractionTests
     public async Task LateClipboardReceiptCannotHideOrPasteIntoTheNextPanel()
     {
         using var diagnostics = new AppDiagnostics();
-        await WithPanelAsync(SampleCards(2), async (window, model, settings, platform, token) =>
+        await WithPanelAsync(
+            samples: SampleCards(2),
+            test: async (window, model, settings, platform, token) =>
         {
             settings.HidePopupAfterPaste = true;
             var blocked = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -168,7 +175,9 @@ public sealed partial class PanelInteractionTests
             Assert.Equal(1, platform.PasteCount);
             Assert.Equal(["synthetic 000", "synthetic 001"], platform.CopiedText);
             Assert.True(window.IsVisible);
-        }, panelDiagnostics: diagnostics, clipActionTimeout: TimeSpan.FromMilliseconds(250));
+        },
+            panelDiagnostics: diagnostics,
+            clipActionTimeout: TimeSpan.FromMilliseconds(250));
     }
 
     /// <summary>Closing the window revokes both the outstanding read and any attempt to show it again.</summary>
@@ -178,7 +187,9 @@ public sealed partial class PanelInteractionTests
         using var cards = new ComparisonCards(withOcr: false);
         using var diagnostics = new AppDiagnostics();
         var read = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await WithPanelAsync(cards.Items, async (window, model, _, platform, token) =>
+        await WithPanelAsync(
+            samples: cards.Items,
+            test: async (window, model, _, platform, token) =>
         {
             var request = window.StartRegionOcrAsync(model.FilteredItems[0]);
             Assert.False(request.IsCompleted);
@@ -191,7 +202,9 @@ public sealed partial class PanelInteractionTests
             Assert.False(platform.PanelVisible);
             Assert.Null(window.RegionPicker);
             Assert.Contains(diagnostics.Snapshot().RecentOperations, entry => entry.Stage == DiagnosticStage.PanelClose);
-        }, panelDiagnostics: diagnostics, readRegionImage: (_, _) => read.Task);
+        },
+            panelDiagnostics: diagnostics,
+            readRegionImage: (_, _) => read.Task);
     }
 
     /// <summary>A new region request owns its picker while the cancelled older read is still outstanding.</summary>
@@ -204,7 +217,9 @@ public sealed partial class PanelInteractionTests
         var oldRead = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         var nextRead = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reads = new Queue<Task<byte[]>>([oldRead.Task, nextRead.Task]);
-        await WithPanelAsync(cards.Items, async (window, model, _, platform, token) =>
+        await WithPanelAsync(
+            samples: cards.Items,
+            test: async (window, model, _, platform, token) =>
         {
             var oldRequest = window.StartRegionOcrAsync(model.FilteredItems[0]);
             window.HidePanel();
@@ -233,7 +248,9 @@ public sealed partial class PanelInteractionTests
                 window.RegionPicker?.Close();
             }
             await nextRequest.WaitAsync(token);
-        }, panelDiagnostics: diagnostics, readRegionImage: (_, _) => reads.Dequeue());
+        },
+            panelDiagnostics: diagnostics,
+            readRegionImage: (_, _) => reads.Dequeue());
     }
 
     /// <summary>Delays an outside-click callback past a full hide and reopen, then sends a current click.</summary>

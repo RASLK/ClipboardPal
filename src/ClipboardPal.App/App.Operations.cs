@@ -6,6 +6,7 @@ namespace ClipboardPal;
 public partial class App
 {
     /// <summary>Returns deferred pointer input only to the same panel session and running desktop.</summary>
+    /// <param name="dispatch">Panel action to run if the original session still owns the input</param>
     private void PostPanelInput(Action dispatch)
     {
         var panel = _mainWindow;
@@ -20,6 +21,9 @@ public partial class App
     }
 
     /// <summary>Checks the absolute launch deadline on the UI thread and records the result of waiting for dispatch.</summary>
+    /// <param name="request">Desktop command and its absolute dispatch deadline</param>
+    /// <param name="token">Cancellation token for the launch request</param>
+    /// <returns>Desktop reply with the command outcome and any reported desktop state</returns>
     private async Task<ActivationReply> DispatchLaunchAsync(ActivationRequest request, CancellationToken token)
     {
         var started = _diagnostics.Timestamp();
@@ -56,6 +60,10 @@ public partial class App
     }
 
     /// <summary>Waits within the given shutdown budget and records what stopped the wait.</summary>
+    /// <param name="operation">In-flight shutdown operation to observe</param>
+    /// <param name="budget">Maximum time to wait for the operation</param>
+    /// <param name="stage">Diagnostic category for the shutdown step</param>
+    /// <param name="label">Fixed operation name used in the quit log</param>
     private async Task AwaitShutdownStepAsync(Task operation, TimeSpan budget, DiagnosticStage stage, string label)
     {
         var started = _diagnostics.Timestamp();

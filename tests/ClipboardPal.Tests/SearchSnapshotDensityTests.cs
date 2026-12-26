@@ -25,8 +25,11 @@ public sealed partial class SearchTests
             MainViewModel.SearchTiming? timing = null;
             model.SearchTimingObserver = sample => timing = sample;
 
-            var collection = new ClipList(Guid.NewGuid(), "Sparse collection", ClipListKind.Collection,
-                [clips[4096].Id, clips[2048].Id, clips[513].Id]);
+            var collection = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Sparse collection",
+                Kind: ClipListKind.Collection,
+                ItemIds: [clips[4096].Id, clips[2048].Id, clips[513].Id]);
             Assert.True(model.OpenCollection(collection));
             await PublishCurrentSearchAsync(model, platform, token);
 
@@ -60,8 +63,11 @@ public sealed partial class SearchTests
                 Assert.True(turns.Writer.TryWrite((action, done)));
                 return done.Task;
             };
-            Assert.True(model.OpenCollection(new ClipList(Guid.NewGuid(), "First collection", ClipListKind.Collection,
-                [clips[513].Id])));
+            Assert.True(model.OpenCollection(new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "First collection",
+                Kind: ClipListKind.Collection,
+                ItemIds: [clips[513].Id])));
             var waiter = model.AwaitSearchAsync(token);
             var first = await turns.Reader.ReadAsync(token);
             first.Action();
@@ -77,8 +83,11 @@ public sealed partial class SearchTests
 
             platform.DispatchSnapshot = null;
             model.PrepareSearchForPanelOpen(rememberCardPosition: false);
-            Assert.True(model.OpenCollection(new ClipList(Guid.NewGuid(), "Second collection", ClipListKind.Collection,
-                [clips[4096].Id])));
+            Assert.True(model.OpenCollection(new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Second collection",
+                Kind: ClipListKind.Collection,
+                ItemIds: [clips[4096].Id])));
             model.SearchText = "pinned:false synthetic needle";
             await PublishCurrentSearchAsync(model, platform, token);
             Assert.False(model.SearchHasError);
@@ -87,9 +96,17 @@ public sealed partial class SearchTests
     }
 
     /// <summary>Provides matching members across capture turns, a matching excluded member and nonmembers.</summary>
+    /// <returns>The 4,100 synthetic clips in descending capture order</returns>
     private static ClipItem[] SparseSearchHistory()
     {
-        var captureTime = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Local);
+        var captureTime = new DateTime(
+            year: 2026,
+            month: 1,
+            day: 1,
+            hour: 12,
+            minute: 0,
+            second: 0,
+            kind: DateTimeKind.Local);
         return Enumerable.Range(0, 4_100).Select(index => new ClipItem
         {
             Type = ClipItemType.Text,

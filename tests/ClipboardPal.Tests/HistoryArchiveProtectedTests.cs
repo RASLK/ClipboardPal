@@ -24,12 +24,23 @@ public sealed partial class HistoryArchiveTests
         await File.WriteAllBytesAsync(image.ImagePath, FirstPng);
         await WriteClipsAsync(text, image, trash);
         var lists = ClipListStore.Encode([
-            new ClipList(Guid.NewGuid(), "Queue", ClipListKind.Queue, [trash.Id, text.Id, image.Id]),
-            new ClipList(Guid.NewGuid(), "Collection", ClipListKind.Collection, [image.Id, text.Id])]);
+            new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Queue",
+                Kind: ClipListKind.Queue,
+                ItemIds: [trash.Id, text.Id, image.Id]),
+            new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Collection",
+                Kind: ClipListKind.Collection,
+                ItemIds: [image.Id, text.Id])]);
         await File.WriteAllBytesAsync(ListsFile, lists);
 
         var summary = new HistoryArchiveSummary(3, 1);
-        Assert.Equal(summary, await HistoryArchive.ExportProtectedAsync(Source, Archive, FixturePassword,
+        Assert.Equal(summary, await HistoryArchive.ExportProtectedAsync(
+            profileRoot: Source,
+            archivePath: Archive,
+            password: FixturePassword,
             validateImage: SettingsWindow.VerifyImagePixels));
         var envelope = await File.ReadAllBytesAsync(Archive);
         Assert.Equal(3, envelope[8]);
@@ -43,7 +54,10 @@ public sealed partial class HistoryArchiveTests
         Assert.False(Directory.Exists(Restored));
         AssertNoStaging();
 
-        Assert.Equal(summary, await HistoryArchive.RestoreProtectedAsync(Archive, Restored, FixturePassword,
+        Assert.Equal(summary, await HistoryArchive.RestoreProtectedAsync(
+            archivePath: Archive,
+            newProfileRoot: Restored,
+            password: FixturePassword,
             validateImage: SettingsWindow.VerifyImagePixels));
         var items = HistoryStore.Parse(await File.ReadAllBytesAsync(Path.Combine(Restored, "history.json"))).Items;
         Assert.Equal(new[] { image.Id, text.Id }, ClipQueueService.InStoredOrder(items).Select(item => item.Id));
@@ -67,6 +81,7 @@ public sealed partial class HistoryArchiveTests
     }
 
     /// <summary>Rejects changed framing and block order before the destination is published.</summary>
+    /// <param name="mutation">Envelope corruption applied before attempting restore</param>
     [Theory]
     [InlineData("salt")]
     [InlineData("swap")]
@@ -145,7 +160,12 @@ public sealed partial class HistoryArchiveTests
         await WriteClipsAsync(new ClipItem { Type = ClipItemType.Image, ImagePath = path });
         using var exportCancel = new CancellationTokenSource();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            HistoryArchive.ExportProtectedAsync(Source, Archive, FixturePassword, exportCancel.Token, (_, _) =>
+            HistoryArchive.ExportProtectedAsync(
+                profileRoot: Source,
+                archivePath: Archive,
+                password: FixturePassword,
+                cancellationToken: exportCancel.Token,
+                validateImage: (_, _) =>
             {
                 Assert.Single(_fixture.EnumerateFiles(".clipboardpal-*.tmp"));
                 exportCancel.Cancel();
@@ -156,8 +176,12 @@ public sealed partial class HistoryArchiveTests
         await HistoryArchive.ExportProtectedAsync(Source, Archive, FixturePassword);
         using var restoreCancel = new CancellationTokenSource();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            HistoryArchive.RestoreProtectedAsync(Archive, Restored, FixturePassword, restoreCancel.Token,
-                (_, _) => restoreCancel.Cancel()));
+            HistoryArchive.RestoreProtectedAsync(
+                archivePath: Archive,
+                newProfileRoot: Restored,
+                password: FixturePassword,
+                cancellationToken: restoreCancel.Token,
+                validateImage: (_, _) => restoreCancel.Cancel()));
         Assert.False(Directory.Exists(Restored));
         AssertNoStaging();
         Assert.Equal(new HistoryArchiveSummary(1, 1),

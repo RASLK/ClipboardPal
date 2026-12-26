@@ -207,6 +207,7 @@ public sealed class AppDiagnosticsTests
         /// <summary>
         /// Reports ticks advanced by the fixture clock
         /// </summary>
+        /// <returns>Elapsed fixture time in ticks</returns>
         public override long GetTimestamp() => _timestamp;
         public int CreatedTimers { get; private set; }
         public TimeSpan Interval { get; private set; }
@@ -219,6 +220,7 @@ public sealed class AppDiagnosticsTests
         /// <param name="state">State forwarded to the heartbeat</param>
         /// <param name="dueTime">Initial delay, expected to equal the interval</param>
         /// <param name="period">Interval between heartbeats</param>
+        /// <returns>The recorded timer, which the test can fire directly</returns>
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             Assert.Equal(period, dueTime);
@@ -382,6 +384,7 @@ public sealed class DiagnosticsWindowTests
         /// Records the request token and either reports a ready built-in engine or waits for cancellation
         /// </summary>
         /// <param name="cancellationToken">Token observed by the window-close assertion</param>
+        /// <returns>The injected statuses or a single ready built-in engine status</returns>
         public async Task<IReadOnlyList<OcrEngineStatus>> ProbeAsync(CancellationToken cancellationToken = default)
         {
             Checks++;

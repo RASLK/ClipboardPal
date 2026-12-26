@@ -13,6 +13,8 @@ namespace ClipboardPal;
 public partial class MainWindow
 {
     /// <summary>Keeps the selected pixels available for a deliberate retry after a recognition failure.</summary>
+    /// <param name="Png">PNG bytes for the selected crop to retry</param>
+    /// <param name="Anchor">Optional screen anchor captured by the region picker</param>
     private sealed record FailedCrop(byte[] Png, ScreenPoint? Anchor);
 
     private readonly Dictionary<ClipItem, CancellationTokenSource> _ocrRuns = [];
@@ -37,6 +39,8 @@ public partial class MainWindow
     }
 
     /// <summary>Routes the card's action to its current panel session.</summary>
+    /// <param name="sender">OCR button carrying the source card in its tag</param>
+    /// <param name="e">Routed click notification marked handled before recognition begins</param>
     private async void Ocr_Click(object? sender, RoutedEventArgs e)
     {
         e.Handled = true;
@@ -47,9 +51,12 @@ public partial class MainWindow
     }
 
     /// <summary>Starts region selection or retries the failed crop for the explicit request.</summary>
+    /// <param name="item">Image card to crop or retry</param>
     public Task StartRegionOcrAsync(ClipItem item) => StartRegionOcrAsync(item, IsPanelOnScreen ? this : null);
 
     /// <summary>Loads the source under the initiating window, then transfers ownership to the selection dialog.</summary>
+    /// <param name="item">Image card whose file or failed crop supplies recognition input</param>
+    /// <param name="owner">Initiating window to observe while the image loads, if available</param>
     private async Task StartRegionOcrAsync(ClipItem item, Window? owner)
     {
         if (_stoppingOcr)
@@ -96,8 +103,11 @@ public partial class MainWindow
             }
             catch (OperationCanceledException) when (load.IsCancellationRequested)
             {
-                _ = read.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                _ = read.ContinueWith(
+                    continuationFunction: static task => _ = task.Exception,
+                    cancellationToken: CancellationToken.None,
+                    continuationOptions: TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    scheduler: TaskScheduler.Default);
                 throw;
             }
             using var bitmap = await DecodeRegionImageAsync(original, load.Token);
@@ -217,6 +227,9 @@ public partial class MainWindow
     }
 
     /// <summary>Serializes native decoding even when an abandoned decode is still winding down.</summary>
+    /// <param name="original">Encoded image bytes loaded from the card</param>
+    /// <param name="cancellationToken">Token governing the decode gate and queued bitmap creation</param>
+    /// <returns>Decoded bitmap owned by the caller</returns>
     private async Task<Bitmap> DecodeRegionImageAsync(byte[] original, CancellationToken cancellationToken)
     {
         await _regionDecodeGate.WaitAsync(cancellationToken);
@@ -232,6 +245,9 @@ public partial class MainWindow
     }
 
     /// <summary>Bounds recognition and retains failed crops intended for explicit retry.</summary>
+    /// <param name="item">Source card that receives recognition state</param>
+    /// <param name="croppedPng">PNG bytes for the confirmed region</param>
+    /// <param name="anchor">Optional screen anchor passed to recognition feedback</param>
     private async Task RunOcrAsync(ClipItem item, byte[] croppedPng, ScreenPoint? anchor)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(35));
@@ -242,7 +258,11 @@ public partial class MainWindow
         _failedCrops.Remove(item);
         try
         {
-            var result = await _regionOcr.RecognizeAsync(item, croppedPng, anchor, cts.Token);
+            var result = await _regionOcr.RecognizeAsync(
+                item: item,
+                croppedPng: croppedPng,
+                anchor: anchor,
+                cancellationToken: cts.Token);
             reason = result.Error is null ? DiagnosticReason.Completed : DiagnosticReason.Failed;
             if (result.CanRetrySameRegion && !_stoppingOcr)
             {

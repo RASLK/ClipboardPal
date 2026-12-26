@@ -18,10 +18,30 @@ public partial class ScreenshotOverlayWindow
     /// <summary>Names the four routes while preserving one crop, timing choice and set of marks.</summary>
     private void ConfigureEditorGoals()
     {
-        ConfigureGoal(ScreenshotGoal, ScreenshotGoalTitle, ScreenshotGoalDetail, "still", 1);
-        ConfigureGoal(MarkupGoal, MarkupGoalTitle, MarkupGoalDetail, "markup", 2);
-        ConfigureGoal(TextGoal, TextGoalTitle, TextGoalDetail, "text", 3);
-        ConfigureGoal(RecordingGoal, RecordingGoalTitle, RecordingGoalDetail, "record", 4);
+        ConfigureGoal(
+            button: ScreenshotGoal,
+            title: ScreenshotGoalTitle,
+            detail: ScreenshotGoalDetail,
+            key: "still",
+            index: 1);
+        ConfigureGoal(
+            button: MarkupGoal,
+            title: MarkupGoalTitle,
+            detail: MarkupGoalDetail,
+            key: "markup",
+            index: 2);
+        ConfigureGoal(
+            button: TextGoal,
+            title: TextGoalTitle,
+            detail: TextGoalDetail,
+            key: "text",
+            index: 3);
+        ConfigureGoal(
+            button: RecordingGoal,
+            title: RecordingGoalTitle,
+            detail: RecordingGoalDetail,
+            key: "record",
+            index: 4);
         SetCommandLabel(DeleteMarkButton, "shot.editor.delete", "Delete");
         AutomationProperties.SetHelpText(DeleteMarkButton, _l10n["shot.editor.delete.help"]);
         ReviewTextLabel.Text = _l10n["shot.editor.text.review"];
@@ -31,6 +51,11 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Advertises a destination in the toolbar and supplies its full explanation to delayed help.</summary>
+    /// <param name="button">Button used to activate the goal</param>
+    /// <param name="title">Text block displaying the goal name</param>
+    /// <param name="detail">Text block displaying the shorter goal description</param>
+    /// <param name="key">Goal-specific suffix under the editor localization keys</param>
+    /// <param name="index">Digit used by the goal's Alt shortcut</param>
     private void ConfigureGoal(Button button, TextBlock title, TextBlock detail, string key, int index)
     {
         var root = $"shot.editor.{key}";
@@ -41,6 +66,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Changes context without publishing a capture or restarting the frame acquisition.</summary>
+    /// <param name="sender">Goal button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private void Goal_Click(object? sender, RoutedEventArgs e)
     {
         var goal = sender == MarkupGoal ? CaptureGoal.Markup : sender == TextGoal ? CaptureGoal.Text :
@@ -49,6 +76,9 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Routes intentional goal shortcuts before children consume them.</summary>
+    /// <param name="key">Key pressed while the overlay is open</param>
+    /// <param name="modifiers">Active keyboard modifiers</param>
+    /// <returns>True when an Alt plus digit goal shortcut is recognized for a usable crop</returns>
     private bool TryChooseGoal(Key key, KeyModifiers modifiers)
     {
         if (modifiers != KeyModifiers.Alt || _selection is not { Width: >= 4, Height: >= 4 })
@@ -73,6 +103,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Discards an uncommitted gesture and restores the last markup tool when returning.</summary>
+    /// <param name="goal">Goal to activate</param>
     private void ChooseGoal(CaptureGoal goal)
     {
         if (_finished || _retryableSavePending || goal == _goal || _strip is not null)
@@ -129,6 +160,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Reports the active destination with its visual state and accessible item status.</summary>
+    /// <param name="button">Goal button whose presentation is changing</param>
+    /// <param name="active">Whether this goal is currently selected</param>
     private void SetGoalState(Button button, bool active)
     {
         button.Classes.Set("active", active);

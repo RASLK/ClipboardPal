@@ -8,12 +8,15 @@ public sealed partial class MainViewModel
     private Task<bool>? _activeMembershipChange;
 
     /// <summary>Keeps membership lookups independent of history size and leaves display order with history.</summary>
+    /// <param name="list">Collection definition whose member IDs are captured for search</param>
     private sealed class CollectionScope(ClipList list)
     {
         private readonly HashSet<Guid> _members = new(list.ItemIds);
         internal ClipList List { get; } = list;
 
         /// <summary>Checks only the stable identifier, including after a trash restoration.</summary>
+        /// <param name="id">Stable ID of a candidate clip</param>
+        /// <returns>Whether the ID belongs to this collection</returns>
         internal bool Contains(Guid id) => _members.Contains(id);
     }
 
@@ -32,9 +35,14 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Opens the collection with a fresh query and filters, as requested from the library.</summary>
+    /// <param name="list">Library definition to open in History</param>
+    /// <returns>Whether the collection was accepted and its search scope was applied</returns>
     public bool OpenCollection(ClipList list) => OpenCollection(list, restoreSearch: false);
 
     /// <summary>Opens a collection and optionally resumes its previous workspace search.</summary>
+    /// <param name="list">Library definition to open in History</param>
+    /// <param name="restoreSearch">Whether to restore this collection's saved workspace inputs</param>
+    /// <returns>Whether the collection was accepted and its search scope was applied</returns>
     public bool OpenCollection(ClipList list, bool restoreSearch) =>
         list.Kind == ClipListKind.Collection && list.Id != Guid.Empty &&
         SwitchCollection(list, restoreSearch ? CollectionSearch.Restore : CollectionSearch.Reset);
@@ -52,6 +60,9 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Moves between history scopes without keeping superseded result snapshots.</summary>
+    /// <param name="list">Collection to activate or null for all history</param>
+    /// <param name="search">Policy for obtaining the incoming query and filters</param>
+    /// <returns>Whether the history scope was applied</returns>
     private bool SwitchCollection(ClipList? list, CollectionSearch search)
     {
         if (_searchStopped || _searchSuspended)
@@ -61,7 +72,11 @@ public sealed partial class MainViewModel
         var outgoing = Space == PanelSpace.History ? _searchInputs :
             _searchBySpace.GetValueOrDefault(PanelSpace.History, SpaceSearchInputs.Empty);
         var previousId = outgoing.Collection?.List.Id;
-        var restored = SearchForWorkspace(PanelSpace.History, previousId, list?.Id, outgoing);
+        var restored = SearchForWorkspace(
+            space: PanelSpace.History,
+            previous: previousId,
+            next: list?.Id,
+            outgoing: outgoing);
         var inputs = (search switch
         {
             CollectionSearch.Restore => restored,
@@ -88,6 +103,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Applies confirmed edits to the live or remembered history filter without reopening a dismissed panel.</summary>
+    /// <param name="lists">Latest committed list definitions, including any updated collection membership</param>
     public void RefreshCollections(IReadOnlyList<ClipList> lists)
     {
         ForgetRemovedWorkspaces(PanelSpace.History, lists);
@@ -119,6 +135,9 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Removes membership only. A stale card, conflict or unavailable file can never fall through to history deletion.</summary>
+    /// <param name="item">Visible clip whose membership should be removed</param>
+    /// <param name="store">Store that persists the revision-checked membership change</param>
+    /// <returns>Whether the removal was committed</returns>
     public Task<bool> RemoveCollectionMemberAsync(ClipItem item, IClipListStore store)
     {
         if (IsSearching || _searchStopped || _searchSuspended || _cts.IsCancellationRequested ||
@@ -128,10 +147,16 @@ public sealed partial class MainViewModel
             return Task.FromResult(false);
         }
 
-        return TrackMembershipAsync(RemoveMemberAsync(current, item.Id, store, _cts.Token));
+        return TrackMembershipAsync(RemoveMemberAsync(
+            scope: current,
+            itemId: item.Id,
+            store: store,
+            cancellationToken: _cts.Token));
     }
 
     /// <summary>Keeps queue commands unavailable during any direct change to the shared list file.</summary>
+    /// <param name="change">In-flight membership operation to expose through the busy state</param>
+    /// <returns>The operation's success status</returns>
     private async Task<bool> TrackMembershipAsync(Task<bool> change)
     {
         _activeMembershipChange = change;
@@ -151,6 +176,11 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Commits against the displayed revision and never applies a late result to a newer library snapshot.</summary>
+    /// <param name="scope">Collection revision captured when the removal was requested</param>
+    /// <param name="itemId">ID to remove from that revision's membership</param>
+    /// <param name="store">Store for the conditional membership save</param>
+    /// <param name="cancellationToken">Cancellation token for the membership update</param>
+    /// <returns>Whether the store confirmed the removal</returns>
     private async Task<bool> RemoveMemberAsync(CollectionScope scope, Guid itemId, IClipListStore store,
         CancellationToken cancellationToken)
     {
@@ -178,15 +208,27 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Guards newly added references so a sidecar cannot get ahead of the card's first persisted snapshot.</summary>
+    /// <param name="store">Underlying store for the library editor</param>
+    /// <param name="selected">Current card whose first persisted snapshot may be needed</param>
+    /// <param name="pendingDispatch">Optional paste dispatch to await before the editor reads the library</param>
+    /// <returns>A store wrapper that orders loads against pending changes and checks new references before saving</returns>
     public IClipListStore BindCollectionStore(IClipListStore store, ClipItem? selected, Task? pendingDispatch = null)
     {
         var pending = pendingDispatch is not null && _activeMembershipChange is { } change
             ? Task.WhenAll(pendingDispatch, change)
             : pendingDispatch ?? _activeMembershipChange;
-        return new HistoryBoundStore(this, store, selected, pending);
+        return new HistoryBoundStore(
+            model: this,
+            store: store,
+            selected: selected,
+            pendingChange: pending);
     }
 
     /// <summary>Defers any history flush until a user explicitly adds the selected card to a list.</summary>
+    /// <param name="model">Model that owns live history and its persistence</param>
+    /// <param name="store">Underlying library store</param>
+    /// <param name="selected">Selected card that may be added by the editor</param>
+    /// <param name="pendingChange">Optional pending work to finish before reading the library</param>
     private sealed class HistoryBoundStore(MainViewModel model, IClipListStore store, ClipItem? selected,
         Task? pendingChange) : IClipListStore
     {

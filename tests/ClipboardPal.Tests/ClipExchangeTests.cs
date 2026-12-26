@@ -14,18 +14,38 @@ public sealed class ClipExchangeTests
         const string text = "  <strong>雪</strong>\r\nTest 👋\t";
         var password = Guid.NewGuid().ToString();
         var now = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000);
-        var envelope = ClipExchange.Pack(text, password, now, default);
+        var envelope = ClipExchange.Pack(
+            text: text,
+            password: password,
+            now: now,
+            token: default);
         Assert.Equal(-1, envelope.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)));
-        var actual = ClipExchange.Unpack(envelope, password, now, default);
+        var actual = ClipExchange.Unpack(
+            envelope: envelope,
+            password: password,
+            now: now,
+            token: default);
         Assert.Equal(text, actual.Text);
         Assert.NotEqual(Guid.Empty, actual.TransferId);
         Assert.Equal(now, actual.CreatedUtc);
         Assert.True(ClipExchange.IsCurrent(actual, now.AddDays(7).AddSeconds(-1)));
         Assert.False(ClipExchange.IsCurrent(actual, now.AddMinutes(-6)));
-        Assert.Throws<ExchangeExpiredException>(() => ClipExchange.Unpack(envelope, password, now.AddDays(7), default));
-        Assert.ThrowsAny<CryptographicException>(() => ClipExchange.Unpack(envelope, Guid.NewGuid().ToString(), now, default));
+        Assert.Throws<ExchangeExpiredException>(() => ClipExchange.Unpack(
+            envelope: envelope,
+            password: password,
+            now: now.AddDays(7),
+            token: default));
+        Assert.ThrowsAny<CryptographicException>(() => ClipExchange.Unpack(
+            envelope: envelope,
+            password: Guid.NewGuid().ToString(),
+            now: now,
+            token: default));
         envelope[^1] ^= 1;
-        Assert.ThrowsAny<CryptographicException>(() => ClipExchange.Unpack(envelope, password, now, default));
+        Assert.ThrowsAny<CryptographicException>(() => ClipExchange.Unpack(
+            envelope: envelope,
+            password: password,
+            now: now,
+            token: default));
     }
 
     /// <summary>Stops malformed text and oversized messages without truncating them.</summary>
@@ -43,11 +63,17 @@ public sealed class ClipExchangeTests
         Assert.Equal(PasswordProtection.MaxEnvelopeBytes + 1, endless.Position);
         using var stopped = new CancellationTokenSource();
         stopped.Cancel();
-        Assert.ThrowsAny<OperationCanceledException>(() => ClipExchange.Pack("text", string.Empty, default, stopped.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => ClipExchange.Pack(
+            text: "text",
+            password: string.Empty,
+            now: default,
+            token: stopped.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ClipExchange.ReadAsync(endless, stopped.Token));
     }
 
     /// <summary>Rejects malformed authenticated content without producing a preview or leaking it in an error.</summary>
+    /// <param name="offset">Byte offset changed in the fixture payload</param>
+    /// <param name="invalid">Replacement byte at the chosen offset</param>
     [Theory]
     [InlineData(0, 3)]
     [InlineData(25, 0)]
@@ -56,13 +82,22 @@ public sealed class ClipExchangeTests
     {
         var password = Guid.NewGuid().ToString();
         var now = DateTimeOffset.UtcNow;
-        var body = PasswordProtection.Unprotect(ClipExchange.Pack("test", password, now, default), password);
+        var body = PasswordProtection.Unprotect(ClipExchange.Pack(
+            text: "test",
+            password: password,
+            now: now,
+            token: default), password);
         body[offset] = invalid;
         var input = PasswordProtection.Protect(body, password);
-        Assert.Throws<InvalidDataException>(() => ClipExchange.Unpack(input, password, now, default));
+        Assert.Throws<InvalidDataException>(() => ClipExchange.Unpack(
+            envelope: input,
+            password: password,
+            now: now,
+            token: default));
     }
 
     /// <summary>Blocks credentials in the URL, ambiguous base paths and insecure transports before connecting.</summary>
+    /// <param name="input">Collection URL rejected before the request can start</param>
     [Theory]
     [InlineData("http://server.invalid/")]
     [InlineData("https://name@server.invalid/")]
@@ -77,10 +112,18 @@ public sealed class ClipExchangeTests
         Assert.False(WebDavExchange.IsCollection(input));
         var web = new WebDavExchange(() => throw new InvalidOperationException());
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            web.PutAsync(input, WebDavExchange.NewCode(), [1], "", "", default));
+            web.PutAsync(
+                collection: input,
+                code: WebDavExchange.NewCode(),
+                envelope: [1],
+                user: "",
+                password: "",
+                token: default));
     }
 
     /// <summary>Checks method, create-only precondition, status mapping and disposal without calling a live server.</summary>
+    /// <param name="status">Status returned by the synthetic origin</param>
+    /// <param name="accepted">Whether the create-only upload should accept the status</param>
     [Theory]
     [InlineData(HttpStatusCode.Created, true)]
     [InlineData(HttpStatusCode.OK, false)]
@@ -102,8 +145,13 @@ public sealed class ClipExchangeTests
             Assert.Equal(new byte[] { 1, 7, 3 }, await request.Content!.ReadAsByteArrayAsync(token));
             return new HttpResponseMessage(status);
         }));
-        var operation = web.PutAsync("https://server.invalid/private", code, [1, 7, 3],
-            "fixture", Guid.NewGuid().ToString(), default);
+        var operation = web.PutAsync(
+            collection: "https://server.invalid/private",
+            code: code,
+            envelope: [1, 7, 3],
+            user: "fixture",
+            password: Guid.NewGuid().ToString(),
+            token: default);
         if (accepted)
         {
             await operation;
@@ -117,6 +165,8 @@ public sealed class ClipExchangeTests
     }
 
     /// <summary>Never imports a partial object, reads a second response or follows a redirect.</summary>
+    /// <param name="status">Status returned with the synthetic response</param>
+    /// <param name="length">Advertised length for the one-byte response body</param>
     [Theory]
     [InlineData(HttpStatusCode.PartialContent, 1)]
     [InlineData(HttpStatusCode.Found, 1)]
@@ -134,7 +184,12 @@ public sealed class ClipExchangeTests
             response.Content.Headers.ContentLength = length;
             return Task.FromResult(response);
         }));
-        var operation = web.GetAsync("https://server.invalid", WebDavExchange.NewCode(), "", "", default);
+        var operation = web.GetAsync(
+            collection: "https://server.invalid",
+            code: WebDavExchange.NewCode(),
+            user: "",
+            password: "",
+            token: default);
         if (status == HttpStatusCode.OK)
         {
             await Assert.ThrowsAsync<InvalidDataException>(() => operation);
@@ -154,7 +209,12 @@ public sealed class ClipExchangeTests
         var stream = new BlockedBody();
         var web = new WebDavExchange(() => new ExchangeHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) })));
-        var operation = web.GetAsync("https://server.invalid", WebDavExchange.NewCode(), "", "", source.Token);
+        var operation = web.GetAsync(
+            collection: "https://server.invalid",
+            code: WebDavExchange.NewCode(),
+            user: "",
+            password: "",
+            token: source.Token);
         await stream.Entered.Task.WaitAsync(source.Token);
         source.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(2)));
@@ -168,6 +228,8 @@ public sealed class ClipExchangeTests
         public bool Disposed { get; private set; }
 
         /// <summary>Models a stalled chunked server that supplied successful headers.</summary>
+        /// <param name="buffer">Destination memory for the simulated read</param>
+        /// <param name="cancellationToken">Cancellation token that releases the stalled read</param>
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             Entered.TrySetResult();
@@ -176,6 +238,7 @@ public sealed class ClipExchangeTests
         }
 
         /// <summary>Records release of the outstanding response body.</summary>
+        /// <param name="disposing">Disposal mode forwarded to the base stream</param>
         protected override void Dispose(bool disposing)
         {
             Disposed = true;
@@ -190,6 +253,9 @@ internal sealed class ExchangeHandler(Func<HttpRequestMessage, CancellationToken
     : HttpMessageHandler
 {
     /// <summary>Exposes the final request and cancellation token to the synthetic origin.</summary>
+    /// <param name="request">Final request sent to the in-memory origin</param>
+    /// <param name="cancellationToken">Cancellation token forwarded to the origin</param>
+    /// <returns>The synthetic origin's response for this request</returns>
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
         handle(request, cancellationToken);
 }

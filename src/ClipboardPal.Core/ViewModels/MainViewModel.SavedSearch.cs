@@ -5,10 +5,20 @@ namespace ClipboardPal.Core.ViewModels;
 public sealed partial class MainViewModel
 {
     /// <summary>Captures the current query, filters, and effective matching modes for explicit saving.</summary>
-    public SavedSearchCriteria CaptureSavedSearch() => new(Space, SearchText, SearchSource, SearchType,
-        SearchTodayOnly, SearchPinnedOnly, UseRegex, _searchInputs.CaseSensitiveOverride ?? _settings.SearchCaseSensitive);
+    /// <returns>Criteria with the current panel space, query, filters and effective matching preferences</returns>
+    public SavedSearchCriteria CaptureSavedSearch() => new(
+        Space: Space,
+        Text: SearchText,
+        Source: SearchSource,
+        Type: SearchType,
+        TodayOnly: SearchTodayOnly,
+        PinnedOnly: SearchPinnedOnly,
+        UseRegex: UseRegex,
+        CaseSensitive: _searchInputs.CaseSensitiveOverride ?? _settings.SearchCaseSensitive);
 
     /// <summary>Applies a collection to its space without changing the saved application preferences.</summary>
+    /// <param name="criteria">Saved query, filters and matching modes to apply</param>
+    /// <returns>Whether the rule was accepted and its inputs were applied</returns>
     public bool ApplySavedSearch(SavedSearchCriteria criteria)
     {
         if (_searchStopped || _searchSuspended || !SavedSearchStore.CanSaveCriteria(criteria))
@@ -21,8 +31,14 @@ public sealed partial class MainViewModel
         {
             LeaveNamedQueue();
         }
-        var inputs = new SpaceSearchInputs(criteria.Text, criteria.Source, criteria.Type, criteria.PinnedOnly,
-            criteria.TodayOnly, criteria.UseRegex, criteria.CaseSensitive);
+        var inputs = new SpaceSearchInputs(
+            Text: criteria.Text,
+            Source: criteria.Source,
+            Type: criteria.Type,
+            PinnedOnly: criteria.PinnedOnly,
+            TodayOnly: criteria.TodayOnly,
+            RegexOverride: criteria.UseRegex,
+            CaseSensitiveOverride: criteria.CaseSensitive);
         if (Space == criteria.Space)
         {
             // An unchanged rule can cross midnight or outlive a previously captured set of fields.
@@ -38,6 +54,8 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Lets an explicit preference change replace a saved matching mode in every space.</summary>
+    /// <param name="regex"><c>true</c> for regular-expression overrides or <c>false</c> for case-sensitivity overrides</param>
+    /// <returns>Whether the active search inputs changed</returns>
     private bool ResetSavedSearchMatchingMode(bool regex)
     {
         foreach (var key in _workspaceSearches.Keys.ToArray())

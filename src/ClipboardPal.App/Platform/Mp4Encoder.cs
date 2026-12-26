@@ -25,6 +25,8 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Accepts a fully qualified local path without looking in PATH or the working directory.</summary>
+    /// <param name="path">The configured executable path to check</param>
+    /// <returns>True when the path passes the platform's absolute local path syntax checks</returns>
     internal static bool IsLocalExecutablePath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Any(char.IsControl) || !Path.IsPathFullyQualified(path))
@@ -43,12 +45,42 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Writes a complete MP4 into the caller's empty scratch stream and returns its last sampled PNG.</summary>
+    /// <param name="output">The caller's empty, writable, seekable scratch stream</param>
+    /// <param name="sample">The callback that captures one PNG with the frame cancellation token</param>
+    /// <param name="session">The active timeline and frame rate for live sampling</param>
+    /// <param name="quality">The requested H.264 quality setting</param>
+    /// <param name="stop">A request to finish early using frames already captured</param>
+    /// <param name="shutdown">Cancellation that discards the entire recording</param>
+    /// <param name="ffmpegPath">The explicitly configured FFmpeg executable path</param>
+    /// <returns>The last sampled PNG for the preview</returns>
     internal static Task<byte[]> WriteAsync(Stream output, Func<CancellationToken, Task<byte[]>> sample,
         RecordingSession session, int quality, CancellationToken stop, CancellationToken shutdown, string ffmpegPath) =>
-        WriteFramesAsync(output, (append, token) => RegionRecording.SampleAsync(sample, append, session, stop, token),
-            session.WallLimit, quality, stop, shutdown, ffmpegPath, session.FramesPerSecond);
+        WriteFramesAsync(
+            output: output,
+            source: (append, token) => RegionRecording.SampleAsync(
+                sample: sample,
+                append: append,
+                session: session,
+                stop: stop,
+                shutdown: token),
+            captureTime: session.WallLimit,
+            quality: quality,
+            stop: stop,
+            shutdown: shutdown,
+            ffmpegPath: ffmpegPath,
+            framesPerSecond: session.FramesPerSecond);
 
     /// <summary>Encodes a timed PNG source with the same bounded worker for live and completed captures.</summary>
+    /// <param name="output">The caller's empty, writable, seekable scratch stream</param>
+    /// <param name="source">The source that appends timed PNGs and supplies the preview</param>
+    /// <param name="captureTime">The source time budget before the encoder grace period is added</param>
+    /// <param name="quality">The requested H.264 quality setting</param>
+    /// <param name="stop">A stop request that starts the worker's finalization grace period</param>
+    /// <param name="shutdown">Cancellation that aborts the whole operation</param>
+    /// <param name="ffmpegPath">The explicitly configured FFmpeg executable path</param>
+    /// <param name="framesPerSecond">The output frame rate used for input timing and sample repetition</param>
+    /// <param name="workerStarted">An optional callback that receives the new worker's process ID</param>
+    /// <returns>The preview PNG supplied by the source after the MP4 stream has been rewound</returns>
     internal static async Task<byte[]> WriteFramesAsync(Stream output, RecordingFrameSource source,
         TimeSpan captureTime, int quality, CancellationToken stop, CancellationToken shutdown, string ffmpegPath,
         int framesPerSecond = RegionRecording.FramesPerSecond, Action<int>? workerStarted = null)
@@ -163,7 +195,11 @@ internal static class Mp4Encoder
         {
             try
             {
-                await CopyOutputAsync(stdout, output, RegionRecording.MaxBytes, lifetime.Token).ConfigureAwait(false);
+                await CopyOutputAsync(
+                    stdout: stdout,
+                    output: output,
+                    maxBytes: RegionRecording.MaxBytes,
+                    token: lifetime.Token).ConfigureAwait(false);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -176,10 +212,16 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Counts complete frame slots on an exact integer-rate grid, rounding the final partial slot up.</summary>
+    /// <param name="elapsedMs">The cumulative active duration in milliseconds</param>
+    /// <param name="final">Whether the final partial slot counts</param>
+    /// <param name="framesPerSecond">The number of frame slots per second</param>
+    /// <returns>The number of frame slots through the supplied duration</returns>
     internal static int FramesThrough(int elapsedMs, bool final, int framesPerSecond = RegionRecording.FramesPerSecond) =>
         (elapsedMs * framesPerSecond + (final ? 999 : 0)) / 1_000;
 
     /// <summary>Translates higher UI quality to lower CRF; yuv420p shares subsampled chroma at every setting.</summary>
+    /// <param name="quality">The UI quality value to convert to an encoder setting</param>
+    /// <returns>The corresponding H.264 constant rate factor, with smaller values for higher quality</returns>
     internal static int ConstantRateFactor(int quality)
     {
         CaptureExport.ValidateQuality(quality);
@@ -187,6 +229,10 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Selects only piped PNG input and silent H.264 MP4 output, with bounded codec threading.</summary>
+    /// <param name="ffmpegPath">The explicitly configured FFmpeg executable path</param>
+    /// <param name="quality">The requested quality converted to the H.264 rate factor</param>
+    /// <param name="framesPerSecond">The frame rate declared on the PNG input pipe</param>
+    /// <returns>The process settings and arguments for the local encoder worker</returns>
     internal static ProcessStartInfo CreateStartInfo(string ffmpegPath, int quality,
         int framesPerSecond = RegionRecording.FramesPerSecond)
     {
@@ -214,6 +260,8 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Creates a direct subprocess with private pipes and no inherited environment variables.</summary>
+    /// <param name="executablePath">The fully qualified local executable path</param>
+    /// <returns>Start information with redirected standard streams and an empty environment</returns>
     internal static ProcessStartInfo CreateLocalProcessInfo(string executablePath)
     {
         if (!IsLocalExecutablePath(executablePath))
@@ -236,12 +284,17 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Check the even dimensions required for H.264 so the editor can explain a padded size limit.</summary>
+    /// <param name="size">The decoded frame size before even-dimension padding</param>
+    /// <returns>True when the dimensions and padded pixel count fit the recording limits</returns>
     internal static bool FitsFrame(SKSizeI size) =>
         size.Width is > 0 and <= CaptureExport.MaxWebPDimension &&
         size.Height is > 0 and <= CaptureExport.MaxWebPDimension &&
         (long)(size.Width + (size.Width & 1)) * (size.Height + (size.Height & 1)) <= CaptureExport.MaxRecordingPixels;
 
     /// <summary>Rejects unreadable inputs, changing dimensions and excessive decoded sizes before writing a PNG.</summary>
+    /// <param name="png">The next encoded PNG frame</param>
+    /// <param name="dimensions">The size of the first frame, or an empty size before that frame</param>
+    /// <returns>The validated dimensions of the supplied PNG</returns>
     private static SKSizeI ValidateFrame(byte[] png, SKSizeI dimensions)
     {
         if (png.Length > MaxPngBytes)
@@ -265,6 +318,10 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Validates top-level MP4 framing and copies payloads without buffering the video.</summary>
+    /// <param name="stdout">The MP4 byte stream emitted by the encoder</param>
+    /// <param name="output">The scratch stream that receives validated MP4 boxes</param>
+    /// <param name="maxBytes">The total number of output bytes allowed, including box headers</param>
+    /// <param name="token">Cancellation for reads from the worker and writes to scratch storage</param>
     internal static async Task CopyOutputAsync(Stream stdout, Stream output, long maxBytes, CancellationToken token)
     {
         var header = new byte[16];
@@ -272,7 +329,11 @@ internal static class Mp4Encoder
         long bytesWritten = 0;
         var expected = BoxOrder.FileType;
         int read;
-        while ((read = await stdout.ReadAtLeastAsync(header.AsMemory(0, 8), 8, false, token)
+        while ((read = await stdout.ReadAtLeastAsync(
+            buffer: header.AsMemory(0, 8),
+            minimumBytes: 8,
+            throwOnEndOfStream: false,
+            cancellationToken: token)
                    .ConfigureAwait(false)) != 0)
         {
             if (read != 8)
@@ -284,7 +345,11 @@ internal static class Mp4Encoder
             ulong size = BinaryPrimitives.ReadUInt32BigEndian(header);
             if (size == 1)
             {
-                read = await stdout.ReadAtLeastAsync(header.AsMemory(8, 8), 8, false, token).ConfigureAwait(false);
+                read = await stdout.ReadAtLeastAsync(
+                    buffer: header.AsMemory(8, 8),
+                    minimumBytes: 8,
+                    throwOnEndOfStream: false,
+                    cancellationToken: token).ConfigureAwait(false);
                 if (read != 8)
                 {
                     throw new Mp4EncodingException(Mp4EncodingFailure.EncodingFailed);
@@ -331,6 +396,9 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Requires the fixed FFmpeg muxer's header, one or more media fragments and its final trailer.</summary>
+    /// <param name="expected">The next allowed position in the MP4 box sequence</param>
+    /// <param name="type">The four-byte box type from the current header</param>
+    /// <returns>The next expected position after the current box</returns>
     private static BoxOrder NextBox(BoxOrder expected, ReadOnlySpan<byte> type) => expected switch
     {
         BoxOrder.FileType when type.SequenceEqual("ftyp"u8) => BoxOrder.Movie,
@@ -352,6 +420,8 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Starts the configured executable and replaces OS errors with a fixed failure.</summary>
+    /// <param name="start">The configured launch information with redirected pipes</param>
+    /// <returns>The process handle for the started encoder</returns>
     private static Process Start(ProcessStartInfo start)
     {
         try
@@ -365,6 +435,9 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Terminates a cancelled worker and awaits its exit independently of the cancelled token.</summary>
+    /// <param name="process">The worker process whose pipes belong to this operation</param>
+    /// <param name="exit">The task that completes when the process exits</param>
+    /// <param name="token">Cancellation that triggers worker termination</param>
     private static async Task StopWorkerOnCancellationAsync(Process process, Task exit, CancellationToken token)
     {
         try
@@ -397,6 +470,7 @@ internal static class Mp4Encoder
     }
 
     /// <summary>Observes cancelled or failed pipe tasks before releasing the process handles.</summary>
+    /// <param name="pipes">The combined task that drains standard output and standard error</param>
     private static async Task JoinPipesAsync(Task pipes)
     {
         try
@@ -424,6 +498,7 @@ internal enum Mp4EncodingFailure
 internal sealed class Mp4EncodingException : IOException
 {
     /// <summary>Creates a safe failure for the editor to present in the user's language.</summary>
+    /// <param name="failure">The predefined failure category retained for presentation</param>
     internal Mp4EncodingException(Mp4EncodingFailure failure) : base("MP4 recording failed.") => Failure = failure;
 
     internal Mp4EncodingFailure Failure { get; }

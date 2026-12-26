@@ -213,6 +213,15 @@ internal static class TrayThemeIcon
 {
     private enum Motif { Snowflake, Star, Sun, Crystal }
 
+    /// <summary>
+    /// Colors and success emblem for rendering a tray icon at rest or during feedback
+    /// </summary>
+    /// <param name="Motif">Badge symbol associated with this theme</param>
+    /// <param name="Body">Fill of the clipboard silhouette</param>
+    /// <param name="Rim">Outline of the clipboard body</param>
+    /// <param name="Paper">Color of the sheet and clip</param>
+    /// <param name="Badge">Background under the status symbol</param>
+    /// <param name="Glyph">Color of the symbol on the badge</param>
     private readonly record struct Palette(
         Motif Motif, SKColor Body, SKColor Rim, SKColor Paper, SKColor Badge, SKColor Glyph);
 

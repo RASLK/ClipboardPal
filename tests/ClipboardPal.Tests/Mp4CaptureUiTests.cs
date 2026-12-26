@@ -16,7 +16,11 @@ namespace ClipboardPal.Tests;
 public sealed class Mp4CaptureUiTests
 {
     private static readonly string LocalEncoder = Path.Combine(Path.GetTempPath(), "synthetic-ffmpeg.exe");
-    private static readonly Rect Region = new(50, 180, 110, 75);
+    private static readonly Rect Region = new(
+        x: 50,
+        y: 180,
+        width: 110,
+        height: 75);
 
     /// <summary>Keeps MP4 opt-in across editor reopening and refuses to replace an unavailable persisted choice.</summary>
     [Fact]
@@ -27,8 +31,14 @@ public sealed class Mp4CaptureUiTests
         {
             var settings = new AppSettings { RecordGif = true };
             string? configuredPath = null;
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, settings, null!,
-                () => configuredPath, NeverEncode);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: settings,
+                feedback: null!,
+                mp4Path: () => configuredPath,
+                writeMp4: NeverEncode);
             var window = new Window { Width = 900, Height = 680, Content = editor };
             window.Show();
             try
@@ -56,8 +66,14 @@ public sealed class Mp4CaptureUiTests
 
             var persisted = JsonSerializer.Serialize(settings, AppJson.SettingsType);
             var reloaded = JsonSerializer.Deserialize(persisted, AppJson.SettingsType)!;
-            var reopened = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, reloaded, null!,
-                () => null, NeverEncode);
+            var reopened = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: reloaded,
+                feedback: null!,
+                mp4Path: () => null,
+                writeMp4: NeverEncode);
             var unavailable = reopened.FindControl<RadioButton>("RecordMp4")!;
             Assert.True(unavailable.IsVisible);
             Assert.True(unavailable.IsChecked);
@@ -114,6 +130,8 @@ public sealed class Mp4CaptureUiTests
     }
 
     /// <summary>Reports a missing encoder or codec without publishing a substitute animation.</summary>
+    /// <param name="codecMissing">Whether the injected writer reports a missing codec or failure to start the encoder</param>
+    /// <param name="expectedMessage">Exact caption expected from the failure feedback</param>
     [Theory]
     [InlineData(true, "MP4 encoding failed. Verify that your ffmpeg includes libx264.")]
     [InlineData(false, "Could not start the configured ffmpeg for MP4.")]
@@ -133,6 +151,8 @@ public sealed class Mp4CaptureUiTests
         });
 
     /// <summary>Creates a synthetic editor session and selects a crop without desktop capture or a codec process.</summary>
+    /// <param name="writer">Test implementation of the MP4 writer injected into the editor</param>
+    /// <param name="check">Scenario to run after the headless editor selects a region</param>
     private static async Task WithEditorAsync(Mp4RecordingWriter writer, Func<Window, ScreenshotOverlayWindow, Frames,
         AppSettings, FeedbackCaptureTests.CaptureScenario, Task, CancellationToken, Task> check)
     {
@@ -156,8 +176,14 @@ public sealed class Mp4CaptureUiTests
                     RecordingSeconds = 2,
                     RecordMp4 = true
                 };
-                var editor = new ScreenshotOverlayWindow(source, new LocalizationService(), scenario.Capture, settings,
-                    scenario, () => LocalEncoder, writer);
+                var editor = new ScreenshotOverlayWindow(
+                    screenCapture: source,
+                    l10n: new LocalizationService(),
+                    saveService: scenario.Capture,
+                    settings: settings,
+                    feedback: scenario,
+                    mp4Path: () => LocalEncoder,
+                    writeMp4: writer);
                 var running = editor.RunAsync(_ => ValueTask.FromResult<PixelPoint?>(null));
                 try
                 {
@@ -186,21 +212,33 @@ public sealed class Mp4CaptureUiTests
     }
 
     /// <summary>Invokes a named editor recording command.</summary>
+    /// <param name="editor">Editor that owns the named command button</param>
+    /// <param name="name">Button name in the editor markup</param>
     private static void RaiseClick(ScreenshotOverlayWindow editor, string name) =>
         editor.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     /// <summary>Rejects any attempt to invoke a writer while only the format selection is being exercised.</summary>
+    /// <param name="output">Output stream that an actual encoder would write to</param>
+    /// <param name="sample">Callback that would supply the next frame to the encoder</param>
+    /// <param name="session">Recording state that would control the encoder</param>
+    /// <param name="quality">Quality setting that would be passed to the encoder</param>
+    /// <param name="stop">Token that would signal a normal recording stop</param>
+    /// <param name="shutdown">Token that would cancel encoding during shutdown</param>
+    /// <param name="path">Configured encoder executable path</param>
     private static Task<byte[]> NeverEncode(Stream output, Func<CancellationToken, Task<byte[]>> sample, RecordingSession session,
         int quality, CancellationToken stop, CancellationToken shutdown, string path) =>
         throw new InvalidOperationException("The choice activated the encoder.");
 
     /// <summary>Returns a synthetic full desktop PNG and counts input reads.</summary>
+    /// <param name="bounds">Size and origin of the synthetic desktop</param>
     private sealed class Frames(PixelRect bounds) : IScreenCaptureService
     {
         private int _reads;
         public int Reads => Volatile.Read(ref _reads);
 
         /// <summary>Returns a solid image with the origin of the synthetic desktop.</summary>
+        /// <param name="cancellationToken">Cancellation token checked before counting the read</param>
+        /// <returns>Cornflower-blue PNG with the synthetic desktop dimensions and origin</returns>
         public Task<ScreenCaptureResult?> CaptureScreenAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -215,6 +253,11 @@ public sealed class Mp4CaptureUiTests
         }
 
         /// <summary>Rejects native region reads in the desktop-only fixture.</summary>
+        /// <param name="x">Requested horizontal crop origin in desktop points</param>
+        /// <param name="y">Requested vertical crop origin in desktop points</param>
+        /// <param name="width">Requested crop width in desktop points</param>
+        /// <param name="height">Requested crop height in desktop points</param>
+        /// <param name="cancellationToken">Cancellation token for the unsupported read</param>
         public Task<ScreenCaptureResult?> CaptureRegionAsync(double x, double y, double width, double height,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

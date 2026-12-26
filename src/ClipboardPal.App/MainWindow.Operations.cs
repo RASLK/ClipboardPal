@@ -18,6 +18,7 @@ public partial class MainWindow
     }
 
     /// <summary>Withdraws both pointer and keyboard ownership before closing the current native presentation.</summary>
+    /// <returns>Whether the panel was marked visible before input ownership was revoked</returns>
     private bool RevokePanelInput()
     {
         var wasShown = _panelShown;
@@ -47,6 +48,9 @@ public partial class MainWindow
     }
 
     /// <summary>Keeps Avalonia's modal owner alive until a confirmed library write has drained at quit.</summary>
+    /// <param name="library">Pending library operation to drain before hiding its owner</param>
+    /// <param name="wasShown">Whether a visible panel is being hidden</param>
+    /// <param name="started">Diagnostic timestamp captured when hiding began, if available</param>
     private async Task HideForShutdownAsync(Task library, bool wasShown, long? started)
     {
         try

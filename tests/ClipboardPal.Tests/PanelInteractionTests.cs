@@ -179,12 +179,16 @@ public sealed partial class PanelInteractionTests
                 window.ShowPanel();
                 var vertical = dock == verticalDock;
                 if (!vertical)
+                {
                     window.Width = 1800;
+                }
                 await SettleLayoutAsync(window);
 
                 Assert.Equal(theme, window.ActualThemeVariant);
                 if (!vertical)
+                {
                     Assert.Equal(1800, window.Bounds.Width);
+                }
                 Assert.Equal(CardCount, model.FilteredItems.Count);
                 Assert.True(SearchBox(window).IsFocused);
                 var items = window.FindControl<ItemsControl>("ClipsList")!;
@@ -329,17 +333,29 @@ public sealed partial class PanelInteractionTests
              new ClipItem { Text = "trashed sample", IsInTrash = true, TrashedAt = DateTime.Now }],
             (window, model, _, platform, _) =>
             {
-                Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Control);
+                Press(
+                    window: window,
+                    key: Key.Tab,
+                    physicalKey: PhysicalKey.Tab,
+                    modifiers: RawInputModifiers.Control);
                 Assert.Equal(PanelSpace.Queue, model.Space);
                 Assert.Equal("queued sample", Assert.Single(model.FilteredItems).Text);
                 Assert.True(SearchBox(window).IsFocused);
 
-                Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Control);
+                Press(
+                    window: window,
+                    key: Key.Tab,
+                    physicalKey: PhysicalKey.Tab,
+                    modifiers: RawInputModifiers.Control);
                 Assert.Equal(PanelSpace.Trash, model.Space);
                 Assert.Equal("trashed sample", Assert.Single(model.FilteredItems).Text);
                 Assert.True(SearchBox(window).IsFocused);
 
-                Press(window, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Control);
+                Press(
+                    window: window,
+                    key: Key.Tab,
+                    physicalKey: PhysicalKey.Tab,
+                    modifiers: RawInputModifiers.Control);
                 Assert.Equal(PanelSpace.History, model.Space);
                 Assert.Equal("queued sample", Assert.Single(model.FilteredItems).Text);
                 Assert.True(SearchBox(window).IsFocused);
@@ -477,9 +493,17 @@ public sealed partial class PanelInteractionTests
     public Task EscapeClearsMultipleMarkedCardsWithoutCopyingOrPasting() =>
         WithPanelAsync(SampleCards(3), (window, model, _, platform, _) =>
         {
-            Press(window, Key.Space, PhysicalKey.Space, RawInputModifiers.Control);
+            Press(
+                window: window,
+                key: Key.Space,
+                physicalKey: PhysicalKey.Space,
+                modifiers: RawInputModifiers.Control);
             Press(window, Key.Right, PhysicalKey.ArrowRight);
-            Press(window, Key.Space, PhysicalKey.Space, RawInputModifiers.Control);
+            Press(
+                window: window,
+                key: Key.Space,
+                physicalKey: PhysicalKey.Space,
+                modifiers: RawInputModifiers.Control);
             Assert.Equal(new[] { "synthetic 000", "synthetic 001" },
                 model.FilteredItems.Where(item => item.IsMarked).Select(item => item.Text));
             var count = window.FindControl<TextBlock>("MarkedCount")!;
@@ -509,14 +533,22 @@ public sealed partial class PanelInteractionTests
 
             try
             {
-                Press(window, Key.P, PhysicalKey.P, pauseChord);
+                Press(
+                    window: window,
+                    key: Key.P,
+                    physicalKey: PhysicalKey.P,
+                    modifiers: pauseChord);
                 Assert.True(settings.ClipboardMonitoringEnabled);
                 Assert.True(settings.Privacy.IsPaused);
                 Assert.Null(settings.Privacy.CaptureGeneration);
                 Assert.True(indicator.IsVisible);
                 Assert.False(string.IsNullOrWhiteSpace(indicator.Text));
 
-                Press(window, Key.P, PhysicalKey.P, pauseChord);
+                Press(
+                    window: window,
+                    key: Key.P,
+                    physicalKey: PhysicalKey.P,
+                    modifiers: pauseChord);
                 Assert.True(settings.ClipboardMonitoringEnabled);
                 Assert.False(settings.Privacy.IsPaused);
                 Assert.NotEqual(generation, settings.Privacy.CaptureGeneration);
@@ -610,6 +642,7 @@ public sealed partial class PanelInteractionTests
     /// Builds synthetic clips with identical titles and distinct timestamps for deterministic navigation
     /// </summary>
     /// <param name="count">Number of cards to seed</param>
+    /// <returns>The requested number of cards, ordered from newest to oldest</returns>
     private static ClipItem[] SampleCards(int count)
     {
         var now = DateTime.Now;
@@ -657,14 +690,36 @@ public sealed partial class PanelInteractionTests
                 HidePopupAfterCopy = false, HidePopupAfterPaste = false, HidePopupOnOutsideClick = false
             };
             var platform = new Platform(holdSearchResults);
-            await using var model = new MainViewModel(store, settings, new ClipQueueService(), platform, platform,
-                platform, platform, platform, localization);
+            await using var model = new MainViewModel(
+                store: store,
+                settings: settings,
+                queue: new ClipQueueService(),
+                linkPreview: platform,
+                ocr: platform,
+                sound: platform,
+                tray: platform,
+                dispatcher: platform,
+                l10n: localization);
             await model.HistoryLoaded.WaitAsync(timeout.Token);
 
-            var regionOcr = new RegionOcrService(platform, platform, store, model, platform, localization, platform);
-            var window = new MainWindow(model, settings, platform, platform, platform,
-                () => throw new InvalidOperationException("The panel test does not open settings."),
-                regionOcr, localization, platform)
+            var regionOcr = new RegionOcrService(
+                ocr: platform,
+                clipboard: platform,
+                store: store,
+                main: model,
+                dispatcher: platform,
+                l10n: localization,
+                feedback: platform);
+            var window = new MainWindow(
+                viewModel: model,
+                settings: settings,
+                clipboard: platform,
+                hotkeys: platform,
+                paste: platform,
+                openSettings: () => throw new InvalidOperationException("The panel test does not open settings."),
+                regionOcr: regionOcr,
+                l10n: localization,
+                feedback: platform)
             {
                 LoadComparison = loadComparison ?? ImageComparisonLoader.LoadAsync,
                 PanelDiagnostics = panelDiagnostics,
@@ -696,6 +751,7 @@ public sealed partial class PanelInteractionTests
     /// Finds the named search field used for keyboard and focus assertions
     /// </summary>
     /// <param name="window">Panel whose search control is needed</param>
+    /// <returns>The panel's named search text box</returns>
     private static TextBox SearchBox(MainWindow window) => window.FindControl<TextBox>("SearchBox")!;
 
     /// <summary>
@@ -703,6 +759,7 @@ public sealed partial class PanelInteractionTests
     /// </summary>
     /// <param name="window">Panel receiving the synthetic pointer input</param>
     /// <param name="buttonName">Name of the button that owns the popup</param>
+    /// <returns>The focused control's containing popup after verifying its placement target</returns>
     private static async Task<Popup> OpenPanelMenuAsync(MainWindow window, string buttonName)
     {
         var button = window.FindControl<Button>(buttonName)!;
@@ -729,8 +786,16 @@ public sealed partial class PanelInteractionTests
     private static void Press(TopLevel window, Key key, PhysicalKey physicalKey,
         RawInputModifiers modifiers = RawInputModifiers.None)
     {
-        window.KeyPress(key, modifiers, physicalKey, null);
-        window.KeyRelease(key, modifiers, physicalKey, null);
+        window.KeyPress(
+            key: key,
+            modifiers: modifiers,
+            physicalKey: physicalKey,
+            keySymbol: null);
+        window.KeyRelease(
+            key: key,
+            modifiers: modifiers,
+            physicalKey: physicalKey,
+            keySymbol: null);
     }
 
     /// <summary>
@@ -813,6 +878,7 @@ public sealed partial class PanelInteractionTests
         /// Returns the original file bytes when a path exists so fixture setup can restore it later
         /// </summary>
         /// <param name="path">Path in the isolated test profile</param>
+        /// <returns>The original bytes if the file exists, otherwise null</returns>
         private static byte[]? ReadIfPresent(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
 
         /// <summary>
@@ -823,9 +889,13 @@ public sealed partial class PanelInteractionTests
         private static void Restore(string path, byte[]? content)
         {
             if (content is null)
+            {
                 File.Delete(path);
+            }
             else
+            {
                 File.WriteAllBytes(path, content);
+            }
         }
     }
 
@@ -891,6 +961,7 @@ public sealed partial class PanelInteractionTests
         /// </summary>
         /// <param name="text">Payload that would reach the clipboard</param>
         /// <param name="cancellationToken">Cancellation token checked before recording</param>
+        /// <returns>The injected revision, the current write count as a revision, or the unknown revision marker</returns>
         public Task<long> SetTextAsync(string text, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -902,6 +973,7 @@ public sealed partial class PanelInteractionTests
         /// Creates a fresh fake paste target for the current panel activation
         /// </summary>
         /// <param name="panelWindow">Panel window handle unused by the fake</param>
+        /// <returns>The new fake target for the configured destination window and field</returns>
         public IPasteTarget CaptureForegroundTarget(nint panelWindow = default) =>
             _target = new PasteTarget(this, DestinationWindow, DestinationField);
 
@@ -912,13 +984,16 @@ public sealed partial class PanelInteractionTests
         /// <param name="automaticPasteEnabled">Whether native dispatch would be enabled</param>
         /// <param name="isCurrent">Native request predicate not evaluated by the fake</param>
         /// <param name="cancellationToken">Cancellation token checked before dispatch</param>
+        /// <returns>The configured dispatch outcome or injected completion, or rejection when the target or automatic paste is unavailable</returns>
         public Task<PasteResult> PasteToAsync(IPasteTarget? target, bool automaticPasteEnabled,
             Func<bool> isCurrent, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             // The native predicate reads the OS clipboard revision. This target only records dispatches.
             if (_target is not { Disposed: false } || !ReferenceEquals(target, _target) || !automaticPasteEnabled)
+            {
                 return Task.FromResult(PasteResult.Rejected);
+            }
             DispatchedFields.Add(_target.Field);
             PasteToken = cancellationToken;
             if (PendingPaste is { } pending)
@@ -942,9 +1017,13 @@ public sealed partial class PanelInteractionTests
         public void Post(Action action)
         {
             if (holdSearchResults)
+            {
                 SearchCompletions.Writer.TryWrite(action);
+            }
             else
+            {
                 _dispatcher.Post(action);
+            }
         }
 
         /// <summary>
@@ -960,6 +1039,7 @@ public sealed partial class PanelInteractionTests
         /// <summary>
         /// Reports UI access according to the actual headless dispatcher
         /// </summary>
+        /// <returns>True when the current thread can access the headless dispatcher</returns>
         public bool CheckAccess() => _dispatcher.CheckAccess();
         /// <summary>
         /// Completes without cleanup because the adapter owns no native resources
@@ -979,6 +1059,7 @@ public sealed partial class PanelInteractionTests
         /// </summary>
         /// <param name="first">First hotkey spec</param>
         /// <param name="second">Second hotkey spec</param>
+        /// <returns>True when the two specs compare equal</returns>
         public bool AreEquivalent(HotkeySpec first, HotkeySpec second) => first == second;
         /// <summary>
         /// Does not poll physical keys in simulated panel interactions
@@ -1054,11 +1135,18 @@ public sealed partial class PanelInteractionTests
         /// </summary>
         public IDisposable SuspendForCapture() => throw new NotSupportedException();
 
+        /// <summary>
+        /// Tracks a simulated foreground window independently of a single paste target
+        /// </summary>
+        /// <param name="owner">Fixture platform that counts live identities</param>
+        /// <param name="window">Simulated foreground window identifier</param>
         private sealed class FakeWindowIdentity(Platform owner, int window) : IPasteWindowIdentity
         {
             private bool _disposed;
 
             /// <summary>Accepts a different field within the original foreground window.</summary>
+            /// <param name="target">Current paste target to compare against the original window</param>
+            /// <returns>True when the identity and paste target are live and refer to the same simulated window</returns>
             public bool Matches(IPasteTarget? target) =>
                 !_disposed && target is PasteTarget { Disposed: false } candidate && candidate.Window == window;
 
@@ -1073,12 +1161,19 @@ public sealed partial class PanelInteractionTests
             }
         }
 
+        /// <summary>
+        /// Captures the simulated window and field used by a panel paste
+        /// </summary>
+        /// <param name="owner">Fixture platform that creates and tracks window identities</param>
+        /// <param name="window">Captured simulated window identifier</param>
+        /// <param name="field">Captured simulated field identifier</param>
         private sealed class PasteTarget(Platform owner, int window, int field) : IPasteTarget, IPasteWindowSource
         {
             public int Window { get; } = window;
             public int Field { get; } = field;
 
             /// <summary>Creates a counted identity only for a live target with a verifiable window.</summary>
+            /// <returns>A new counted window identity, or null when the target is disposed or the window cannot be identified</returns>
             public IPasteWindowIdentity? CaptureWindowIdentity()
             {
                 if (Disposed || !owner.CanIdentifyWindow)

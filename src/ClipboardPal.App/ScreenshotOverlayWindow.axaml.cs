@@ -92,18 +92,36 @@ public partial class ScreenshotOverlayWindow : UserControl
     internal bool IsRecognizingText { get; private set; }
 
     /// <summary>Binds one selection session to its capture, export, feedback and editing controls.</summary>
+    /// <param name="screenCapture">Service supplying live and frozen screen pixels</param>
+    /// <param name="l10n">Service supplying localized editor labels and guidance</param>
+    /// <param name="saveService">Service handling screenshot and OCR output</param>
+    /// <param name="settings">Settings supplying capture defaults and motion preferences</param>
+    /// <param name="feedback">Feedback overlay suspended during capture and resumed for status messages</param>
     public ScreenshotOverlayWindow(
         IScreenCaptureService screenCapture,
         ILocalizationService l10n,
         ScreenshotCaptureService saveService,
         AppSettings settings,
         IFeedbackOverlay feedback)
-        : this(screenCapture, l10n, saveService, settings, feedback, () => Mp4Encoder.ConfiguredPath,
-            RegionRecording.WriteMp4Async)
+        : this(
+            screenCapture: screenCapture,
+            l10n: l10n,
+            saveService: saveService,
+            settings: settings,
+            feedback: feedback,
+            mp4Path: () => Mp4Encoder.ConfiguredPath,
+            writeMp4: RegionRecording.WriteMp4Async)
     {
     }
 
     /// <summary>Binds the editor to a recording writer and local opt-in path reader.</summary>
+    /// <param name="screenCapture">Service supplying live and frozen screen pixels</param>
+    /// <param name="l10n">Service supplying localized editor labels and guidance</param>
+    /// <param name="saveService">Service handling screenshot and OCR output</param>
+    /// <param name="settings">Settings supplying capture defaults and motion preferences</param>
+    /// <param name="feedback">Feedback overlay suspended during capture and resumed for status messages</param>
+    /// <param name="mp4Path">Reader returning the configured local encoder path, or null if unavailable</param>
+    /// <param name="writeMp4">Writer used when exporting an MP4 recording</param>
     internal ScreenshotOverlayWindow(
         IScreenCaptureService screenCapture,
         ILocalizationService l10n,
@@ -138,7 +156,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         ConfigureEditorGoals();
         ConfigureSelectionControls();
         ConfigureLoupe();
-        AddHandler(PointerPressedEvent, (_, _) => DismissHint(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(
+            routedEvent: PointerPressedEvent,
+            handler: (_, _) => DismissHint(),
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
         DetachedFromVisualTree += (_, _) => DismissHint();
         ConfigureExportOptions();
         _saveService = saveService;
@@ -151,7 +173,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         if (OperatingSystem.IsWindows())
         {
             // A fully transparent pixel in a layered HWND can pass clicks through to the desktop.
-            Surface.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+            Surface.Background = new SolidColorBrush(Color.FromArgb(
+                a: 1,
+                r: 0,
+                g: 0,
+                b: 0));
         }
 
         for (var i = 0; i < _handles.Length; i++)
@@ -179,7 +205,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         WidthSlider.ValueChanged += WidthSlider_ValueChanged;
         UpdateHistoryButtons();
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
-        AddHandler(KeyUpEvent, Window_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(
+            routedEvent: KeyUpEvent,
+            handler: Window_KeyUp,
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
 
         // Nested grids invalidate their ancestors on the next layout pass. Re-anchor using the final ink row height.
         Toolbar.SizeChanged += (_, _) =>
@@ -220,6 +250,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     public Task RunAsync() => RunAsync(OperatingSystem.IsMacOS() ? null : PlatformScreenCaptureService.DesktopPointerPositionAsync);
 
     /// <summary>Runs a single editor session with optional desktop pointer and display readers.</summary>
+    /// <param name="desktopPointer">Optional desktop pointer reader for choosing the monitor, with null selecting the native host on macOS</param>
+    /// <param name="desktopDisplay">Optional reader for desktop display identity and geometry</param>
     internal async Task RunAsync(Func<CancellationToken, ValueTask<PixelPoint?>>? desktopPointer,
         Func<Screen?, CaptureDisplay?>? desktopDisplay = null)
     {
@@ -238,7 +270,11 @@ public partial class ScreenshotOverlayWindow : UserControl
                 _initialCaptureDisplay = display;
                 SafeTopInset = safeTop;
                 var screen = MacOverlayPanel.ToCocoaFrame(frame);
-                _display = new PixelRect((int)screen.X, (int)screen.Y, (int)screen.Width, (int)screen.Height);
+                _display = new PixelRect(
+                    x: (int)screen.X,
+                    y: (int)screen.Y,
+                    width: (int)screen.Width,
+                    height: (int)screen.Height);
                 _screenCount = 1;
                 await PrepareFramesAsync();
                 if (_finished)
@@ -252,7 +288,9 @@ public partial class ScreenshotOverlayWindow : UserControl
             {
                 var pointer = desktopPointer is null ? null : await desktopPointer(_shutdown.Token);
                 if (_finished)
+                {
                     return;
+                }
                 PrepareDesktopWindow(pointer);
                 await PrepareFramesAsync();
                 if (_finished)
@@ -285,7 +323,9 @@ public partial class ScreenshotOverlayWindow : UserControl
             try
             {
                 if (OperatingSystem.IsMacOS())
+                {
                     _macPanel?.Dispose();
+                }
                 _desktopWindow?.Close();
             }
             finally
@@ -323,6 +363,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Chooses the monitor and sizes a borderless host without exposing it in a frozen capture.</summary>
+    /// <param name="pointer">Desktop pixel position used to select the monitor, or null to use the primary display</param>
     private void PrepareDesktopWindow(PixelPoint? pointer)
     {
         var window = new Window
@@ -343,7 +384,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         var screen = pointer is { } position
             ? window.Screens.ScreenFromPoint(position) ?? primary
             : primary;
-        var bounds = screen?.Bounds ?? new PixelRect(0, 0, 1920, 1080);
+        var bounds = screen?.Bounds ?? new PixelRect(
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080);
         var scaling = screen?.Scaling ?? 1;
         window.Position = bounds.Position;
         window.Width = bounds.Width / scaling;
@@ -360,8 +405,11 @@ public partial class ScreenshotOverlayWindow : UserControl
     /// <summary>Top edge obscured by the display housing, in local points. Only editor controls use this inset.</summary>
     internal double SafeTopInset { get; set; }
 
-    private Rect CancelBounds => new(Canvas.GetLeft(LoupeToggle), Canvas.GetTop(CancelButton),
-        Canvas.GetLeft(CancelButton) + CancelButton.Width - Canvas.GetLeft(LoupeToggle), CancelButton.Height);
+    private Rect CancelBounds => new(
+        x: Canvas.GetLeft(LoupeToggle),
+        y: Canvas.GetTop(CancelButton),
+        width: Canvas.GetLeft(CancelButton) + CancelButton.Width - Canvas.GetLeft(LoupeToggle),
+        height: CancelButton.Height);
 
     // ---- layout ---------------------------------------------------------
 
@@ -478,7 +526,12 @@ public partial class ScreenshotOverlayWindow : UserControl
         CommandRows.Spacing = RecentBar.IsVisible ? 2 : 4;
         DismissHint();
         ArrangeInspector();
-        ScreenshotGeometry.ShowToolbar(Toolbar, _selection, ViewportSize, CancelBounds, SafeTopInset);
+        ScreenshotGeometry.ShowToolbar(
+            toolbar: Toolbar,
+            selection: _selection,
+            viewport: ViewportSize,
+            reserved: CancelBounds,
+            safeTop: SafeTopInset);
         // Open the ink controls away from the crop so the tools stay under the pointer.
         Grid.SetRow(MarkupInspector, _toolbarPosition is null && Canvas.GetTop(Toolbar) < _selection.Top ? 0 : 2);
         if (_toolbarPosition is { } position)
@@ -493,6 +546,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Only override Avalonia's normal placement on a display with a camera housing.</summary>
+    /// <param name="sender">Flyout being opened and repositioned if necessary</param>
+    /// <param name="e">Flyout opening event</param>
     private void CaptureMenu_Opening(object? sender, EventArgs e)
     {
         LoupeFrame.IsVisible = false;
@@ -504,6 +559,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Place the measured menu outside the cutout. On short displays keep the trigger reachable beside it.</summary>
+    /// <param name="popup">Placement request containing the target and measured flyout size</param>
     private void PlaceCaptureMenu(CustomPopupPlacement popup)
     {
         var target = popup.Target;
@@ -537,6 +593,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Reserve the full display but leave confirmation to the selected output command.</summary>
+    /// <param name="sender">Full-screen button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private void FullScreen_Click(object? sender, RoutedEventArgs e)
     {
         if (!_finished && _gesturePointer is null)
@@ -547,6 +605,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Remember where the pointer landed so the floating toolbar does not jump on pickup.</summary>
+    /// <param name="sender">Toolbar grip that raised the event</param>
+    /// <param name="e">Pointer press used to test the left button and capture the pointer</param>
     private void DragHandle_Pressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(Surface).Properties.IsLeftButtonPressed && _gesturePointer is null)
@@ -558,6 +618,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Move the command surface independently of the crop and all recorded marks.</summary>
+    /// <param name="sender">Toolbar grip that raised the event</param>
+    /// <param name="e">Move event carrying the captured pointer's surface position</param>
     private void DragHandle_Moved(object? sender, PointerEventArgs e)
     {
         if (e.Pointer.Captured == DragHandle)
@@ -568,6 +630,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>End toolbar movement even after releasing outside the grip.</summary>
+    /// <param name="sender">Toolbar grip that raised the event</param>
+    /// <param name="e">Release event carrying the final surface position</param>
     private void DragHandle_Released(object? sender, PointerReleasedEventArgs e)
     {
         if (e.Pointer.Captured == DragHandle)
@@ -579,9 +643,15 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Keep the drag grip and cancel action available on small or resized displays.</summary>
+    /// <param name="position">Requested position of the toolbar's top-left corner in editor coordinates</param>
     private void PositionToolbar(Point position)
     {
-        var target = ScreenshotGeometry.ConstrainToolbar(position, ViewportSize, Toolbar.DesiredSize, CancelBounds, SafeTopInset);
+        var target = ScreenshotGeometry.ConstrainToolbar(
+            preferred: position,
+            viewport: ViewportSize,
+            toolbar: Toolbar.DesiredSize,
+            reserved: CancelBounds,
+            safeTop: SafeTopInset);
         _toolbarPosition = target;
         Canvas.SetLeft(Toolbar, target.X);
         Canvas.SetTop(Toolbar, target.Y);
@@ -652,12 +722,18 @@ public partial class ScreenshotOverlayWindow : UserControl
     // ---- stroke width -----------------------------------------------------
 
     /// <summary>Updates the active drawing width without changing existing marks.</summary>
+    /// <param name="sender">Stroke-width slider that raised the event</param>
+    /// <param name="e">Value change containing the newly selected width</param>
     private void WidthSlider_ValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
     {
         if (_activeTool == ScreenshotTool.Marker)
+        {
             _markerWidth = e.NewValue;
+        }
         else
+        {
             _strokeWidth = e.NewValue;
+        }
         UpdateWidthDisplay();
     }
 
@@ -671,10 +747,14 @@ public partial class ScreenshotOverlayWindow : UserControl
     // ---- hit testing ------------------------------------------------------
 
     /// <summary>Classifies a pointer as a resize, move or new selection, preferring the nearest edge.</summary>
+    /// <param name="p">Pointer position in surface coordinates</param>
+    /// <returns>The resize grip, move grip or new-selection grip for the pointer position</returns>
     private Grip HitTest(Point p)
     {
         if (_selection is not { Width: > 0, Height: > 0 })
+        {
             return Grip.NewSelection;
+        }
 
         if (_selectionConstraint?.IsFixed == true)
         {
@@ -700,31 +780,71 @@ public partial class ScreenshotOverlayWindow : UserControl
         // Break the tie by picking whichever edge the pointer is actually closer to.
         if (nearTop && nearBottom)
         {
-            if (distBottom < distTop) nearTop = false;
-            else if (distTop < distBottom) nearBottom = false;
+            if (distBottom < distTop)
+            {
+                nearTop = false;
+            }
+            else if (distTop < distBottom)
+            {
+                nearBottom = false;
+            }
         }
         if (nearLeft && nearRight)
         {
-            if (distRight < distLeft) nearLeft = false;
-            else if (distLeft < distRight) nearRight = false;
+            if (distRight < distLeft)
+            {
+                nearLeft = false;
+            }
+            else if (distLeft < distRight)
+            {
+                nearRight = false;
+            }
         }
 
         var insideX = p.X >= topLeft.X - GrabTolerance && p.X <= bottomRight.X + GrabTolerance;
         var insideY = p.Y >= topLeft.Y - GrabTolerance && p.Y <= bottomRight.Y + GrabTolerance;
 
-        if (nearLeft && nearTop) return Grip.TopLeft;
-        if (nearRight && nearTop) return Grip.TopRight;
-        if (nearRight && nearBottom) return Grip.BottomRight;
-        if (nearLeft && nearBottom) return Grip.BottomLeft;
-        if (nearTop && insideX) return Grip.Top;
-        if (nearBottom && insideX) return Grip.Bottom;
-        if (nearLeft && insideY) return Grip.Left;
-        if (nearRight && insideY) return Grip.Right;
+        if (nearLeft && nearTop)
+        {
+            return Grip.TopLeft;
+        }
+        if (nearRight && nearTop)
+        {
+            return Grip.TopRight;
+        }
+        if (nearRight && nearBottom)
+        {
+            return Grip.BottomRight;
+        }
+        if (nearLeft && nearBottom)
+        {
+            return Grip.BottomLeft;
+        }
+        if (nearTop && insideX)
+        {
+            return Grip.Top;
+        }
+        if (nearBottom && insideX)
+        {
+            return Grip.Bottom;
+        }
+        if (nearLeft && insideY)
+        {
+            return Grip.Left;
+        }
+        if (nearRight && insideY)
+        {
+            return Grip.Right;
+        }
 
         return new Rect(topLeft, bottomRight).Contains(p) ? Grip.Move : Grip.NewSelection;
     }
 
     /// <summary>Moves only the edges owned by the active grip and normalizes crossed corners.</summary>
+    /// <param name="start">Crop rectangle at the beginning of the drag</param>
+    /// <param name="grip">Edge or corner affected by the drag</param>
+    /// <param name="change">Pointer displacement from the start of the drag</param>
+    /// <returns>The normalized crop rectangle after moving the affected edges within the viewport</returns>
     private Rect Resize(Rect start, Grip grip, Vector change)
     {
         var left = start.X;
@@ -732,15 +852,29 @@ public partial class ScreenshotOverlayWindow : UserControl
         var right = start.Right;
         var bottom = start.Bottom;
 
-        if (grip is Grip.TopLeft or Grip.Left or Grip.BottomLeft) left += change.X;
-        if (grip is Grip.TopRight or Grip.Right or Grip.BottomRight) right += change.X;
-        if (grip is Grip.TopLeft or Grip.Top or Grip.TopRight) top += change.Y;
-        if (grip is Grip.BottomLeft or Grip.Bottom or Grip.BottomRight) bottom += change.Y;
+        if (grip is Grip.TopLeft or Grip.Left or Grip.BottomLeft)
+        {
+            left += change.X;
+        }
+        if (grip is Grip.TopRight or Grip.Right or Grip.BottomRight)
+        {
+            right += change.X;
+        }
+        if (grip is Grip.TopLeft or Grip.Top or Grip.TopRight)
+        {
+            top += change.Y;
+        }
+        if (grip is Grip.BottomLeft or Grip.Bottom or Grip.BottomRight)
+        {
+            bottom += change.Y;
+        }
 
         return ScreenshotGeometry.Normalize(Clamp(new Point(left, top)), Clamp(new Point(right, bottom)));
     }
 
     /// <summary>Restricts a drag point to the editor viewport.</summary>
+    /// <param name="p">Point in surface coordinates that may lie outside the viewport</param>
+    /// <returns>The point with each coordinate clamped to the viewport</returns>
     private Point Clamp(Point p) => new(
         Math.Clamp(p.X, 0, ViewportSize.Width),
         Math.Clamp(p.Y, 0, ViewportSize.Height));
@@ -748,6 +882,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     // ---- pointer input ------------------------------------------------------
 
     /// <summary>Captures the initiating pointer for one drawing or selection gesture.</summary>
+    /// <param name="sender">Surface control delivering the routed event</param>
+    /// <param name="e">Press event used to determine the gesture and capture its pointer</param>
     private void Surface_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetCurrentPoint(Surface);
@@ -783,8 +919,13 @@ public partial class ScreenshotOverlayWindow : UserControl
             int? number = _activeTool == ScreenshotTool.Number
                 ? NextMarkNumber()
                 : null;
-            _preview = new ScreenshotAnnotation(_activeTool, point.Position,
-                marker ? _markerColor : _strokeColor, marker ? _markerWidth : _strokeWidth, _selection, number);
+            _preview = new ScreenshotAnnotation(
+                tool: _activeTool,
+                start: point.Position,
+                color: marker ? _markerColor : _strokeColor,
+                width: marker ? _markerWidth : _strokeWidth,
+                selection: _selection,
+                number: number);
             _preview.Classes.Set(LoupeRedactionClass, _activeTool == ScreenshotTool.Redact);
             AnnotationLayer.Children.Add(_preview);
         }
@@ -884,6 +1025,9 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Registers a single accessible description for keyboard and pointer users.</summary>
+    /// <param name="button">Editor command button receiving accessibility metadata</param>
+    /// <param name="key">Localization key for the accessible command name</param>
+    /// <param name="shortcut">Platform-specific shortcut label when one is available</param>
     private void SetCommandLabel(Button button, string key, string? shortcut = null)
     {
         AutomationProperties.SetName(button, _l10n[key]);
@@ -895,6 +1039,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Records the desktop anchor for feedback shown after the editor closes.</summary>
+    /// <param name="e">Event containing the current pointer position in the overlay</param>
     private void TrackPointer(PointerEventArgs e)
     {
         var screen = this.PointToScreen(e.GetPosition(this));
@@ -902,6 +1047,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Tracks a drag in progress or updates the resize cursor without modifying the selection.</summary>
+    /// <param name="sender">Surface control delivering the routed event</param>
+    /// <param name="e">Move event carrying the pointer identity and position</param>
     private void Surface_PointerMoved(object? sender, PointerEventArgs e)
     {
         TrackPointer(e);
@@ -913,13 +1060,17 @@ public partial class ScreenshotOverlayWindow : UserControl
         }
 
         if (e.Pointer != _gesturePointer)
+        {
             return;
+        }
 
         UpdateGesture(position);
         e.Handled = true;
     }
 
     /// <summary>Applies the latest pointer position relative to the geometry at drag start.</summary>
+    /// <param name="point">Latest pointer position in surface coordinates</param>
+    /// <param name="final">Whether this update supplies the final sample to an annotation preview</param>
     private void UpdateGesture(Point point, bool final = false)
     {
         if (_preview is not null)
@@ -950,7 +1101,11 @@ public partial class ScreenshotOverlayWindow : UserControl
             var dy = current.Y - _dragOrigin.Y;
             var x = Math.Clamp(_selectionAtDragStart.X + dx, 0, Math.Max(0, ViewportSize.Width - _selectionAtDragStart.Width));
             var y = Math.Clamp(_selectionAtDragStart.Y + dy, 0, Math.Max(0, ViewportSize.Height - _selectionAtDragStart.Height));
-            _selection = new Rect(x, y, _selectionAtDragStart.Width, _selectionAtDragStart.Height);
+            _selection = new Rect(
+                x: x,
+                y: y,
+                width: _selectionAtDragStart.Width,
+                height: _selectionAtDragStart.Height);
         }
         else
         {
@@ -961,10 +1116,14 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Processes the last point and commits the gesture owned by this pointer.</summary>
+    /// <param name="sender">Surface control delivering the routed event</param>
+    /// <param name="e">Release event used to identify the gesture's pointer and final position</param>
     private void Surface_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (e.Pointer != _gesturePointer || e.InitialPressMouseButton != MouseButton.Left)
+        {
             return;
+        }
 
         TrackPointer(e);
         UpdateGesture(e.GetPosition(Surface), final: true);
@@ -973,6 +1132,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Commits pointer releases and restores the original geometry when a gesture is interrupted.</summary>
+    /// <param name="commit">Whether to keep valid changes instead of rolling back the active gesture</param>
     private void EndGesture(bool commit = true)
     {
         if (_gesturePointer is not { } pointer)
@@ -988,7 +1148,11 @@ public partial class ScreenshotOverlayWindow : UserControl
             _preview = null;
             if (commit && preview.CanCommit)
             {
-                RememberChange(new MarkChange(preview, AnnotationLayer.Children.IndexOf(preview), null, preview.Offset));
+                RememberChange(new MarkChange(
+                    Mark: preview,
+                    Index: AnnotationLayer.Children.IndexOf(preview),
+                    Before: null,
+                    After: preview.Offset));
             }
             else
             {
@@ -1026,6 +1190,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Maps the active edge or corner to its corresponding resize cursor.</summary>
+    /// <param name="grip">Crop grip classified for the current pointer position</param>
+    /// <returns>The cursor shape for that grip, with a crosshair for a new selection</returns>
     private static StandardCursorType HitTestCursor(Grip grip) => grip switch
     {
         Grip.Move => StandardCursorType.SizeAll,
@@ -1039,6 +1205,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     // ---- drawing tools ------------------------------------------------------
 
     /// <summary>Replaces the native cursor only when the requested shape changes.</summary>
+    /// <param name="position">Pointer position in surface coordinates</param>
     private void UpdateCursor(Point position)
     {
         var type = _activeTool switch
@@ -1060,6 +1227,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Only a positive radio choice changes tools. Repeated clicks keep the current tool.</summary>
+    /// <param name="sender">Drawing tool radio button whose checked state changed</param>
+    /// <param name="e">Routed checked-state change event</param>
     private void ToolChanged(object? sender, RoutedEventArgs e)
     {
         if (_goal != CaptureGoal.Markup || _restoringMarkupTool ||
@@ -1115,28 +1284,44 @@ public partial class ScreenshotOverlayWindow : UserControl
     // ---- finishing ------------------------------------------------------
 
     /// <summary>Publishes the annotated crop as a PNG on the clipboard.</summary>
+    /// <param name="sender">Copy image button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void Copy_Click(object? sender, RoutedEventArgs e) => await ConfirmAsync(ConfirmAction.Image);
 
     /// <summary>Requests OCR on the selected pixels and copies the recognized text.</summary>
+    /// <param name="sender">Copy text button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void CopyText_Click(object? sender, RoutedEventArgs e) => await ConfirmAsync(ConfirmAction.Text);
 
     /// <summary>Keeps the recognized text private until the user accepts the edited draft.</summary>
+    /// <param name="sender">Review text button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void ReviewText_Click(object? sender, RoutedEventArgs e) => await ConfirmAsync(ConfirmAction.ReviewText);
 
     /// <summary>Review selected parts of the final crop without first recognizing the entire screenshot.</summary>
+    /// <param name="sender">Review regions button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void ReviewRegions_Click(object? sender, RoutedEventArgs e) => await ConfirmAsync(ConfirmAction.ReviewRegions);
 
     /// <summary>Exports the selected frame using the displayed format and configured destination.</summary>
+    /// <param name="sender">Save button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void Save_Click(object? sender, RoutedEventArgs e) => await ConfirmAsync(ConfirmAction.File);
 
     /// <summary>Starts a time-limited animation of the selected region, including every annotation.</summary>
+    /// <param name="sender">Record button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void Record_Click(object? sender, RoutedEventArgs e) => await ConfirmAsync(ConfirmAction.Record);
 
     /// <summary>Leaves time to prepare the desktop before starting the selected recording duration.</summary>
+    /// <param name="sender">Preparation command that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private async void PrepareRecording_Click(object? sender, RoutedEventArgs e) =>
         await ConfirmAsync(ConfirmAction.Record, prepareRecording: true);
 
     /// <summary>Discards this selection without a clipboard or file write.</summary>
+    /// <param name="sender">Cancel button that raised the event</param>
+    /// <param name="e">Routed click event</param>
     private void Cancel_Click(object? sender, RoutedEventArgs e) => CancelCapture();
 
     /// <summary>Ends an unfinished editor session and cancels acquisition of the frozen background.</summary>
@@ -1169,6 +1354,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     private bool _escapeHeld;
 
     /// <summary>Separate dismissal of an editor layer from the next physical Escape that could publish a still.</summary>
+    /// <param name="sender">Control delivering the routed key event</param>
+    /// <param name="e">Key release used to clear the Escape latch</param>
     private void Window_KeyUp(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -1178,6 +1365,8 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Handles Escape and platform undo shortcuts before child controls consume them.</summary>
+    /// <param name="sender">Control delivering the routed key event</param>
+    /// <param name="e">Key press and modifiers used to select an editor shortcut</param>
     private async void Window_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -1298,6 +1487,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     }
 
     /// <summary>Never rasterize a clipped annotation layer over a larger source. Retain the selection for retry.</summary>
+    /// <returns>True when there are no marks or the full crop fits both the viewport and annotation layer</returns>
     private bool PrepareAnnotationLayout()
     {
         // Flush a pending monitor resize before taking the geometry snapshot, never between the check and the picture.
@@ -1308,13 +1498,20 @@ public partial class ScreenshotOverlayWindow : UserControl
             ClippedMarksNotice.IsVisible = false;
             return true;
         }
-        ClippedMarksNotice.Margin = new Thickness(8, SafeTopInset + 8, 8, 8);
+        ClippedMarksNotice.Margin = new Thickness(
+            left: 8,
+            top: SafeTopInset + 8,
+            right: 8,
+            bottom: 8);
         ClippedMarksMessage.Text = _l10n["shot.selection.clippedMarks"];
         ClippedMarksNotice.IsVisible = true;
         return false;
     }
 
     /// <summary>Commits only the first confirmation and releases the session on every outcome.</summary>
+    /// <param name="action">Requested output action for the current selection</param>
+    /// <param name="recognizeTextForHistory">Whether to recognize image text for history</param>
+    /// <param name="prepareRecording">Whether to run the preparation countdown before recording</param>
     private async Task ConfirmAsync(ConfirmAction action, bool recognizeTextForHistory = false, bool prepareRecording = false)
     {
         if (_strip is not null || _retryableSavePending || _gesturePointer is not null)
@@ -1367,7 +1564,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         {
             IsRecognizingText = action is ConfirmAction.Text or ConfirmAction.ReviewText or ConfirmAction.ReviewRegions;
             InteractionEnded?.Invoke();
-            await CaptureSelectionAsync(action, recognizeTextForHistory, prepareRecording, cancellationToken);
+            await CaptureSelectionAsync(
+                action: action,
+                recognizeText: recognizeTextForHistory,
+                prepareRecording: prepareRecording,
+                token: cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

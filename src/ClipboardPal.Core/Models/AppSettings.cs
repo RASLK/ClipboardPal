@@ -27,6 +27,7 @@ public sealed partial class AppSettings : ObservableObject
     }
 
     /// <summary>Provides inert in-memory preferences when the profile settings cannot safely be opened.</summary>
+    /// <returns>Settings with capture, shortcuts and launch at login disabled</returns>
     internal static AppSettings CreateReadOnlyFallback() => new()
     {
         ClipboardMonitoringEnabled = false,
@@ -49,6 +50,7 @@ public sealed partial class AppSettings : ObservableObject
     };
 
     /// <summary>Builds a display-safe empty shortcut for a protected profile.</summary>
+    /// <returns>A shortcut with no command modifier, shift modifier or key</returns>
     private static HotkeySpec DisabledHotkey() => new() { Meta = false, Shift = false, KeyName = string.Empty };
 
     // ----- Enable / monitor -----
@@ -156,6 +158,7 @@ public sealed partial class AppSettings : ObservableObject
     [ObservableProperty] public partial int RecordingSeconds { get; set; }
 
     /// <summary>Keeps the historical GIF flag usable in profiles that predate optional video recording.</summary>
+    /// <param name="value">Whether GIF recording is now enabled</param>
     partial void OnRecordGifChanged(bool value)
     {
         if (value)
@@ -165,6 +168,7 @@ public sealed partial class AppSettings : ObservableObject
     }
 
     /// <summary>A profile can select only one recording format. Both flags off means animated WebP.</summary>
+    /// <param name="value">Whether MP4 recording is now enabled</param>
     partial void OnRecordMp4Changed(bool value)
     {
         if (value)
@@ -174,6 +178,7 @@ public sealed partial class AppSettings : ObservableObject
     }
 
     /// <summary>Uses the system command modifier for the capture chord on macOS.</summary>
+    /// <returns>Shift and the 7 key with Command on macOS or Control on other systems</returns>
     private static HotkeySpec DefaultScreenshotHotkey() => OperatingSystem.IsMacOS()
         ? new HotkeySpec { Meta = true, Shift = true, Ctrl = false, Alt = false, KeyName = "D7" }
         : new HotkeySpec { Meta = false, Shift = true, Ctrl = true, Alt = false, KeyName = "D7" };
@@ -273,12 +278,15 @@ public sealed partial class AppSettings : ObservableObject
     private HashSet<string>? _excludedCache;
 
     /// <summary>Invalidates the lookup when the user edits the exclusion list.</summary>
+    /// <param name="value">New exclusion text whose normalized lookup will be built on the next access</param>
     partial void OnExcludedAppsChanged(string value) => _excludedCache = null;
 
     private HashSet<string> ExcludedSet =>
         _excludedCache ??= BuildExcludedSet(ExcludedApps);
 
     /// <summary>Accepts a comma, semicolon or line break and normalizes Windows executable names.</summary>
+    /// <param name="raw">Process names separated by commas, semicolons or line breaks</param>
+    /// <returns>A case-insensitive set of nonempty trimmed names with trailing .exe removed</returns>
     private static HashSet<string> BuildExcludedSet(string raw)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -286,25 +294,36 @@ public sealed partial class AppSettings : ObservableObject
         {
             var name = raw.AsSpan(range).Trim();
             if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
                 name = name[..^4];
+            }
             if (!name.IsEmpty)
+            {
                 set.Add(name.ToString());
+            }
         }
         return set;
     }
 
     /// <summary>Gets the normalized exclusion names shared by display and capture filters.</summary>
+    /// <returns>The normalized process names used by both exclusion checks</returns>
     public IReadOnlyCollection<string> ExcludedProcessNames() => ExcludedSet;
 
     /// <summary>Whether a captured item's source process name is on the exclusion list.</summary>
+    /// <param name="sourceApp">Source process name from the captured item or null if unknown</param>
+    /// <returns>Whether the trimmed name without a trailing .exe matches an excluded name ignoring case</returns>
     public bool IsAppExcluded(string? sourceApp)
     {
         if (string.IsNullOrWhiteSpace(sourceApp) || ExcludedSet.Count == 0)
+        {
             return false;
+        }
 
         var name = sourceApp.AsSpan().Trim();
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
             name = name[..^4];
+        }
 
         return ExcludedSet.GetAlternateLookup<ReadOnlySpan<char>>().Contains(name);
     }

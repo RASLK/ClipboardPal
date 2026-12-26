@@ -25,6 +25,11 @@ internal sealed class BurstStripSession : IAsyncDisposable
     internal CancellationTokenSource? Saving { get; set; }
 
     /// <summary>Take ownership of the picture, leaving original PNG buffers with the editor.</summary>
+    /// <param name="view">Strip that displays frames and the export range</param>
+    /// <param name="frames">Borrowed captured frames in acquisition order</param>
+    /// <param name="area">Capture geometry including the original pixel grid</param>
+    /// <param name="marks">Optional editor marks recorded in viewport coordinates</param>
+    /// <param name="shutdown">Cancels all session work on editor shutdown</param>
     internal BurstStripSession(BurstStripView view, IReadOnlyList<BurstFrame> frames,
         CaptureArea area, SKPicture? marks, CancellationToken shutdown)
     {
@@ -36,6 +41,9 @@ internal sealed class BurstStripSession : IAsyncDisposable
     }
 
     /// <summary>Composite at source resolution for export. The encoder awaits the last preview read first.</summary>
+    /// <param name="png">Original PNG bytes of the captured region</param>
+    /// <param name="token">Cancels pending export</param>
+    /// <returns>The original or annotated PNG at capture resolution</returns>
     internal byte[] Render(byte[] png, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -44,6 +52,7 @@ internal sealed class BurstStripSession : IAsyncDisposable
     }
 
     /// <summary>Navigation replaces one pending index rather than queuing an entire sequence of expensive decodes.</summary>
+    /// <param name="index">Zero-based index of the latest requested frame</param>
     internal void RequestPreview(int index)
     {
         if (_preview is not null && ReferenceEquals(Frames[index].Png, _previewSource))
@@ -66,6 +75,7 @@ internal sealed class BurstStripSession : IAsyncDisposable
     }
 
     /// <summary>Decode at most one frame off-thread and publish only to this still-open session on the dispatcher.</summary>
+    /// <param name="token">Cancels work when the session closes</param>
     private async Task FillAsync(CancellationToken token)
     {
         try
@@ -144,8 +154,17 @@ internal sealed class BurstStripSession : IAsyncDisposable
     }
 
     /// <summary>Take all geometry and marks from the open-time snapshot, never the live display.</summary>
+    /// <param name="index">Frame to decode</param>
+    /// <param name="limit">Maximum preview dimension in pixels</param>
+    /// <param name="token">Cancels work when the session closes</param>
+    /// <returns>A display bitmap owned by the session</returns>
     private Task<Bitmap> DecodeAsync(int index, int limit, CancellationToken token) =>
-        Task.Run(() => BurstPreview.Create(Frames[index].Png, _marks, _area, limit, token), token);
+        Task.Run(() => BurstPreview.Create(
+            png: Frames[index].Png,
+            marks: _marks,
+            area: _area,
+            longestSide: limit,
+            token: token), token);
 
     /// <summary>The owner detaches the view first. Drain both consumers before releasing any shared native state.</summary>
     public async ValueTask DisposeAsync()

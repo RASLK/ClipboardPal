@@ -11,6 +11,13 @@ internal sealed class UnmappedDesktopCaptureException : Exception;
 /// A snapshot of the editor geometry, independent of any window that will be hidden during capture.
 /// AppKit takes global points. Other backends return a desktop bitmap with a native pixel origin.
 /// </summary>
+/// <param name="Display">The selected display's global bounds in backend coordinates</param>
+/// <param name="ScreenCount">The number of displays used to resolve desktop bitmap bounds</param>
+/// <param name="NativeRegion">Whether the backend captures regions in native points</param>
+/// <param name="Origin">The overlay origin in global coordinates</param>
+/// <param name="Scaling">The scale from overlay units to backend coordinates</param>
+/// <param name="Viewport">The editor viewport in logical units</param>
+/// <param name="Selection">The selected region in viewport coordinates</param>
 internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool NativeRegion,
     PixelPoint Origin, double Scaling, Size Viewport, Rect Selection)
 {
@@ -21,8 +28,11 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
         internal CaptureRenderer.CropTransform? Transform { get; set; }
     }
 
-    private Rect GlobalSelection => new(Origin.X + Selection.X * Scaling, Origin.Y + Selection.Y * Scaling,
-        Selection.Width * Scaling, Selection.Height * Scaling);
+    private Rect GlobalSelection => new(
+        x: Origin.X + Selection.X * Scaling,
+        y: Origin.Y + Selection.Y * Scaling,
+        width: Selection.Width * Scaling,
+        height: Selection.Height * Scaling);
 
     /// <summary>Maps the selection to native points or desktop pixels before the editor hides.</summary>
     internal Rect DesktopRegion => NativeRegion ? GlobalSelection : ScreenshotGeometry.RoundRegion(GlobalSelection);
@@ -34,13 +44,24 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
     internal CaptureArea ForBurst() => this with { _burstGrid = new BurstGrid() };
 
     /// <summary>Captures exactly the display used as the editor background, before showing any controls.</summary>
+    /// <param name="source">The platform capture service</param>
+    /// <param name="display">The display bounds to capture in backend coordinates</param>
+    /// <param name="screenCount">The number of displays used to resolve a full desktop capture</param>
+    /// <param name="nativeRegion">Whether to use native region capture for the display</param>
+    /// <param name="token">Cancellation for capture and any required crop</param>
+    /// <returns>The PNG covering the selected display</returns>
     internal static async Task<byte[]> FreezeAsync(IScreenCaptureService source, PixelRect display,
         int screenCount, bool nativeRegion, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (nativeRegion)
         {
-            var frame = await source.CaptureRegionAsync(display.X, display.Y, display.Width, display.Height, token)
+            var frame = await source.CaptureRegionAsync(
+                x: display.X,
+                y: display.Y,
+                width: display.Width,
+                height: display.Height,
+                cancellationToken: token)
                 .ConfigureAwait(false);
             return frame?.Png ?? throw new InvalidDataException("Display capture failed.");
         }
@@ -60,12 +81,26 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
             throw new UnmappedDesktopCaptureException();
         }
 
-        return await Task.Run(() => CaptureRenderer.BuildAnnotatedPngFullScreen(desktop.Png, null,
-            new Rect(0, 0, display.Width, display.Height), display.Position, 1, bounds)
+        return await Task.Run(() => CaptureRenderer.BuildAnnotatedPngFullScreen(
+            png: desktop.Png,
+            annotations: null,
+            selection: new Rect(
+                x: 0,
+                y: 0,
+                width: display.Width,
+                height: display.Height),
+            surfaceOrigin: display.Position,
+            scaling: 1,
+            captureBounds: bounds)
             ?? throw new UnmappedDesktopCaptureException(), token).ConfigureAwait(false);
     }
 
     /// <summary>Uses the displayed frozen pixels for stills or obtains one fresh frame for live captures.</summary>
+    /// <param name="source">The platform capture service for a live frame</param>
+    /// <param name="frozen">The frozen display PNG, or null to capture a fresh frame</param>
+    /// <param name="annotations">Optional recorded editor marks in viewport coordinates</param>
+    /// <param name="token">Cancellation for capture and image processing</param>
+    /// <returns>A PNG of the selected region with any supplied marks</returns>
     internal async Task<byte[]> ReadAsync(IScreenCaptureService source, byte[]? frozen, SKPicture? annotations,
         CancellationToken token)
     {
@@ -74,7 +109,11 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
         {
             // Frozen frames contain only the selected display. Its native resolution can differ
             // from the editor size, including a non-integral scale on mixed-DPI desktops.
-            return await Task.Run(() => CaptureRenderer.CropFrozen(frozen, annotations, Viewport, Selection), token)
+            return await Task.Run(() => CaptureRenderer.CropFrozen(
+                png: frozen,
+                annotations: annotations,
+                viewport: Viewport,
+                selection: Selection), token)
                 .ConfigureAwait(false);
         }
 
@@ -85,18 +124,31 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
             var start = new Point(Math.Floor(exact.Left), Math.Floor(exact.Top));
             var end = new Point(Math.Ceiling(exact.Right), Math.Ceiling(exact.Bottom));
             var requested = new Rect(start, end);
-            var frame = await source.CaptureRegionAsync(requested.X, requested.Y, requested.Width, requested.Height, token)
+            var frame = await source.CaptureRegionAsync(
+                x: requested.X,
+                y: requested.Y,
+                width: requested.Width,
+                height: requested.Height,
+                cancellationToken: token)
                 .ConfigureAwait(false) ?? throw new InvalidDataException("Region capture failed.");
             token.ThrowIfCancellationRequested();
             if (annotations is null && requested == exact && _burstGrid is null)
             {
                 return frame.Png;
             }
-            var aligned = new Rect((requested.X - Origin.X) / Scaling, (requested.Y - Origin.Y) / Scaling,
-                requested.Width / Scaling, requested.Height / Scaling);
+            var aligned = new Rect(
+                x: (requested.X - Origin.X) / Scaling,
+                y: (requested.Y - Origin.Y) / Scaling,
+                width: requested.Width / Scaling,
+                height: requested.Height / Scaling);
             return await Task.Run(() =>
             {
-                var png = CaptureRenderer.CropNativeRegion(frame, annotations, aligned, Selection, out var transform);
+                var png = CaptureRenderer.CropNativeRegion(
+                    frame: frame,
+                    annotations: annotations,
+                    requested: aligned,
+                    selection: Selection,
+                    transform: out var transform);
                 if (_burstGrid is { } grid)
                 {
                     RetainBurstTransform(grid, transform);
@@ -119,8 +171,14 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
         }
         Action<CaptureRenderer.CropTransform>? retainTransform = _burstGrid is { } burstGrid
             ? transform => RetainBurstTransform(burstGrid, transform) : null;
-        return await Task.Run(() => CaptureRenderer.BuildAnnotatedPngFullScreen(desktop.Png, annotations,
-            Selection, Origin, Scaling, bounds, retainTransform) ?? throw new UnmappedDesktopCaptureException(), token)
+        return await Task.Run(() => CaptureRenderer.BuildAnnotatedPngFullScreen(
+            png: desktop.Png,
+            annotations: annotations,
+            selection: Selection,
+            surfaceOrigin: Origin,
+            scaling: Scaling,
+            captureBounds: bounds,
+            retainTransform: retainTransform) ?? throw new UnmappedDesktopCaptureException(), token)
             .ConfigureAwait(false);
     }
 
@@ -139,6 +197,10 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
     }
 
     /// <summary>Match the displayed crop exactly. Rounding the edges again can expose a column under a redaction.</summary>
+    /// <param name="png">The stored PNG already cropped to the selection</param>
+    /// <param name="annotations">Optional recorded marks to compose over the frame</param>
+    /// <param name="token">Cancellation for frame composition</param>
+    /// <returns>The original PNG when there are no marks, or the pre-cropped frame with the marks rendered</returns>
     internal Task<byte[]> AnnotateBurstAsync(byte[] png, SKPicture? annotations, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -157,5 +219,9 @@ internal sealed record CaptureArea(PixelRect Display, int ScreenCount, bool Nati
     /// <returns>PNG composited at source resolution</returns>
     internal byte[] RenderBurstFrame(byte[] png, SKPicture annotations) => _burstGrid is { } grid
         ? CaptureRenderer.BuildAnnotatedPngPreCropped(png, annotations, grid.Transform ?? throw new UnmappedDesktopCaptureException())
-        : CaptureRenderer.BuildAnnotatedPngPreCropped(png, annotations, Viewport, Selection);
+        : CaptureRenderer.BuildAnnotatedPngPreCropped(
+            png: png,
+            annotations: annotations,
+            viewport: Viewport,
+            selection: Selection);
 }

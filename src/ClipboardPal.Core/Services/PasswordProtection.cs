@@ -27,6 +27,8 @@ public static class PasswordProtection
     public static bool IsSupported => AesGcm.IsSupported;
 
     /// <summary>Accepts a nonblank, bounded Unicode password without silently replacing invalid characters.</summary>
+    /// <param name="password">Candidate password as entered, without normalization</param>
+    /// <returns>True for a nonblank password within the UTF-16 length limit and with no unpaired surrogates</returns>
     public static bool IsValidPassword(string? password)
     {
         if (password is null || password.Length > MaxPasswordLength || string.IsNullOrWhiteSpace(password))
@@ -48,6 +50,10 @@ public static class PasswordProtection
     }
 
     /// <summary>Creates an envelope with a fresh salt and nonce. Call off the UI thread.</summary>
+    /// <param name="plaintext">Bytes to encrypt, up to the single-payload limit</param>
+    /// <param name="password">Password used to derive the encryption key</param>
+    /// <param name="cancellationToken">Cancellation token checked around key derivation and before releasing the envelope</param>
+    /// <returns>Versioned encrypted payload with salt, nonce and authentication tag</returns>
     public static byte[] Protect(ReadOnlySpan<byte> plaintext, string password, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -61,13 +67,21 @@ public static class PasswordProtection
         RandomNumberGenerator.Fill(envelope.AsSpan(Header.Length, SaltSize + NonceSize));
         var header = envelope.AsSpan(0, HeaderSize);
         using var cipher = CreateCipher(password, header[..(Header.Length + SaltSize)], cancellationToken);
-        cipher.Encrypt(header[^NonceSize..], plaintext, envelope.AsSpan(HeaderSize, plaintext.Length),
-            envelope.AsSpan(envelope.Length - TagSize), header);
+        cipher.Encrypt(
+            nonce: header[^NonceSize..],
+            plaintext: plaintext,
+            ciphertext: envelope.AsSpan(HeaderSize, plaintext.Length),
+            tag: envelope.AsSpan(envelope.Length - TagSize),
+            associatedData: header);
         cancellationToken.ThrowIfCancellationRequested();
         return envelope;
     }
 
     /// <summary>Releases plaintext only after authentication. Call off the UI thread.</summary>
+    /// <param name="envelope">Versioned envelope containing an encrypted payload and its authentication data</param>
+    /// <param name="password">Password used to derive the decryption key</param>
+    /// <param name="cancellationToken">Cancellation token checked around key derivation and before releasing plaintext</param>
+    /// <returns>Authenticated original payload bytes</returns>
     public static byte[] Unprotect(ReadOnlySpan<byte> envelope, string password, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -81,7 +95,12 @@ public static class PasswordProtection
         var plaintext = new byte[envelope.Length - HeaderSize - TagSize];
         try
         {
-            cipher.Decrypt(header[^NonceSize..], envelope[HeaderSize..^TagSize], envelope[^TagSize..], plaintext, header);
+            cipher.Decrypt(
+                nonce: header[^NonceSize..],
+                ciphertext: envelope[HeaderSize..^TagSize],
+                tag: envelope[^TagSize..],
+                plaintext: plaintext,
+                associatedData: header);
             cancellationToken.ThrowIfCancellationRequested();
             return plaintext;
         }
@@ -93,6 +112,10 @@ public static class PasswordProtection
     }
 
     /// <summary>Derives one AES-256 key for a random salt prefixed by the format and version.</summary>
+    /// <param name="password">Validated Unicode password used by the key derivation function</param>
+    /// <param name="salt">Format and version prefix followed by the per-envelope random salt</param>
+    /// <param name="cancellationToken">Cancellation token checked before and after the synchronous key derivation</param>
+    /// <returns>AES-GCM instance with the derived key and fixed tag size, owned by the caller</returns>
     internal static AesGcm CreateCipher(string password, ReadOnlySpan<byte> salt, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -109,7 +132,12 @@ public static class PasswordProtection
         Span<byte> key = stackalloc byte[32];
         try
         {
-            Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, key, Iterations, HashAlgorithmName.SHA256);
+            Rfc2898DeriveBytes.Pbkdf2(
+                password: password.AsSpan(),
+                salt: salt,
+                destination: key,
+                iterations: Iterations,
+                hashAlgorithm: HashAlgorithmName.SHA256);
             cancellationToken.ThrowIfCancellationRequested();
             return new AesGcm(key, TagSize);
         }

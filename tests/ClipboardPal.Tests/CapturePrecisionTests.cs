@@ -19,16 +19,32 @@ public sealed class CapturePrecisionTests
     [Fact]
     public void ReuseRequiresTheSameDisplayAndCoordinateSpace()
     {
-        var display = new CaptureDisplay("Synthetic", 1, new Rect(-1200, 0, 1200, 800), 2);
+        var display = new CaptureDisplay(
+            Kind: "Synthetic",
+            Id: 1,
+            Bounds: new Rect(
+                x: -1200,
+                y: 0,
+                width: 1200,
+                height: 800),
+            Scaling: 2);
         var viewport = new Size(600, 400);
-        var region = new Rect(50, 25, 210, 180);
+        var region = new Rect(
+            x: 50,
+            y: 25,
+            width: 210,
+            height: 180);
         var memory = new LastCaptureSelection();
 
         Assert.Null(memory.Find(display, viewport));
         memory.Remember(display, viewport, region);
         Assert.Equal<Rect?>(region, memory.Find(display, viewport));
         Assert.Null(memory.Find(display with { Id = 2 }, viewport));
-        Assert.Null(memory.Find(display with { Bounds = new Rect(0, 0, 1200, 800) }, viewport));
+        Assert.Null(memory.Find(display with { Bounds = new Rect(
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800) }, viewport));
         Assert.Null(memory.Find(display with { Scaling = 1 }, viewport));
         Assert.Null(memory.Find(display with { Orientation = ScreenOrientation.LandscapeFlipped }, viewport));
         Assert.Null(memory.Find(display, new Size(600, 399)));
@@ -38,21 +54,38 @@ public sealed class CapturePrecisionTests
     }
 
     /// <summary>Preserves the opposite axis and advances exactly one physical pixel on scaled desktop hosts.</summary>
+    /// <param name="scaling">Physical display pixels per logical editor unit</param>
     [Theory]
     [InlineData(1)]
     [InlineData(1.25)]
     [InlineData(2)]
     public void NudgeStepsOnTheCaptureGrid(double scaling)
     {
-        var region = new Rect(10 / scaling, 12 / scaling, 30 / scaling, 40 / scaling);
+        var region = new Rect(
+            x: 10 / scaling,
+            y: 12 / scaling,
+            width: 30 / scaling,
+            height: 40 / scaling);
         var viewport = new Size(160, 160);
-        var moved = CaptureSelection.Nudge(region, viewport, new Vector(scaling, scaling), 1, 0, resize: false);
+        var moved = CaptureSelection.Nudge(
+            region: region,
+            viewport: viewport,
+            scaling: new Vector(scaling, scaling),
+            x: 1,
+            y: 0,
+            resize: false);
         Assert.Equal(11, moved.Left * scaling, 8);
         Assert.Equal(41, moved.Right * scaling, 8);
         Assert.Equal(region.Top, moved.Top);
         Assert.Equal(region.Bottom, moved.Bottom, 8);
 
-        var resized = CaptureSelection.Nudge(region, viewport, new Vector(scaling, scaling), 0, 1, resize: true);
+        var resized = CaptureSelection.Nudge(
+            region: region,
+            viewport: viewport,
+            scaling: new Vector(scaling, scaling),
+            x: 0,
+            y: 1,
+            resize: true);
         Assert.Equal(region.Top, resized.Top);
         Assert.Equal(53, resized.Bottom * scaling, 8);
         Assert.Equal(region.Left, resized.Left);
@@ -64,13 +97,39 @@ public sealed class CapturePrecisionTests
     public void NudgeStopsAtViewportAndMinimumSize()
     {
         var viewport = new Size(40, 30);
-        var right = new Rect(36, 20, 4, 10);
-        var fractional = new Rect(4.4, 1, 4.6, 8);
+        var right = new Rect(
+            x: 36,
+            y: 20,
+            width: 4,
+            height: 10);
+        var fractional = new Rect(
+            x: 4.4,
+            y: 1,
+            width: 4.6,
+            height: 8);
         var scaling = new Vector(1, 1);
 
-        Assert.Equal(right, CaptureSelection.Nudge(right, viewport, scaling, 1, 0, resize: false));
-        Assert.Equal(right, CaptureSelection.Nudge(right, viewport, scaling, 1, 0, resize: true));
-        Assert.Equal(fractional, CaptureSelection.Nudge(fractional, viewport, scaling, -1, 0, resize: true));
+        Assert.Equal(right, CaptureSelection.Nudge(
+            region: right,
+            viewport: viewport,
+            scaling: scaling,
+            x: 1,
+            y: 0,
+            resize: false));
+        Assert.Equal(right, CaptureSelection.Nudge(
+            region: right,
+            viewport: viewport,
+            scaling: scaling,
+            x: 1,
+            y: 0,
+            resize: true));
+        Assert.Equal(fractional, CaptureSelection.Nudge(
+            region: fractional,
+            viewport: viewport,
+            scaling: scaling,
+            x: -1,
+            y: 0,
+            resize: true));
     }
 
     /// <summary>Rejects truncated and unrelated bytes before inspecting PNG dimensions.</summary>
@@ -86,7 +145,11 @@ public sealed class CapturePrecisionTests
     public void RetinaFrozenNudgeChangesTheExportByOnePixel()
     {
         var viewport = new Size(100, 80);
-        var original = new Rect(10, 10, 20, 20);
+        var original = new Rect(
+            x: 10,
+            y: 10,
+            width: 20,
+            height: 20);
         using var display = new SKBitmap(200, 160);
         display.Erase(SKColors.Blue);
         display.SetPixel(20, 20, SKColors.Red);
@@ -96,9 +159,23 @@ public sealed class CapturePrecisionTests
         var size = PlatformScreenCaptureService.ReadPngSize(png);
         var scaling = new Vector(size.Width / viewport.Width, size.Height / viewport.Height);
 
-        var moved = CaptureSelection.Nudge(original, viewport, scaling, 1, 0, resize: false);
-        using var first = SKBitmap.Decode(CaptureRenderer.CropFrozen(png, null, viewport, original));
-        using var second = SKBitmap.Decode(CaptureRenderer.CropFrozen(png, null, viewport, moved));
+        var moved = CaptureSelection.Nudge(
+            region: original,
+            viewport: viewport,
+            scaling: scaling,
+            x: 1,
+            y: 0,
+            resize: false);
+        using var first = SKBitmap.Decode(CaptureRenderer.CropFrozen(
+            png: png,
+            annotations: null,
+            viewport: viewport,
+            selection: original));
+        using var second = SKBitmap.Decode(CaptureRenderer.CropFrozen(
+            png: png,
+            annotations: null,
+            viewport: viewport,
+            selection: moved));
         Assert.Equal(first.Info.Size, second.Info.Size);
         Assert.Equal(SKColors.Red, first.GetPixel(0, 0));
         Assert.Equal(SKColors.Green, second.GetPixel(0, 0));
@@ -111,7 +188,12 @@ public sealed class CapturePrecisionTests
         var session = HeadlessTestHost.For<ScreenshotEditorTests.ScreenshotEditorApplication>();
         await session.Dispatch(() =>
         {
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, new AppSettings(), null!);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: new AppSettings(),
+                feedback: null!);
             var window = new Window { Width = 900, Height = 680, Content = editor };
             window.Show();
             try
@@ -124,16 +206,36 @@ public sealed class CapturePrecisionTests
                 window.MouseUp(end, MouseButton.Left);
                 Assert.True(editor.IsFocused);
 
-                window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
-                window.KeyPress(Key.Down, RawInputModifiers.Shift, PhysicalKey.ArrowDown, null);
+                window.KeyPress(
+                    key: Key.Right,
+                    modifiers: RawInputModifiers.None,
+                    physicalKey: PhysicalKey.ArrowRight,
+                    keySymbol: null);
+                window.KeyPress(
+                    key: Key.Down,
+                    modifiers: RawInputModifiers.Shift,
+                    physicalKey: PhysicalKey.ArrowDown,
+                    keySymbol: null);
                 window.UpdateLayout();
                 var marquee = editor.FindControl<Rectangle>("Marquee")!;
-                var adjusted = new Rect(65, 130, 220, 161);
+                var adjusted = new Rect(
+                    x: 65,
+                    y: 130,
+                    width: 220,
+                    height: 161);
                 Assert.Equal(adjusted, marquee.Bounds);
 
-                window.KeyPress(Key.D2, RawInputModifiers.Alt, PhysicalKey.Digit2, null);
+                window.KeyPress(
+                    key: Key.D2,
+                    modifiers: RawInputModifiers.Alt,
+                    physicalKey: PhysicalKey.Digit2,
+                    keySymbol: null);
                 editor.FindControl<RadioButton>("PencilButton")!.IsChecked = true;
-                window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+                window.KeyPress(
+                    key: Key.Right,
+                    modifiers: RawInputModifiers.None,
+                    physicalKey: PhysicalKey.ArrowRight,
+                    keySymbol: null);
                 Assert.Equal(adjusted, marquee.Bounds);
                 Assert.False(editor.FindControl<Button>("PrecisionButton")!.IsEnabled);
 
@@ -141,7 +243,11 @@ public sealed class CapturePrecisionTests
                 window.UpdateLayout();
                 Assert.True(slider.Focus());
                 var width = slider.Value;
-                window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+                window.KeyPress(
+                    key: Key.Right,
+                    modifiers: RawInputModifiers.None,
+                    physicalKey: PhysicalKey.ArrowRight,
+                    keySymbol: null);
                 window.UpdateLayout();
                 Assert.True(slider.Value > width);
                 Assert.Equal(adjusted, marquee.Bounds);
@@ -170,7 +276,11 @@ public sealed class CapturePrecisionTests
             scenario.Clipboard.ImageWrite = bytes => { writes.Add(bytes); return Task.CompletedTask; };
             var memory = new LastCaptureSelection();
             var settings = new AppSettings { ScreenshotTiming = ScreenshotTiming.Frozen, ScreenshotEscSavesOcrText = false };
-            var region = new Rect(50, 180, 110, 75);
+            var region = new Rect(
+                x: 50,
+                y: 180,
+                width: 110,
+                height: 75);
 
             await Run(SKColors.Red, (window, _) =>
             {
@@ -205,8 +315,13 @@ public sealed class CapturePrecisionTests
 
             // Reopen the editor with new pixels while retaining the same selection memory.
             Task Run(SKColor color, Action<Window, ScreenshotOverlayWindow> check) =>
-                RunEditorAsync(new SolidCapture(bounds, color), scenario, settings, memory, timeout.Token,
-                    async (window, editor) =>
+                RunEditorAsync(
+                    capture: new SolidCapture(bounds, color),
+                    scenario: scenario,
+                    settings: settings,
+                    memory: memory,
+                    token: timeout.Token,
+                    check: async (window, editor) =>
                     {
                         check(window, editor);
                         await editor.HandleEscapeAsync();
@@ -215,6 +330,9 @@ public sealed class CapturePrecisionTests
     }
 
     /// <summary>Aborts a delayed live action if its crop loses the original screen before or during capture.</summary>
+    /// <param name="command">Toolbar action that attempts to use the live selection</param>
+    /// <param name="changeDuringRead">Whether to move the window from inside the capture callback or after the action hides it</param>
+    /// <param name="restored">Whether to restore the previous crop with Repeat Selection or draw it again</param>
     [Theory]
     [InlineData("FreezeNow", false, true)]
     [InlineData("FreezeNow", true, true)]
@@ -241,8 +359,13 @@ public sealed class CapturePrecisionTests
             var memory = new LastCaptureSelection();
             var settings = new AppSettings { ScreenshotTiming = ScreenshotTiming.Live, ScreenshotEscSavesOcrText = false };
 
-            await RunEditorAsync(new SolidCapture(bounds, SKColors.Red), scenario, settings, memory, timeout.Token,
-                async (window, editor) =>
+            await RunEditorAsync(
+                capture: new SolidCapture(bounds, SKColors.Red),
+                scenario: scenario,
+                settings: settings,
+                memory: memory,
+                token: timeout.Token,
+                check: async (window, editor) =>
                 {
                     window.MouseDown(new Point(50, 180), MouseButton.Left);
                     window.MouseMove(new Point(160, 255), RawInputModifiers.LeftMouseButton);
@@ -252,7 +375,13 @@ public sealed class CapturePrecisionTests
             Assert.Equal(1, writes);
 
             var source = new SolidCapture(bounds, SKColors.Green);
-            await RunEditorAsync(source, scenario, settings, memory, timeout.Token, (window, editor) =>
+            await RunEditorAsync(
+                capture: source,
+                scenario: scenario,
+                settings: settings,
+                memory: memory,
+                token: timeout.Token,
+                check: (window, editor) =>
             {
                 if (restored)
                 {
@@ -291,12 +420,22 @@ public sealed class CapturePrecisionTests
     }
 
     /// <summary>Runs the real editor lifecycle in a headless desktop window.</summary>
+    /// <param name="capture">Synthetic desktop source backing this editor run</param>
+    /// <param name="scenario">Fixture services that record publication and feedback</param>
+    /// <param name="settings">Settings shared with the overlay for the scenario</param>
+    /// <param name="memory">Selection memory shared across editor runs</param>
+    /// <param name="token">Cancellation token for waiting on the editor window</param>
+    /// <param name="check">Scenario executed once the editor window is available</param>
     private static async Task RunEditorAsync(SolidCapture capture, FeedbackCaptureTests.CaptureScenario scenario,
         AppSettings settings, LastCaptureSelection memory, CancellationToken token,
         Func<Window, ScreenshotOverlayWindow, Task> check)
     {
-        var editor = new ScreenshotOverlayWindow(capture, new LocalizationService(),
-            scenario.Capture, settings, scenario) { LastSelection = memory };
+        var editor = new ScreenshotOverlayWindow(
+            screenCapture: capture,
+            l10n: new LocalizationService(),
+            saveService: scenario.Capture,
+            settings: settings,
+            feedback: scenario) { LastSelection = memory };
         var running = editor.RunAsync(_ => ValueTask.FromResult<PixelPoint?>(null));
         try
         {
@@ -316,6 +455,9 @@ public sealed class CapturePrecisionTests
     }
 
     /// <summary>Invokes a visible editor command through actual headless pointer input.</summary>
+    /// <param name="window">Headless window receiving the pointer events</param>
+    /// <param name="editor">Editor containing the target button</param>
+    /// <param name="name">Button name in the editor markup</param>
     private static void Click(Window window, ScreenshotOverlayWindow editor, string name)
     {
         window.UpdateLayout();
@@ -327,12 +469,16 @@ public sealed class CapturePrecisionTests
     }
 
     /// <summary>Supplies one synthetic solid-color desktop and its origin.</summary>
+    /// <param name="bounds">Desktop pixel bounds, including the origin of the fixture display</param>
+    /// <param name="color">Fill color for the returned desktop image</param>
     private sealed class SolidCapture(PixelRect bounds, SKColor color) : IScreenCaptureService
     {
         public int Reads { get; private set; }
         public Action? OnRead { get; set; }
 
         /// <summary>Returns a solid PNG for the test display.</summary>
+        /// <param name="cancellationToken">Cancellation token checked before recording the read</param>
+        /// <returns>PNG of the synthetic desktop with its size and origin</returns>
         public Task<ScreenCaptureResult?> CaptureScreenAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -348,6 +494,11 @@ public sealed class CapturePrecisionTests
         }
 
         /// <summary>Rejects native region reads in the desktop-only fixture.</summary>
+        /// <param name="x">Requested horizontal crop origin in desktop points</param>
+        /// <param name="y">Requested vertical crop origin in desktop points</param>
+        /// <param name="width">Requested crop width in desktop points</param>
+        /// <param name="height">Requested crop height in desktop points</param>
+        /// <param name="cancellationToken">Cancellation token for the unsupported read</param>
         public Task<ScreenCaptureResult?> CaptureRegionAsync(double x, double y, double width, double height,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

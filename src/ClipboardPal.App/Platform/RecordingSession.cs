@@ -3,6 +3,9 @@ using ClipboardPal.Core.Models;
 namespace ClipboardPal.Platform;
 
 /// <summary>Owns active playback time and signals transitions to an in-flight sample.</summary>
+/// <param name="seconds">The requested active recording duration in seconds</param>
+/// <param name="framesPerSecond">The requested sampling and playback rate in frames per second</param>
+/// <param name="clock">The optional time provider used for the active and wall-clock deadlines</param>
 internal sealed class RecordingSession(int seconds, int framesPerSecond, TimeProvider? clock = null)
 {
     internal static readonly TimeSpan ExtraWallTime = TimeSpan.FromMinutes(1);
@@ -31,6 +34,7 @@ internal sealed class RecordingSession(int seconds, int framesPerSecond, TimePro
     }
 
     /// <summary>Freezes or resumes the timeline and invalidates any capture begun before the change.</summary>
+    /// <returns>True when the session changed between paused and active before its end</returns>
     internal bool TogglePause()
     {
         lock (_gate)
@@ -67,6 +71,7 @@ internal sealed class RecordingSession(int seconds, int framesPerSecond, TimePro
     }
 
     /// <summary>Reads elapsed playback time and the next deadline as one consistent state.</summary>
+    /// <returns>The timeline state and phase-change signal captured under the session lock</returns>
     internal RecordingState Read()
     {
         lock (_gate)
@@ -76,6 +81,8 @@ internal sealed class RecordingSession(int seconds, int framesPerSecond, TimePro
     }
 
     /// <summary>Calculates deadlines while holding the session lock, excluding all paused intervals.</summary>
+    /// <param name="now">The timestamp at which to evaluate the deadlines</param>
+    /// <returns>The playback time, remaining time and change signal for that instant</returns>
     private RecordingState Inspect(long now)
     {
         var wallRemaining = _started is { } start ? WallLimit - Clock.GetElapsedTime(start, now) : WallLimit;
@@ -87,8 +94,12 @@ internal sealed class RecordingSession(int seconds, int framesPerSecond, TimePro
         }
 
         var remaining = _paused ? wallRemaining : Minimum(wallRemaining, Duration - elapsed);
-        return new RecordingState(Minimum(elapsed, Duration), remaining, _paused,
-            _stopped || remaining <= TimeSpan.Zero, _changed.Task);
+        return new RecordingState(
+            Elapsed: Minimum(elapsed, Duration),
+            Remaining: remaining,
+            Paused: _paused,
+            Ended: _stopped || remaining <= TimeSpan.Zero,
+            Changed: _changed.Task);
     }
 
     /// <summary>Wakes only work that was waiting in the former state.</summary>
@@ -99,11 +110,22 @@ internal sealed class RecordingSession(int seconds, int framesPerSecond, TimePro
     }
 
     /// <summary>Returns the earlier of two durations.</summary>
+    /// <param name="a">The first duration to compare</param>
+    /// <param name="b">The second duration to compare</param>
+    /// <returns>The smaller of the two durations</returns>
     private static TimeSpan Minimum(TimeSpan a, TimeSpan b) => a <= b ? a : b;
 
     /// <summary>Returns the later of two durations.</summary>
+    /// <param name="a">The first duration to compare</param>
+    /// <param name="b">The second duration to compare</param>
+    /// <returns>The larger of the two durations</returns>
     private static TimeSpan Maximum(TimeSpan a, TimeSpan b) => a >= b ? a : b;
 }
 
 /// <summary>Snapshot of the active timeline and the task that invalidates this capture phase.</summary>
+/// <param name="Elapsed">Elapsed active playback time capped at the requested duration</param>
+/// <param name="Remaining">Time until the next applicable active or wall-clock deadline</param>
+/// <param name="Paused">Whether sampling is currently suspended</param>
+/// <param name="Ended">Whether the recording was stopped or reached a deadline</param>
+/// <param name="Changed">A task completed when the session invalidates this capture phase</param>
 internal readonly record struct RecordingState(TimeSpan Elapsed, TimeSpan Remaining, bool Paused, bool Ended, Task Changed);

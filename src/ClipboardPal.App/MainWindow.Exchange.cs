@@ -12,6 +12,7 @@ public partial class MainWindow
     internal Task PendingExchange { get; private set; } = Task.CompletedTask;
 
     /// <summary>Freezes just the visible text or OCR selection, then retires the panel's native paste target.</summary>
+    /// <param name="item">Visible card selected for sending, or <c>null</c> to open the exchange window for receiving</param>
     private void OpenClipExchange(ClipItem? item)
     {
         if (_clipActionsStopped || !IsPanelOnScreen || _toolsOpen || !PendingExchange.IsCompleted)
@@ -27,6 +28,8 @@ public partial class MainWindow
     }
 
     /// <summary>Owns one window, revokes stale source access, and joins transport cleanup before shutdown.</summary>
+    /// <param name="item">Source card monitored for revocation, or <c>null</c> for receiving</param>
+    /// <param name="text">Text snapshot supplied for sending, or <c>null</c> for receiving</param>
     private async Task RunExchangeAsync(ClipItem? item, string? text)
     {
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -34,7 +37,12 @@ public partial class MainWindow
         ClipExchangeWindow? window = null;
         try
         {
-            window = new ClipExchangeWindow(_l10n, text, IsCurrent, _viewModel.ImportSharedTextAsync, _clipboard);
+            window = new ClipExchangeWindow(
+                loc: _l10n,
+                text: text,
+                current: IsCurrent,
+                import: _viewModel.ImportSharedTextAsync,
+                clipboard: _clipboard);
             ExchangeWindow = window;
             window.Closed += Closed;
             history.CollectionChanged += HistoryChanged;

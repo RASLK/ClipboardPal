@@ -23,6 +23,9 @@ public partial class MainWindow
     private CancellationTokenSource? _pendingPreview;
 
     /// <summary>A visible clip and the portion of it already scrolled past the viewport.</summary>
+    /// <param name="Clip">Leading clip visible in the previous layout</param>
+    /// <param name="ScrolledFraction">Fraction of the leading clip already past the start of the viewport</param>
+    /// <param name="VisibleSelection">Selected clip to keep visible if it previously fit entirely in the viewport</param>
     private sealed record PanelScrollAnchor(ClipItem Clip, double ScrolledFraction, ClipItem? VisibleSelection);
 
     private PanelViewMode CurrentPanelViewMode => _settings.PanelViewMode is PanelViewMode.Rows or PanelViewMode.Preview
@@ -41,6 +44,8 @@ public partial class MainWindow
     }
 
     /// <summary>Builds the checked view choices at the top of the options menu.</summary>
+    /// <param name="owner">Options flyout to dismiss before applying the chosen view</param>
+    /// <returns>A submenu with the current panel view checked</returns>
     private MenuItem BuildPanelViewMenu(MenuFlyout owner)
     {
         var view = new MenuItem { Header = _l10n["panel.layout.title"] };
@@ -64,6 +69,8 @@ public partial class MainWindow
     }
 
     /// <summary>Updates the active view and disarms a gesture whose target is about to reflow.</summary>
+    /// <param name="sender">Settings instance that raised the notification</param>
+    /// <param name="args">Notification identifying the view or density preference that changed</param>
     private void PanelViewModeChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is not (nameof(AppSettings.PanelViewMode) or nameof(AppSettings.CardDensity)) || !IsPanelOnScreen)
@@ -74,11 +81,19 @@ public partial class MainWindow
         ResetCardPress();
         _clipActions.Cancel();
         var sideDock = _settings.PanelDock is PanelDock.Left or PanelDock.Right;
-        ApplyPanelViewMode(sideDock, ClientSize.Width, ClientSize.Height, preserveScroll: true);
+        ApplyPanelViewMode(
+            sideDock: sideDock,
+            width: ClientSize.Width,
+            height: ClientSize.Height,
+            preserveScroll: true);
         RefreshPanelPreview();
     }
 
     /// <summary>Adapts the virtualized list and preview to the window's available width and height.</summary>
+    /// <param name="sideDock">Whether the panel is docked to the left or right edge</param>
+    /// <param name="width">Available panel width in device-independent units</param>
+    /// <param name="height">Available panel height in device-independent units</param>
+    /// <param name="preserveScroll">Whether to capture the current viewport before reflow when it is safe to do so</param>
     private void ApplyPanelViewMode(bool sideDock, double width, double height, bool preserveScroll)
     {
         var mode = CurrentPanelViewMode;
@@ -127,14 +142,27 @@ public partial class MainWindow
         ClipsArea.RowDefinitions[1].Height = preview && !beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(PreviewPane, beside ? 0 : 1);
         Grid.SetColumn(PreviewPane, beside ? 1 : 0);
-        PreviewPane.Margin = shape.ShortPreview ? new Thickness(5, 5, 2, 3)
-            : beside ? new Thickness(7, 10, 2, 5) : new Thickness(10, 4, 2, 5);
+        PreviewPane.Margin = shape.ShortPreview ? new Thickness(
+            left: 5,
+            top: 5,
+            right: 2,
+            bottom: 3)
+            : beside ? new Thickness(
+                left: 7,
+                top: 10,
+                right: 2,
+                bottom: 5) : new Thickness(
+                    left: 10,
+                    top: 4,
+                    right: 2,
+                    bottom: 5);
         PreviewPane.Padding = shape.ShortPreview ? new Thickness(3) : new Thickness(10, 6);
         PreviewHeader.IsVisible = !shape.ShortPreview;
         PreviewType.IsVisible = !shape.Narrow;
     }
 
     /// <summary>Records the leading visible clip using its identity and its relative viewport position.</summary>
+    /// <returns>The leading visible clip and its scroll position, or null when no clip is measurable in the viewport</returns>
     private PanelScrollAnchor? CapturePanelScrollAnchor()
     {
         var viewport = ClipsList.FindAncestorOfType<ScrollContentPresenter>();
@@ -178,6 +206,7 @@ public partial class MainWindow
     }
 
     /// <summary>Restores the same part of the list once the new virtualizing layout has measured it.</summary>
+    /// <param name="anchor">Saved viewport position and any fully visible selection to restore after reflow</param>
     private void RestorePanelScrollAnchor(PanelScrollAnchor anchor)
     {
         if (!ReferenceEquals(_pendingViewAnchor, anchor))
@@ -224,13 +253,19 @@ public partial class MainWindow
     }
 
     /// <summary>Returns a point's coordinate along the clip flow.</summary>
+    /// <param name="point">Point already expressed in the coordinate space being measured</param>
+    /// <returns>The vertical coordinate for vertical flow, or the horizontal coordinate otherwise</returns>
     private double ClipAxis(Point point) => _clipsVertical == true ? point.Y : point.X;
 
     /// <summary>Returns a control's arranged size along the clip flow.</summary>
+    /// <param name="control">Arranged control to measure along the current scroll axis</param>
+    /// <returns>The arranged height for vertical flow, or the arranged width otherwise</returns>
     private double ClipAxisLength(Control control) =>
         _clipsVertical == true ? control.Bounds.Height : control.Bounds.Width;
 
     /// <summary>Selects a row for inspection without triggering the row's paste or restore gesture.</summary>
+    /// <param name="sender">Preview button whose tag identifies the clip to inspect</param>
+    /// <param name="e">Routed click event consumed before any paste gesture can use it</param>
     private void PreviewClip_Click(object? sender, RoutedEventArgs e)
     {
         e.Handled = true;
@@ -246,6 +281,8 @@ public partial class MainWindow
     }
 
     /// <summary>Refreshes content and lets a newer search or selection outrank a pending scroll restore.</summary>
+    /// <param name="sender">Panel view model reporting a state change</param>
+    /// <param name="args">Notification identifying the changed search, selection, queue, or view state</param>
     private void PanelPreviewStateChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(MainViewModel.SelectedClip) or nameof(MainViewModel.SearchText) or
@@ -310,6 +347,8 @@ public partial class MainWindow
     }
 
     /// <summary>Updates the localized heading when a clip is renamed or the language changes.</summary>
+    /// <param name="sender">Clip supplying the current preview heading</param>
+    /// <param name="args">Notification checked for a display title change</param>
     private void PreviewClipChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (sender is ClipItem clip && args.PropertyName == nameof(ClipItem.DisplayTitle))
@@ -319,6 +358,7 @@ public partial class MainWindow
     }
 
     /// <summary>Writes the selected clip's type and title into the preview header.</summary>
+    /// <param name="clip">Clip supplying the display title and localized type label</param>
     private void UpdatePreviewHeading(ClipItem clip)
     {
         PreviewTitle.Text = clip.DisplayTitle;
@@ -326,6 +366,7 @@ public partial class MainWindow
     }
 
     /// <summary>Decodes one managed image at a time and publishes only the current preview request.</summary>
+    /// <param name="path">Path of the clip image, which may be absent</param>
     private async Task LoadPanelPreviewAsync(string? path)
     {
         using var request = new CancellationTokenSource();
@@ -371,6 +412,9 @@ public partial class MainWindow
     }
 
     /// <summary>Reads the profile's stored PNG without resolving links or contacting a preview service.</summary>
+    /// <param name="path">Candidate path to an ordinary PNG in the managed image directory</param>
+    /// <param name="token">Cancellation checked before opening and decoding the image</param>
+    /// <returns>A bitmap owned by the caller and bounded by the preview size, or null when the path is disallowed or the image header cannot be read</returns>
     private static Bitmap? DecodePanelPreview(string? path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

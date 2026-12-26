@@ -37,6 +37,11 @@ internal partial class ClipExchangeWindow : Window
         = PasswordPromptWindow.RequestAsync;
 
     /// <summary>Builds a review surface for one selected text or an empty inbox. No transport is opened here.</summary>
+    /// <param name="loc">Localization service used for the exchange controls</param>
+    /// <param name="text">Selected text to send, or null for a receive-only window</param>
+    /// <param name="current">Callback that checks whether this window still owns the exchange</param>
+    /// <param name="import">Callback that imports a message after the user reviews and approves it</param>
+    /// <param name="clipboard">Clipboard access used when the user explicitly copies an exchange code</param>
     internal ClipExchangeWindow(ILocalizationService loc, string? text, Func<bool> current,
         Func<SharedText, CancellationToken, Task<ClipImportResult>> import, IClipboardWatcher clipboard)
     {
@@ -127,6 +132,8 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Forgets one local receipt without contacting the source or adding a clip.</summary>
+    /// <param name="sender">Control that requests a different source</param>
+    /// <param name="args">Routed click event</param>
     private void ChangeSource_Click(object? sender, RoutedEventArgs args)
     {
         if (!Sending && !_closed && !_finished && _operation is null)
@@ -147,6 +154,8 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Only a separate user action can publish the current invitation to the system clipboard.</summary>
+    /// <param name="sender">Control that requests a copy of the displayed code</param>
+    /// <param name="args">Routed click event</param>
     private void CopyCode_Click(object? sender, RoutedEventArgs args)
     {
         if (!_closed && Offer.IsVisible && PendingCodeCopy.IsCompleted && _current() &&
@@ -157,6 +166,7 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Bounds a clipboard write independently of a peer waiting for approval.</summary>
+    /// <param name="code">Invitation or server object identifier currently displayed for this transfer</param>
     private async Task CopyCodeAsync(string code)
     {
         using var owner = new CancellationTokenSource();
@@ -186,6 +196,8 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Rejects repeated commands until the prior request has released all its resources.</summary>
+    /// <param name="sender">Control that starts the next step of the exchange</param>
+    /// <param name="args">Routed click event</param>
     private void Proceed_Click(object? sender, RoutedEventArgs args)
     {
         if (!_closed && !_finished && _operation is null && Pending.IsCompleted && _current())
@@ -276,9 +288,13 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Unblocks only the pending peer request.</summary>
+    /// <param name="sender">Control that approves the displayed peer</param>
+    /// <param name="args">Routed click event</param>
     private void Approve_Click(object? sender, RoutedEventArgs args) => _consent?.TrySetResult(true);
 
     /// <summary>Dismisses a pending peer first, otherwise cancels the transfer or closes an idle window.</summary>
+    /// <param name="sender">Control that declines or closes the current step</param>
+    /// <param name="args">Routed click event</param>
     private void Dismiss_Click(object? sender, RoutedEventArgs args)
     {
         if (_consent?.TrySetResult(false) == true)
@@ -294,6 +310,7 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Escape never commits a transfer.</summary>
+    /// <param name="e">Key notification checked for an unhandled Escape press</param>
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -320,6 +337,7 @@ internal partial class ClipExchangeWindow : Window
     }
 
     /// <summary>Clears the preview and cancels outstanding transport work before notifying the owner.</summary>
+    /// <param name="e">Window closure notification</param>
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;

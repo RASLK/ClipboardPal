@@ -120,11 +120,17 @@ public sealed partial class OcrStabilityTests
         var engine = new Engine(async token =>
         {
             if (++calls == 1)
+            {
                 await Task.Delay(Timeout.Infinite, token);
+            }
             return OcrEngineResult.Success("retry");
         });
         var clock = new OcrClock();
-        await using var service = new PlatformOcrService(new LocalizationService(), [engine], TimeSpan.FromMilliseconds(200), clock);
+        await using var service = new PlatformOcrService(
+            l10n: new LocalizationService(),
+            engines: [engine],
+            timeout: TimeSpan.FromMilliseconds(200),
+            clock: clock);
         var request = service.RecognizeAsync(Image);
         Assert.False(request.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(200));
@@ -152,7 +158,11 @@ public sealed partial class OcrStabilityTests
             return Task.FromResult(OcrEngineResult.Success("fallback"));
         });
         var clock = new OcrClock();
-        await using var service = new PlatformOcrService(new LocalizationService(), [first, second], TimeSpan.FromSeconds(1), clock);
+        await using var service = new PlatformOcrService(
+            l10n: new LocalizationService(),
+            engines: [first, second],
+            timeout: TimeSpan.FromSeconds(1),
+            clock: clock);
         var stalled = service.RecognizeAsync(Image);
         clock.Advance(TimeSpan.FromMilliseconds(499));
         Assert.False(stalled.IsCompleted);
@@ -178,7 +188,11 @@ public sealed partial class OcrStabilityTests
             RedirectStandardError = true,
             UseShellExecute = false
         };
-        var result = await OcrProcess.RunAsync(start, null, TimeSpan.FromMilliseconds(250), default)
+        var result = await OcrProcess.RunAsync(
+            startInfo: start,
+            input: null,
+            timeout: TimeSpan.FromMilliseconds(250),
+            cancellationToken: default)
             .WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(result.TimedOut);
     }
@@ -195,12 +209,14 @@ public sealed partial class OcrStabilityTests
         /// Reports the fixture engine as immediately ready
         /// </summary>
         /// <param name="cancellationToken">Cancellation token unused by the immediate reply</param>
+        /// <returns>Null to indicate that the fixture has no startup error</returns>
         public Task<string?> ProbeAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
         /// <summary>
         /// Calls the scripted engine without opening the test image
         /// </summary>
         /// <param name="imagePath">Image path ignored by the scripted engine</param>
         /// <param name="cancellationToken">Token forwarded to the recognition delegate</param>
+        /// <returns>The outcome chosen by the test delegate</returns>
         public Task<OcrEngineResult> RecognizeAsync(string imagePath, CancellationToken cancellationToken) =>
             recognize(cancellationToken);
     }
@@ -213,7 +229,9 @@ public sealed partial class OcrStabilityTests
         public UnixFactAttribute()
         {
             if (OperatingSystem.IsWindows())
+            {
                 Skip = "Requires POSIX pipes.";
+            }
         }
     }
 
@@ -271,7 +289,9 @@ public sealed partial class OcrStabilityTests
         public NativeOcrFactAttribute()
         {
             if (OperatingSystem.IsWindows() || !new OnnxOcrEngine().IsSupported)
+            {
                 Skip = "Requires POSIX pipes and a supported built-in OCR architecture.";
+            }
         }
     }
 
@@ -280,6 +300,7 @@ public sealed partial class OcrStabilityTests
     /// </summary>
     /// <param name="path">Filesystem path for the named pipe</param>
     /// <param name="mode">POSIX permission bits for the pipe</param>
+    /// <returns>Zero on success or minus one on a native error</returns>
     [DllImport("libc", SetLastError = true)]
     private static extern int mkfifo(string path, uint mode);
 }

@@ -11,6 +11,7 @@ namespace ClipboardPal.Tests;
 public sealed partial class PanelInteractionTests
 {
     /// <summary>A late capture replacing the only visible card cannot rearm a selected clipboard command.</summary>
+    /// <param name="paste">Whether the stale command under test requests a paste instead of a copy</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -22,7 +23,11 @@ public sealed partial class PanelInteractionTests
             settings.MoveRecentToTop = true;
             var old = Assert.Single(model.FilteredItems);
             Assert.NotEqual(replacement, old.Text);
-            Press(window, Key.K, PhysicalKey.K, RawInputModifiers.Control);
+            Press(
+                window: window,
+                key: Key.K,
+                physicalKey: PhysicalKey.K,
+                modifiers: RawInputModifiers.Control);
             var results = window.GetControl<ListBox>("PaletteResults");
             var run = window.GetControl<Button>("PaletteRun");
             var caption = model.Loc[paste ? "hint.paste" : "panel.command.copy"];
@@ -111,7 +116,11 @@ public sealed partial class PanelInteractionTests
             Assert.Equal(malformed, editor.Text);
             Assert.False(tools.GetControl<Button>("UndoActionButton").IsEnabled);
             Assert.Equal(malformed, Assert.Single(model.Items).Text);
-            tools.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            tools.KeyPress(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
             Assert.Null(window.ToolsEditor);
             Assert.Empty(platform.CopiedText);
         });
@@ -126,7 +135,11 @@ public sealed partial class PanelInteractionTests
         {
             var image = model.Items.Single(item => item.Id == cards.Items[0].Id);
             model.SelectItem(image);
-            Press(window, Key.K, PhysicalKey.K, RawInputModifiers.Control);
+            Press(
+                window: window,
+                key: Key.K,
+                physicalKey: PhysicalKey.K,
+                modifiers: RawInputModifiers.Control);
             var results = window.GetControl<ListBox>("PaletteResults");
             window.GetControl<TextBox>("PaletteQuery").Text = model.Loc["tools.action.HexToRgb"];
             Assert.Empty(results.Items);
@@ -143,6 +156,7 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>A named workspace can replace a pending search without receiving any of its late results.</summary>
+    /// <param name="kind">Whether the workspace is a manual collection or a named queue</param>
     [Theory]
     [InlineData(ClipListKind.Collection)]
     [InlineData(ClipListKind.Queue)]
@@ -153,20 +167,32 @@ public sealed partial class PanelInteractionTests
         {
             var store = new ClipListStore(Path.Combine(folder.FullName, ClipListStore.FileName));
             var cards = SampleCards(3);
-            var group = new ClipList(Guid.NewGuid(), "Synthetic release ideas", kind, [cards[2].Id]);
+            var group = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Synthetic release ideas",
+                Kind: kind,
+                ItemIds: [cards[2].Id]);
             Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, group)).Status);
-            await WithPanelAsync(cards, async (window, model, _, platform, token) =>
+            await WithPanelAsync(
+                samples: cards,
+                test: async (window, model, _, platform, token) =>
             {
                 model.SearchText = "synthetic 001";
                 var previous = model.AwaitSearchAsync();
                 var publish = await platform.SearchCompletions.Reader.ReadAsync(token);
                 Assert.True(model.IsSearching);
-                await SwitchContextWorkspaceAsync(window, model, group, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: group,
+                    token: token);
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => previous.WaitAsync(token));
                 publish();
                 Assert.Equal(group.ItemIds, model.FilteredItems.Select(item => item.Id));
                 Assert.Empty(platform.CopiedText);
-            }, holdSearchResults: true, collectionStore: store);
+            },
+                holdSearchResults: true,
+                collectionStore: store);
         }
         finally
         {
@@ -179,7 +205,11 @@ public sealed partial class PanelInteractionTests
     public Task ContextPaletteWorkspaceReadCannotApplyAfterPanelHide()
     {
         var cards = SampleCards(2);
-        var list = new ClipList(Guid.NewGuid(), "Synthetic delayed queue", ClipListKind.Queue, [cards[1].Id]);
+        var list = new ClipList(
+            Id: Guid.NewGuid(),
+            Name: "Synthetic delayed queue",
+            Kind: ClipListKind.Queue,
+            ItemIds: [cards[1].Id]);
         var store = new DelayedWorkspaceRead(list);
         return WithPanelAsync(cards, async (window, model, _, platform, token) =>
         {
@@ -199,7 +229,11 @@ public sealed partial class PanelInteractionTests
                 Assert.True(model.IsHistorySpace);
                 Assert.Null(model.NamedQueue);
                 Assert.Empty(platform.CopiedText);
-                await SwitchContextWorkspaceAsync(window, model, list, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: list,
+                    token: token);
             }
             finally
             {
@@ -217,7 +251,11 @@ public sealed partial class PanelInteractionTests
         {
             var store = new ClipListStore(Path.Combine(folder.FullName, ClipListStore.FileName));
             var cards = SampleCards(2);
-            var list = new ClipList(Guid.NewGuid(), "Synthetic removed queue", ClipListKind.Queue, [cards[1].Id]);
+            var list = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Synthetic removed queue",
+                Kind: ClipListKind.Queue,
+                ItemIds: [cards[1].Id]);
             Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, list)).Status);
             await WithPanelAsync(cards, async (window, model, _, platform, token) =>
             {
@@ -248,9 +286,21 @@ public sealed partial class PanelInteractionTests
             var store = new ClipListStore(path);
             var cards = SampleCards(4);
             cards[1].IsPinned = true;
-            var group = new ClipList(Guid.NewGuid(), "Synthetic collection", ClipListKind.Collection, [cards[0].Id, cards[1].Id]);
-            var queue = new ClipList(Guid.NewGuid(), "Synthetic queue", ClipListKind.Queue, [cards[0].Id, cards[1].Id]);
-            var otherQueue = new ClipList(Guid.NewGuid(), "Synthetic alternate", ClipListKind.Queue, [cards[2].Id]);
+            var group = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Synthetic collection",
+                Kind: ClipListKind.Collection,
+                ItemIds: [cards[0].Id, cards[1].Id]);
+            var queue = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Synthetic queue",
+                Kind: ClipListKind.Queue,
+                ItemIds: [cards[0].Id, cards[1].Id]);
+            var otherQueue = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Synthetic alternate",
+                Kind: ClipListKind.Queue,
+                ItemIds: [cards[2].Id]);
             foreach (var list in new[] { group, queue, otherQueue })
             {
                 Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, list)).Status);
@@ -261,13 +311,21 @@ public sealed partial class PanelInteractionTests
                 settings.RememberCardPosition = true;
                 model.SearchText = "000";
                 await model.AwaitSearchAsync(token);
-                await SwitchContextWorkspaceAsync(window, model, group, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: group,
+                    token: token);
                 Assert.Empty(model.SearchText);
                 model.SearchText = "001";
                 model.SearchPinnedOnly = true;
                 await model.AwaitSearchAsync(token);
 
-                await SwitchContextWorkspaceAsync(window, model, queue, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: queue,
+                    token: token);
                 Assert.Empty(model.SearchText);
                 Assert.False(model.SearchPinnedOnly);
                 model.SearchText = "synthetic";
@@ -276,9 +334,17 @@ public sealed partial class PanelInteractionTests
                 await model.AwaitSearchAsync(token);
                 Assert.Equal([cards[1].Id, cards[0].Id], model.FilteredItems.Select(item => item.Id));
 
-                await SwitchContextWorkspaceAsync(window, model, otherQueue, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: otherQueue,
+                    token: token);
                 Assert.Empty(model.SearchText);
-                await SwitchContextWorkspaceAsync(window, model, queue, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: queue,
+                    token: token);
                 Assert.Equal("synthetic", model.SearchText);
                 Assert.Equal([cards[1].Id, cards[0].Id], model.FilteredItems.Select(item => item.Id));
 
@@ -292,7 +358,11 @@ public sealed partial class PanelInteractionTests
                 Assert.Equal("000", model.SearchText);
                 Assert.False(model.SearchPinnedOnly);
 
-                await SwitchContextWorkspaceAsync(window, model, group, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: group,
+                    token: token);
                 Assert.Equal("001", model.SearchText);
                 Assert.True(model.SearchPinnedOnly);
                 Assert.Equal(cards[1].Id, Assert.Single(model.FilteredItems).Id);
@@ -311,7 +381,11 @@ public sealed partial class PanelInteractionTests
             {
                 Assert.Null(model.NamedQueue);
                 Assert.Null(model.ActiveCollection);
-                await SwitchContextWorkspaceAsync(window, model, queue, token);
+                await SwitchContextWorkspaceAsync(
+                    window: window,
+                    model: model,
+                    list: queue,
+                    token: token);
                 Assert.Empty(model.SearchText);
                 Assert.Equal([cards[1].Id, cards[0].Id], model.FilteredItems.Select(item => item.Id));
                 Assert.Empty(platform.CopiedText);
@@ -324,6 +398,10 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Opens a named workspace using the same palette query and confirmation a user sees.</summary>
+    /// <param name="window">Panel that opens and confirms the palette entry</param>
+    /// <param name="model">Model whose active collection or named queue is observed</param>
+    /// <param name="list">Workspace selected by its displayed name</param>
+    /// <param name="token">Cancellation token for palette readiness and search completion</param>
     private static async Task SwitchContextWorkspaceAsync(MainWindow window, MainViewModel model, ClipList list,
         CancellationToken token)
     {
@@ -335,14 +413,23 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Opens the palette and waits for the selected contextual row or list name to appear.</summary>
+    /// <param name="window">Panel that owns the command palette</param>
+    /// <param name="filter">Query that narrows the palette to one result</param>
+    /// <param name="token">Cancellation token for the result wait</param>
     private static async Task OpenContextPaletteAsync(MainWindow window, string filter, CancellationToken token)
     {
-        Press(window, Key.K, PhysicalKey.K, RawInputModifiers.Control);
+        Press(
+            window: window,
+            key: Key.K,
+            physicalKey: PhysicalKey.K,
+            modifiers: RawInputModifiers.Control);
         window.GetControl<TextBox>("PaletteQuery").Text = filter;
         await WaitForContextPaletteAsync(() => window.GetControl<ListBox>("PaletteResults").Items.Count == 1, token);
     }
 
     /// <summary>Lets dispatched search, draft and library work finish within the test session deadline.</summary>
+    /// <param name="ready">Condition that indicates the dispatched work has finished</param>
+    /// <param name="token">Cancellation token bounding the polling loop</param>
     private static async Task WaitForContextPaletteAsync(Func<bool> ready, CancellationToken token)
     {
         while (!ready())
@@ -352,6 +439,7 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Holds only the confirmation read and can return its result even after cancellation.</summary>
+    /// <param name="list">Workspace definition served by the fake store</param>
     private sealed class DelayedWorkspaceRead(ClipList list) : IClipListStore
     {
         private int _reads;

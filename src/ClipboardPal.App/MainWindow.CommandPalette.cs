@@ -10,9 +10,13 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Separates visual key hints from localized action titles while retaining a readable menu label.</summary>
+/// <param name="Caption">Localized action name displayed in the row</param>
+/// <param name="Gesture">Displayed shortcut, or an empty string when unavailable</param>
+/// <param name="Icon">Theme glyph identifying the action</param>
 internal sealed record PaletteEntry(string Caption, string Gesture, GlyphRole Icon)
 {
     /// <summary>Supplies a single label for menu items and accessibility clients.</summary>
+    /// <returns>Caption followed by the shortcut when one is displayed</returns>
     public override string ToString() => HasGesture ? $"{Caption}  ·  {Gesture}" : Caption;
 
     public bool HasGesture => Gesture.Length != 0;
@@ -21,10 +25,18 @@ internal sealed record PaletteEntry(string Caption, string Gesture, GlyphRole Ic
 public partial class MainWindow
 {
     /// <summary>Binds a visible palette row to the command or workspace it represents.</summary>
+    /// <param name="Label">Visible label and shortcut hint</param>
+    /// <param name="Command">Shared panel command when the row dispatches one</param>
+    /// <param name="Transformation">Draft operation when the row transforms selected text</param>
+    /// <param name="Space">Destination for a built-in history, queue, or trash action</param>
+    /// <param name="List">Named workspace definition available for confirmation</param>
+    /// <param name="Source">Card and workspace snapshot for an action that depends on the selected card</param>
     private sealed record PaletteResult(PaletteEntry Label, PanelCommand? Command = null, TextAction? Transformation = null,
         PanelSpace? Space = null, ClipList? List = null, PaletteSource? Source = null);
 
     /// <summary>Identifies the card and the workspace which gave a row its meaning.</summary>
+    /// <param name="Item">Card offered by the action, when one was available</param>
+    /// <param name="Scope">Base space and optional named workspace identifier at the time the action was offered</param>
     private readonly record struct PaletteSource(ClipItem? Item, (PanelSpace Space, Guid? ListId) Scope);
 
     private PaletteResult[] _paletteResults = [];
@@ -56,6 +68,7 @@ public partial class MainWindow
     }
 
     /// <summary>Discards the palette session and optionally returns keyboard focus to the history query.</summary>
+    /// <param name="restoreFocus">Whether to return focus to the history query after closing the palette</param>
     private void CloseCommandPalette(bool restoreFocus)
     {
         if (!CommandPalette.IsVisible)
@@ -82,6 +95,8 @@ public partial class MainWindow
     }
 
     /// <summary>Releases palette workers and subscriptions when the panel is closed.</summary>
+    /// <param name="sender">Panel window that closed</param>
+    /// <param name="e">Window closure notification</param>
     private void PalettePanel_Closed(object? sender, EventArgs e) => CloseCommandPalette(restoreFocus: false);
 
     /// <summary>Coalesces model changes from the same search publication or selection change.</summary>
@@ -100,6 +115,7 @@ public partial class MainWindow
     }
 
     /// <summary>Filters available actions by their translated names or displayed keystrokes.</summary>
+    /// <param name="keepSelection">Whether to preserve the existing selection when its source is still available</param>
     private void RefreshCommandPalette(bool keepSelection = true)
     {
         if (!CommandPalette.IsVisible)
@@ -145,12 +161,16 @@ public partial class MainWindow
     }
 
     /// <summary>Identifies commands whose confirmation depends on the selected card at the time the row was offered.</summary>
+    /// <param name="command">Command offered by the palette row</param>
+    /// <returns>Whether confirmation must use the card attached to the row</returns>
     private static bool CommandUsesPaletteCard(PanelCommand command) =>
         command is PanelCommand.Paste or PanelCommand.Copy or PanelCommand.PasteText or PanelCommand.ToggleQueue or
             PanelCommand.TogglePin or PanelCommand.SendClip or PanelCommand.QueueFront or PanelCommand.QueueUp or
             PanelCommand.QueueDown or PanelCommand.Templates;
 
     /// <summary>Rearms the palette when the user explicitly selects a replacement row.</summary>
+    /// <param name="sender">Palette results list whose selection changed</param>
+    /// <param name="e">Selection change notification</param>
     private void PaletteResults_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (PaletteResults.SelectedIndex >= 0)
@@ -164,6 +184,8 @@ public partial class MainWindow
     private void UpdatePaletteRun() => PaletteRun.IsEnabled = PaletteResults.SelectedIndex >= 0 && !_openingPaletteWorkspace;
 
     /// <summary>Lets the palette own navigation and confirmation while preserving its editor's other input.</summary>
+    /// <param name="e">Key event received while the palette owns input</param>
+    /// <param name="firstEnter">Whether this is the initial press of the physical Enter key</param>
     private async Task RouteCommandPaletteKeyAsync(KeyEventArgs e, bool firstEnter)
     {
         if (e.Key == Key.Escape || FindPanelShortcut(e)?.Command == PanelCommand.OpenPalette)
@@ -203,6 +225,7 @@ public partial class MainWindow
     }
 
     /// <summary>Closes the palette before dispatch and binds the command to the card offered in the result.</summary>
+    /// <param name="fromEnter">Whether a keyboard confirmation must use the Enter dispatch path</param>
     private async Task ExecutePaletteSelectionAsync(bool fromEnter)
     {
         var index = PaletteResults.SelectedIndex;
@@ -241,6 +264,8 @@ public partial class MainWindow
     }
 
     /// <summary>Refilters the action list before any subsequent key event can activate a result from the old query.</summary>
+    /// <param name="sender">Palette query box whose property changed</param>
+    /// <param name="e">Notification used to distinguish text edits from other property changes</param>
     private void PaletteQuery_PropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == TextBox.TextProperty)
@@ -250,6 +275,8 @@ public partial class MainWindow
     }
 
     /// <summary>Fits complete 30 DIP command rows and their one DIP margins in the current dock.</summary>
+    /// <param name="sender">Viewport whose layout size changed</param>
+    /// <param name="e">New viewport dimensions used to fit whole command rows</param>
     private void PaletteViewport_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
         const double rowHeight = 32;
@@ -258,13 +285,19 @@ public partial class MainWindow
     }
 
     /// <summary>Activates the selected action from the palette's run button.</summary>
+    /// <param name="sender">Palette run button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private async void PaletteRun_Click(object? sender, RoutedEventArgs e) =>
         await ExecutePaletteSelectionAsync(fromEnter: false);
 
     /// <summary>Dismisses the palette without activating its selected action.</summary>
+    /// <param name="sender">Palette close button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private void PaletteClose_Click(object? sender, RoutedEventArgs e) => CloseCommandPalette(restoreFocus: true);
 
     /// <summary>Consumes the outside click so that it cannot trigger a card behind the palette.</summary>
+    /// <param name="sender">Palette backdrop handling pointer input</param>
+    /// <param name="e">Pointer event whose source distinguishes an outside click from a click inside the palette</param>
     private void PaletteBackdrop_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (ReferenceEquals(e.Source, CommandPalette))
@@ -275,6 +308,8 @@ public partial class MainWindow
     }
 
     /// <summary>Activates the action the user double-clicks in the palette results.</summary>
+    /// <param name="sender">Palette results list receiving the gesture</param>
+    /// <param name="e">Double-tap event whose source must belong to the currently selected row</param>
     private async void PaletteResults_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (e.Source is Control source &&

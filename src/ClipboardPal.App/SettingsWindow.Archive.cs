@@ -16,9 +16,14 @@ public partial class SettingsWindow
     internal Func<bool, CancellationToken, Task<HistoryTransferPaths?>>? ChooseTransferPaths { get; set; }
 
     /// <summary>Pairs the portable file with its source profile or a new destination directory.</summary>
+    /// <param name="Profile">Active profile directory for export, or a new profile directory for restoration</param>
+    /// <param name="File">Archive path to create during export or read during restoration</param>
     internal sealed record HistoryTransferPaths(string Profile, string File);
 
     /// <summary>Requests a local parent directory, avoiding overwrite prompts and replacement of existing files.</summary>
+    /// <param name="restore">Whether to open an archive and choose a parent for a restored profile</param>
+    /// <param name="token">Cancellation token checked before accepting native picker results</param>
+    /// <returns>Archive and profile paths, or null if the user dismisses a picker</returns>
     private async Task<HistoryTransferPaths?> ChooseHistoryTransferAsync(bool restore, CancellationToken token)
     {
         if (!StorageProvider.CanPickFolder || (restore && !StorageProvider.CanOpen))
@@ -63,6 +68,8 @@ public partial class SettingsWindow
     }
 
     /// <summary>Runs a single explicit transfer. The active profile is never replaced during restoration.</summary>
+    /// <param name="sender">Archive command that determines whether to restore, export or export with a password</param>
+    /// <param name="e">Routed click event</param>
     private async void HistoryArchive_Click(object? sender, RoutedEventArgs e)
     {
         if (_storageClosed || _historyTransfer is not null)
@@ -101,7 +108,11 @@ public partial class SettingsWindow
                 }
                 // Allow the user to enter a password without consuming the transfer budget.
                 request.CancelAfter(Timeout.InfiniteTimeSpan);
-                password = await PasswordPromptWindow.RequestAsync(this, _vm.Loc, !restore, request.Token);
+                password = await PasswordPromptWindow.RequestAsync(
+                    owner: this,
+                    loc: _vm.Loc,
+                    confirm: !restore,
+                    cancellationToken: request.Token);
                 request.Token.ThrowIfCancellationRequested();
                 if (password is null)
                 {
@@ -121,15 +132,36 @@ public partial class SettingsWindow
 
             var result = await Transfers.RunAsync(request, token => (restore, password) switch
             {
-                (true, null) => HistoryArchive.RestoreAsync(paths.File, paths.Profile, token, VerifyImagePixels),
-                (true, { } secret) => HistoryArchive.RestoreProtectedAsync(paths.File, paths.Profile, secret, token, VerifyImagePixels),
-                (false, null) => HistoryArchive.ExportAsync(paths.Profile, paths.File, token, VerifyImagePixels),
-                (false, { } secret) => HistoryArchive.ExportProtectedAsync(paths.Profile, paths.File, secret, token, VerifyImagePixels)
+                (true, null) => HistoryArchive.RestoreAsync(
+                    archivePath: paths.File,
+                    newProfileRoot: paths.Profile,
+                    cancellationToken: token,
+                    validateImage: VerifyImagePixels),
+                (true, { } secret) => HistoryArchive.RestoreProtectedAsync(
+                    archivePath: paths.File,
+                    newProfileRoot: paths.Profile,
+                    password: secret,
+                    cancellationToken: token,
+                    validateImage: VerifyImagePixels),
+                (false, null) => HistoryArchive.ExportAsync(
+                    profileRoot: paths.Profile,
+                    archivePath: paths.File,
+                    cancellationToken: token,
+                    validateImage: VerifyImagePixels),
+                (false, { } secret) => HistoryArchive.ExportProtectedAsync(
+                    profileRoot: paths.Profile,
+                    archivePath: paths.File,
+                    password: secret,
+                    cancellationToken: token,
+                    validateImage: VerifyImagePixels)
             });
             // The archive has already been published if cancellation races the final rename.
             var name = Path.GetFileName(restore ? paths.Profile : paths.File);
-            var status = string.Format(_vm.Loc[restore ? "archive.restored" : "archive.exported"],
-                name, result.ClipCount, result.ImageCount);
+            var status = string.Format(
+                format: _vm.Loc[restore ? "archive.restored" : "archive.exported"],
+                arg0: name,
+                arg1: result.ClipCount,
+                arg2: result.ImageCount);
             if (result.OmittedMembershipCount > 0)
             {
                 status += " · " + string.Format(_vm.Loc["archive.omittedMemberships"], result.OmittedMembershipCount);
@@ -165,9 +197,13 @@ public partial class SettingsWindow
     }
 
     /// <summary>Allows the archive writer to discard its private staging area before re-enabling commands.</summary>
+    /// <param name="sender">Control that cancels the archive operation</param>
+    /// <param name="e">Routed click event</param>
     private void CancelHistoryArchive_Click(object? sender, RoutedEventArgs e) => _historyTransfer?.Cancel();
 
     /// <summary>Requires the same complete PNG decode as a capture export, without retaining any decoded pictures.</summary>
+    /// <param name="image">Stream containing the PNG image to decode and validate</param>
+    /// <param name="token">Cancellation token checked around decoding</param>
     internal static void VerifyImagePixels(Stream image, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -187,6 +223,7 @@ public partial class SettingsWindow
     }
 
     /// <summary>Reports only the generated name and totals to the window that started the operation.</summary>
+    /// <param name="message">Localized status message for the current archive operation</param>
     private void SetArchiveStatus(string message)
     {
         if (!_storageClosed)
@@ -205,12 +242,17 @@ internal sealed class HistoryTransferLifetime
     private Task<HistoryArchiveSummary>? _pending;
 
     /// <summary>Registers the archive before yielding so that Quit can wait for cleanup even after window close.</summary>
+    /// <param name="request">Cancellation source owned by the settings window that requested the transfer</param>
+    /// <param name="transfer">Archive operation that receives the request cancellation token</param>
+    /// <returns>Summary of the archive produced or the data restored by the operation</returns>
     internal async Task<HistoryArchiveSummary> RunAsync(CancellationTokenSource request,
         Func<CancellationToken, Task<HistoryArchiveSummary>> transfer)
     {
         request.Token.ThrowIfCancellationRequested();
         if (_stopping || _pending is not null)
+        {
             throw new InvalidOperationException("The profile is busy or closing.");
+        }
         _cancellation = request;
         try
         {

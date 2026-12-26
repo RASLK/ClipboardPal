@@ -43,6 +43,7 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Loads the selected profile path and starts saving only when its initial state is readable.</summary>
+    /// <param name="path">Settings file path for the selected profile</param>
     internal SettingsService(string path)
     {
         _path = path;
@@ -73,6 +74,8 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Reads an ordinary settings file and returns null only for an absent path.</summary>
+    /// <param name="path">Path of the settings file to read</param>
+    /// <returns>File contents, or null when the file or its parent is absent</returns>
     private static byte[]? ReadFile(string path)
     {
         try
@@ -90,6 +93,8 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Decodes the BOM encodings supported by older readers without substituting invalid bytes.</summary>
+    /// <param name="contents">Serialized settings bytes, with an optional supported encoding preamble</param>
+    /// <returns>Decoded JSON text with the preamble removed when present</returns>
     private static string Decode(ReadOnlySpan<byte> contents)
     {
         foreach (var encoding in PreambleEncodings)
@@ -103,6 +108,9 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Validates the profile and migrates legacy preferences before enabling any automation.</summary>
+    /// <param name="contents">Original serialized settings bytes</param>
+    /// <param name="original">Detached clone of the input JSON object for preserving unknown fields during saves</param>
+    /// <returns>Validated preferences migrated to the current settings schema</returns>
     private static AppSettings LoadAndMigrate(byte[] contents, out JsonElement original)
     {
         using var document = JsonDocument.Parse(Decode(contents), ProfileJson);
@@ -156,6 +164,9 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Uses the case-insensitive property matching applied by the generated settings converter.</summary>
+    /// <param name="root">JSON object containing the candidate properties</param>
+    /// <param name="name">Name to match using ordinal case-insensitive comparison</param>
+    /// <returns>First matching property, or null when absent</returns>
     private static JsonProperty? FindField(JsonElement root, string name)
     {
         foreach (var field in root.EnumerateObject())
@@ -169,6 +180,7 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Decodes every property name and string, including extensions the settings converter skips.</summary>
+    /// <param name="value">JSON value whose strings and property names must be readable throughout its subtree</param>
     private static void ReadJsonText(JsonElement value)
     {
         switch (value.ValueKind)
@@ -193,6 +205,8 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Rejects duplicate settings properties while keeping distinct case-sensitive extension names.</summary>
+    /// <param name="root">JSON object to check for duplicate fields</param>
+    /// <param name="shape">Generated metadata describing known preferences and nested objects</param>
     private static void CheckUniqueFields(JsonElement root, JsonTypeInfo shape)
     {
         var knownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -214,10 +228,15 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Finds a serialized preference by case-insensitive name in the generated metadata.</summary>
+    /// <param name="shape">Generated JSON type metadata to search</param>
+    /// <param name="name">Serialized property name to match, independent of case</param>
+    /// <returns>Matching preference metadata, or null for an unknown field</returns>
     private static JsonPropertyInfo? FindKnownProperty(JsonTypeInfo shape, string name) =>
         shape.Properties.FirstOrDefault(property => string.Equals(name, property.Name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Recognizes unversioned legacy profiles and rejects unknown or malformed schema versions.</summary>
+    /// <param name="value">Optional JSON number or string containing the schema version</param>
+    /// <returns>Supported schema version, with absent and zero versions treated as version one</returns>
     private static int ReadSchemaVersion(JsonElement? value)
     {
         if (value is null)
@@ -229,7 +248,11 @@ public sealed class SettingsService : IAsyncDisposable
         var parsed = value.Value.ValueKind switch
         {
             JsonValueKind.Number => value.Value.TryGetInt32(out version),
-            JsonValueKind.String => int.TryParse(value.Value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out version),
+            JsonValueKind.String => int.TryParse(
+                s: value.Value.GetString(),
+                style: NumberStyles.Integer,
+                provider: CultureInfo.InvariantCulture,
+                result: out version),
             _ => false
         };
         if (!parsed || version < 0 || version > AppDataPaths.CurrentSchemaVersion)
@@ -240,6 +263,7 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Rejects parsed values that would disable safety checks or break consumers.</summary>
+    /// <param name="settings">Deserialized preferences before clamping and normalizing migratable values</param>
     private static void ValidateSettings(AppSettings settings)
     {
         if (settings.ExcludedApps is null || settings.Hotkey?.KeyName is null || settings.ScreenshotHotkey?.KeyName is null ||
@@ -259,6 +283,10 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Writes current preferences and keeps case-sensitive extension fields at every known object level.</summary>
+    /// <param name="writer">JSON writer for the merged settings object</param>
+    /// <param name="current">Serialized current values of known preferences</param>
+    /// <param name="original">Original object that supplies unknown fields at this level</param>
+    /// <param name="shape">Generated metadata that identifies known and nested object fields</param>
     private static void WritePreservingUnknownFields(Utf8JsonWriter writer, JsonElement current, JsonElement original, JsonTypeInfo shape)
     {
         writer.WriteStartObject();
@@ -269,7 +297,11 @@ public sealed class SettingsService : IAsyncDisposable
                 shape.Options.GetTypeInfo(known.PropertyType) is { Kind: JsonTypeInfoKind.Object } childShape)
             {
                 writer.WritePropertyName(field.Name);
-                WritePreservingUnknownFields(writer, field.Value, previous.Value, childShape);
+                WritePreservingUnknownFields(
+                    writer: writer,
+                    current: field.Value,
+                    original: previous.Value,
+                    shape: childShape);
             }
             else
             {
@@ -287,6 +319,7 @@ public sealed class SettingsService : IAsyncDisposable
     }
 
     /// <summary>Serializes normal settings and merges preserved metadata without reflection-based converters.</summary>
+    /// <returns>UTF-8 JSON bytes for current preferences, including preserved unknown fields when available</returns>
     private byte[] SerializeSettings()
     {
         if (_originalFields is not { } original)
@@ -298,26 +331,36 @@ public sealed class SettingsService : IAsyncDisposable
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
         {
-            WritePreservingUnknownFields(writer, current, original, AppJson.SettingsType);
+            WritePreservingUnknownFields(
+                writer: writer,
+                current: current,
+                original: original,
+                shape: AppJson.SettingsType);
         }
         return buffer.ToArray();
     }
 
     /// <summary>Marks a pending change without queueing one write for every slider movement.</summary>
+    /// <param name="sender">Object that raised the settings change notification</param>
+    /// <param name="args">Property change notification that marks settings for a later save</param>
     private void ScheduleSave(object? sender, PropertyChangedEventArgs args) => Interlocked.Exchange(ref _saveRequested, 1);
 
     /// <summary>Checks for pending changes twice a second and never overlaps two writes.</summary>
+    /// <param name="cancellationToken">Cancellation token that stops the timer and cancels outstanding saves</param>
     private async Task DebounceLoopAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
         {
             if (Interlocked.Exchange(ref _saveRequested, 0) == 1)
+            {
                 await SaveAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
     /// <summary>Serializes to a sibling file so interrupted writes leave the previous preferences intact.</summary>
+    /// <param name="cancellationToken">Cancellation token for entering the save gate, writing the staging file and checking before replacement</param>
     public async Task SaveAsync(CancellationToken cancellationToken = default)
     {
         if (IsReadOnly)
@@ -332,8 +375,13 @@ public sealed class SettingsService : IAsyncDisposable
         {
             Settings.SchemaVersion = AppDataPaths.CurrentSchemaVersion;
             var bytes = SerializeSettings();
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             bufferSize: 4096, useAsync: true))
+            await using (var stream = new FileStream(
+                path: temporary,
+                mode: FileMode.CreateNew,
+                access: FileAccess.Write,
+                share: FileShare.None,
+                bufferSize: 4096,
+                useAsync: true))
             {
                 ownsTemporary = true;
                 await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);

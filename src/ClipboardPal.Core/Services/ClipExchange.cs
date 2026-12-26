@@ -6,6 +6,9 @@ using ClipboardPal.Core.Abstractions;
 namespace ClipboardPal.Core.Services;
 
 /// <summary>A single reviewed text. Its exchange ID is independent of every local profile identifier.</summary>
+/// <param name="TransferId">Exchange identifier used to recognize repeat imports</param>
+/// <param name="Text">Text selected by the sender</param>
+/// <param name="CreatedUtc">Issuance time used for freshness checks</param>
 public sealed record SharedText(Guid TransferId, string Text, DateTimeOffset CreatedUtc);
 
 /// <summary>Encodes only the explicitly selected text inside the password-protected envelope.</summary>
@@ -20,6 +23,10 @@ public static class ClipExchange
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
 
     /// <summary>Copies an invitation through the watcher so it recognizes its own publication.</summary>
+    /// <param name="clipboard">Clipboard watcher that tracks the application's writes</param>
+    /// <param name="code">WebDAV or LAN invitation copied as text</param>
+    /// <param name="token">Cancellation token for the clipboard write</param>
+    /// <returns>True when the clipboard watcher confirms the write</returns>
     public static Task<bool> CopyCodeAsync(IClipboardWatcher clipboard, string code, CancellationToken token)
     {
         if (!WebDavExchange.IsCode(code) && !LanExchange.IsValidCode(code))
@@ -30,6 +37,8 @@ public static class ClipExchange
     }
 
     /// <summary>Rejects blank, invalid and oversized selections before requesting a destination or password.</summary>
+    /// <param name="text">Candidate selection from a single clip</param>
+    /// <returns>True when the nonblank selection can be encoded as UTF-8 within the transfer limit and contains no null character</returns>
     public static bool CanShare(string? text)
     {
         if (text is null || text.Length > MaxTextBytes || string.IsNullOrWhiteSpace(text) || text.Contains('\0'))
@@ -47,6 +56,11 @@ public static class ClipExchange
     }
 
     /// <summary>Encrypts a fresh transfer and clears the mutable plaintext buffer even if encryption fails.</summary>
+    /// <param name="text">Selected text to encrypt</param>
+    /// <param name="password">Password used to protect the envelope</param>
+    /// <param name="now">Issuance time stored with the transfer to whole seconds</param>
+    /// <param name="token">Cancellation token for preparing and encrypting the transfer</param>
+    /// <returns>Encrypted envelope containing the text, a fresh transfer identifier and the issuance time</returns>
     public static byte[] Pack(string text, string password, DateTimeOffset now, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -70,6 +84,11 @@ public static class ClipExchange
     }
 
     /// <summary>Authenticates before decoding. The caller must still obtain explicit consent before import.</summary>
+    /// <param name="envelope">Encrypted exchange bytes</param>
+    /// <param name="password">Password used to authenticate and decrypt the envelope</param>
+    /// <param name="now">Current time against which the issuance time is checked</param>
+    /// <param name="token">Cancellation token for decryption and validation</param>
+    /// <returns>Validated transfer metadata and text for the import preview</returns>
     public static SharedText Unpack(byte[] envelope, string password, DateTimeOffset now, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -111,14 +130,24 @@ public static class ClipExchange
     }
 
     /// <summary>Revalidates the time window when a previously previewed message is confirmed.</summary>
+    /// <param name="message">Decoded transfer previously shown for review</param>
+    /// <param name="now">Time at which eligibility is rechecked</param>
+    /// <returns>True when the transfer is less than seven days old and its issuance time is at most five minutes ahead</returns>
     public static bool IsCurrent(SharedText message, DateTimeOffset now) =>
         now - message.CreatedUtc < Lifetime && message.CreatedUtc - now <= ClockTolerance;
 
     /// <summary>Reads one bounded envelope even from a server or file provider without a declared length.</summary>
+    /// <param name="source">Stream containing exactly one envelope, read from its current position</param>
+    /// <param name="token">Cancellation token for reading the entire envelope</param>
+    /// <returns>Nonempty envelope bytes within the transfer size limit</returns>
     public static async Task<byte[]> ReadAsync(Stream source, CancellationToken token)
     {
         var bytes = new byte[PasswordProtection.MaxEnvelopeBytes + 1];
-        var count = await source.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token)
+        var count = await source.ReadAtLeastAsync(
+            buffer: bytes,
+            minimumBytes: bytes.Length,
+            throwOnEndOfStream: false,
+            cancellationToken: token)
             .ConfigureAwait(false);
         if (count is 0 or > PasswordProtection.MaxEnvelopeBytes)
         {

@@ -44,17 +44,29 @@ internal sealed class ScreenshotAnnotation : Control
         _points = tool is ScreenshotTool.Pencil or ScreenshotTool.Marker ? [start] : null;
         _brush = new SolidColorBrush(tool switch
         {
-            ScreenshotTool.Marker => Color.FromArgb(96, color.R, color.G, color.B),
+            ScreenshotTool.Marker => Color.FromArgb(
+                a: 96,
+                r: color.R,
+                g: color.G,
+                b: color.B),
             ScreenshotTool.Redact => Colors.Black,
             _ => color
         });
-        _pen = new Pen(_brush, tool == ScreenshotTool.Number ? 2 : width,
-            lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        _pen = new Pen(
+            brush: _brush,
+            thickness: tool == ScreenshotTool.Number ? 2 : width,
+            lineCap: PenLineCap.Round,
+            lineJoin: PenLineJoin.Round);
         Number = number;
         if (number is { } value)
         {
-            _numberLabel = new FormattedText(value.ToString(CultureInfo.CurrentCulture), CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, new Typeface(FontFamily.Default, weight: FontWeight.Bold), 13, Brushes.Black);
+            _numberLabel = new FormattedText(
+                textToFormat: value.ToString(CultureInfo.CurrentCulture),
+                culture: CultureInfo.CurrentCulture,
+                flowDirection: FlowDirection.LeftToRight,
+                typeface: new Typeface(FontFamily.Default, weight: FontWeight.Bold),
+                emSize: 13,
+                foreground: Brushes.Black);
         }
         IsHitTestVisible = false;
         if (tool == ScreenshotTool.Redact)
@@ -123,6 +135,7 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Moves the existing geometry in both the editor and every export.</summary>
+    /// <param name="offset">Absolute translation from the annotation's original position</param>
     internal void SetOffset(Vector offset)
     {
         if (_offset != offset)
@@ -133,6 +146,10 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Limits dragging to the crop even when the original stroke was partly clipped at an edge.</summary>
+    /// <param name="original">Translation at the start of the move</param>
+    /// <param name="requested">Desired translation from the original geometry</param>
+    /// <param name="crop">Crop bounds in editor coordinates</param>
+    /// <returns>The closest allowed translation within each axis, taking the starting translation into account</returns>
     internal Vector ConstrainOffset(Vector original, Vector requested, Rect crop)
     {
         var unmoved = UnmovedBounds;
@@ -142,6 +159,9 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Hit-tests the visible stroke or fill so an empty outline does not hide an object behind it.</summary>
+    /// <param name="point">Pointer position in editor coordinates</param>
+    /// <param name="tolerance">Additional hit margin in editor units</param>
+    /// <returns>True when the point hits the annotation's stroke or fill</returns>
     internal bool HitMark(Point point, double tolerance)
     {
         var local = point - _offset;
@@ -171,14 +191,33 @@ internal sealed class ScreenshotAnnotation : Control
         {
             ScreenshotTool.Arrow => HitArrow(local, tolerance),
             ScreenshotTool.Rectangle => bounds.Width <= 2 * stroke || bounds.Height <= 2 * stroke || !bounds.Deflate(stroke).Contains(local),
-            ScreenshotTool.Ellipse => HitEllipse(local, bounds.Center, bounds.Width / 2, bounds.Height / 2, stroke, outline: true),
-            ScreenshotTool.Number => HitEllipse(local, NumberCenter, NumberRadiusX, 12, stroke, outline: false),
+            ScreenshotTool.Ellipse => HitEllipse(
+                point: local,
+                center: bounds.Center,
+                radiusX: bounds.Width / 2,
+                radiusY: bounds.Height / 2,
+                tolerance: stroke,
+                outline: true),
+            ScreenshotTool.Number => HitEllipse(
+                point: local,
+                center: NumberCenter,
+                radiusX: NumberRadiusX,
+                radiusY: 12,
+                tolerance: stroke,
+                outline: false),
             ScreenshotTool.Redact => true,
             _ => false
         };
     }
 
     /// <summary>Checks nested ellipses expanded and contracted by the pointer tolerance.</summary>
+    /// <param name="point">Test point in the same coordinates as the center</param>
+    /// <param name="center">Center of the ellipse</param>
+    /// <param name="radiusX">Horizontal radius before adjustment</param>
+    /// <param name="radiusY">Vertical radius before adjustment</param>
+    /// <param name="tolerance">Margin added to the outer ellipse and subtracted from the inner ellipse</param>
+    /// <param name="outline">True to exclude the inner ellipse</param>
+    /// <returns>True when the point lies in the expanded ellipse and outside any excluded interior</returns>
     private static bool HitEllipse(Point point, Point center, double radiusX, double radiusY, double tolerance, bool outline)
     {
         var (x, y) = point - center;
@@ -191,6 +230,9 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Tests the shaft and width of the same triangular head used for drawing.</summary>
+    /// <param name="point">Test point in untranslated annotation coordinates</param>
+    /// <param name="tolerance">Additional hit margin around the shaft and head</param>
+    /// <returns>True when the point is within the shaft or arrowhead hit area</returns>
     private bool HitArrow(Point point, double tolerance)
     {
         var (back, normal) = ArrowHead();
@@ -210,6 +252,10 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Finds the nearest point on a finite line segment without computing a square root.</summary>
+    /// <param name="point">Point from which to measure</param>
+    /// <param name="start">First endpoint of the segment</param>
+    /// <param name="end">Last endpoint of the segment</param>
+    /// <returns>The squared distance to the nearest point of the segment, or to the start when the endpoints coincide</returns>
     private static double DistanceToSegmentSquared(Point point, Point start, Point end)
     {
         var segment = (Vector)end - (Vector)start;
@@ -266,10 +312,17 @@ internal sealed class ScreenshotAnnotation : Control
         _selection.Height >= 26 ? Math.Clamp(_end.Y, _selection.Y + 13, _selection.Bottom - 13) : _selection.Center.Y);
 
     /// <summary>Centers a number label in its badge using the same geometry as object selection.</summary>
+    /// <param name="context">Context in which both the badge and its label are drawn</param>
+    /// <param name="label">Measured text used to center the number within the badge</param>
     private void DrawNumber(DrawingContext context, FormattedText label)
     {
         var center = NumberCenter;
-        context.DrawEllipse(Brushes.White, _pen, center, NumberRadiusX, 12);
+        context.DrawEllipse(
+            brush: Brushes.White,
+            pen: _pen,
+            center: center,
+            radiusX: NumberRadiusX,
+            radiusY: 12);
         context.DrawText(label, center - new Vector(label.Width / 2, label.Height / 2));
     }
 
@@ -282,7 +335,12 @@ internal sealed class ScreenshotAnnotation : Control
     {
         if (points.Count == 1)
         {
-            context.DrawEllipse(_brush, null, _start, _pen.Thickness / 2, _pen.Thickness / 2);
+            context.DrawEllipse(
+                brush: _brush,
+                pen: null,
+                center: _start,
+                radiusX: _pen.Thickness / 2,
+                radiusY: _pen.Thickness / 2);
             return;
         }
 
@@ -322,6 +380,7 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Returns the base of the arrowhead and its perpendicular half width.</summary>
+    /// <returns>The midpoint of the head's base and the perpendicular vector from that midpoint to a corner</returns>
     private (Point Back, Vector Normal) ArrowHead()
     {
         var direction = (Vector)_end - (Vector)_start;
@@ -332,6 +391,7 @@ internal sealed class ScreenshotAnnotation : Control
     }
 
     /// <summary>Includes the triangle as well as the shaft when showing the selection and constraining a move.</summary>
+    /// <returns>Untranslated bounds covering the arrow shaft and triangular head</returns>
     private Rect ArrowBounds()
     {
         var (back, normal) = ArrowHead();

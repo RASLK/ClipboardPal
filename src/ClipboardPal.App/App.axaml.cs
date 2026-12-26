@@ -56,9 +56,13 @@ public partial class App : Application
         AvaloniaProperty.RegisterAttached<App, NativeMenuItem, string?>("MenuKey");
 
     /// <summary>Reads the localization key attached to a tray command.</summary>
+    /// <param name="item">Tray menu item whose label is being localized</param>
+    /// <returns>Attached localization key, or null if none is set</returns>
     public static string? GetMenuKey(NativeMenuItem item) => item.GetValue(MenuKeyProperty);
 
     /// <summary>Associates a tray command with its label independently of menu order.</summary>
+    /// <param name="item">Tray menu item whose label is being localized</param>
+    /// <param name="value">Localization key to attach, or null to clear it</param>
     public static void SetMenuKey(NativeMenuItem item, string? value) => item.SetValue(MenuKeyProperty, value);
 
     /// <summary>Loads application resources, compiled styles and the desktop tray.</summary>
@@ -74,6 +78,7 @@ public partial class App : Application
     }
 
     /// <summary>Resolves the profile before constructing any of the services that can observe or expire clips.</summary>
+    /// <param name="services">Built service provider that supplies the desktop profile and platform services</param>
     internal void StartDesktop(ServiceProvider services)
     {
         _services = services;
@@ -107,16 +112,22 @@ public partial class App : Application
         {
             if (e.PropertyName is nameof(AppSettings.ScreenshotHotkeyEnabled) or nameof(AppSettings.Hotkey)
                 or nameof(AppSettings.ScreenshotHotkey))
+            {
                 UpdateHotkeyHealth();
+            }
             if (e.PropertyName == nameof(AppSettings.Theme))
+            {
                 ApplyTheme(_settingsService.Settings.Theme);
+            }
             if (e.PropertyName == nameof(AppSettings.ReducePanelMotion))
             {
                 ReduceMotion = _settingsService.Settings.ReducePanelMotion;
                 RefreshTrayTheme();
             }
             if (e.PropertyName == nameof(AppSettings.Language))
+            {
                 _l10n.SetLanguage(_settingsService.Settings.Language);
+            }
             if (e.PropertyName == nameof(AppSettings.ShowTrayIcon))
             {
                 _trayFeedback?.SetVisible(_activeScreenshot?.IsRecording == true || _settingsService.Settings.ShowTrayIcon);
@@ -130,7 +141,9 @@ public partial class App : Application
         _diagnostics.Start();
         UpdateHotkeyHealth();
         if (_hotkeys is SharpHookHotkeyService hook)
+        {
             hook.HookStopped += UpdateHotkeyHealth;
+        }
         _hotEdge = _services.GetRequiredService<IHotEdgeService>();
         _trayFeedback = _services.GetRequiredService<TrayFeedbackService>();
 
@@ -150,7 +163,9 @@ public partial class App : Application
             Dispatcher.UIThread.Post(() =>
             {
                 if (!_shutdownStarted && generation is { } id && privacy.TryPublish(id, () => _viewModel.AddCaptured(item)))
+                {
                     return;
+                }
                 HistoryStore.DeleteImage(item);
             });
         };
@@ -163,13 +178,17 @@ public partial class App : Application
         _hotkeys.QuickModeCycle += () =>
         {
             if (_mainWindow is { IsPanelOnScreen: true } panel)
+            {
                 panel.CycleOrReactivate();
+            }
         };
 
         _hotkeys.QuickModeCommit += () =>
         {
             if (_viewModel.QuickModeCurrent() is { } item)
+            {
                 _mainWindow?.CommitClip(item);
+            }
             _viewModel.QuickModeReset();
         };
 
@@ -179,15 +198,15 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _mainWindow = new MainWindow(
-                _viewModel,
-                _settingsService.Settings,
-                _clipboard,
-                _hotkeys,
-                _services.GetRequiredService<IPasteService>(),
-                OpenSettingsWindow,
-                _services.GetRequiredService<RegionOcrService>(),
-                _l10n,
-                _services.GetRequiredService<IFeedbackOverlay>()) { PanelDiagnostics = _diagnostics };
+                viewModel: _viewModel,
+                settings: _settingsService.Settings,
+                clipboard: _clipboard,
+                hotkeys: _hotkeys,
+                paste: _services.GetRequiredService<IPasteService>(),
+                openSettings: OpenSettingsWindow,
+                regionOcr: _services.GetRequiredService<RegionOcrService>(),
+                l10n: _l10n,
+                feedback: _services.GetRequiredService<IFeedbackOverlay>()) { PanelDiagnostics = _diagnostics };
 
             desktop.MainWindow = _mainWindow;
             if (_hotEdge is HotEdgeService hotEdge)
@@ -201,6 +220,7 @@ public partial class App : Application
     }
 
     /// <summary>Keeps status, explicit requests and shutdown available even if settings cannot be read.</summary>
+    /// <param name="desktop">Desktop lifetime that supplies launch arguments and shutdown notifications</param>
     private void AttachDesktopCommands(IClassicDesktopStyleApplicationLifetime desktop)
     {
         var command = DesktopLaunch.Parse(desktop.Args ?? []);
@@ -227,11 +247,16 @@ public partial class App : Application
     }
 
     /// <summary>Use the same UI entry points for the initial launch and an explicit command to a running copy.</summary>
+    /// <param name="command">Command from the initial or secondary launcher</param>
+    /// <returns>Command disposition and any desktop state requested by the caller</returns>
     internal ActivationReply HandleLaunch(DesktopCommand command) => HandleLaunch(command, DiagnosticReason.Terminal);
 
     private bool CaptureSessionBlocksWindows => _activeScreenshot is not null || _restartScreenshot;
 
     /// <summary>Dispatches a command while preserving the source of a request to show the panel.</summary>
+    /// <param name="command">Desktop command to dispatch</param>
+    /// <param name="reason">Diagnostic source of a request to show the panel</param>
+    /// <returns>Command disposition and any requested desktop state, with an unconfirmed reply if settings fail to open</returns>
     private ActivationReply HandleLaunch(DesktopCommand command, DiagnosticReason reason)
     {
         if (!_shutdownStarted && _recovery is not null)
@@ -251,8 +276,13 @@ public partial class App : Application
                     | (settings.ScreenshotHotkeyEnabled ? DesktopState.ScreenshotEnabled : 0)
                     | (settings.ClipboardMonitoringEnabled ? DesktopState.MonitoringEnabled : 0)
                     | (settings.Privacy.IsPaused ? DesktopState.Paused : 0);
-        var result = DesktopLaunch.Dispatch(command, state, _shutdownStarted,
-            () => _mainWindow.ShowPanel(reason), OpenSettingsWindow, () => _ = StartScreenshotAsync());
+        var result = DesktopLaunch.Dispatch(
+            command: command,
+            state: state,
+            stopping: _shutdownStarted,
+            showPanel: () => _mainWindow.ShowPanel(reason),
+            showSettings: OpenSettingsWindow,
+            startCapture: () => _ = StartScreenshotAsync());
         if (result.Result == ActivationResult.Accepted && command == DesktopCommand.Settings &&
             _settingsWindow?.IsVisible != true)
         {
@@ -262,6 +292,7 @@ public partial class App : Application
     }
 
     /// <summary>Registers shared services once and creates a fresh editor model for each settings window.</summary>
+    /// <param name="services">Collection that receives the singleton services and transient editor model</param>
     private void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<IUpdateService>(sp => new GitHubUpdateService(
@@ -308,12 +339,15 @@ public partial class App : Application
     public static ThemeVariant AutumnTheme { get; } = new("Autumn", ThemeVariant.Dark);
 
     /// <summary>Follows operating system changes when the user selected the system appearance.</summary>
+    /// <param name="sender">Application whose effective theme changed</param>
+    /// <param name="args">Theme-change notification</param>
     private void OnThemeChanged(object? sender, EventArgs args) => RefreshTrayTheme();
 
     /// <summary>Updates the native tray independently of any visible application window.</summary>
     private void RefreshTrayTheme() => _trayFeedback?.SetTheme(ActualThemeVariant, ReduceMotion);
 
     /// <summary>Applies an explicit palette or follows the operating system theme.</summary>
+    /// <param name="theme">Selected palette, or the system option to follow the desktop appearance</param>
     public void ApplyTheme(ThemeKind theme) =>
         RequestedThemeVariant = theme switch
         {
@@ -337,39 +371,61 @@ public partial class App : Application
         // Native menu items must be updated on the dispatcher even when language changes originate elsewhere.
         void Apply()
         {
-            if (_l10n is null) return;
-            if (TrayIcon.GetIcons(this) is not { Count: > 0 } icons) return;
-            if (icons[0].Menu is not { } menu) return;
+            if (_l10n is null)
+            {
+                return;
+            }
+            if (TrayIcon.GetIcons(this) is not { Count: > 0 } icons)
+            {
+                return;
+            }
+            if (icons[0].Menu is not { } menu)
+            {
+                return;
+            }
 
             foreach (var item in menu.Items.OfType<NativeMenuItem>())
             {
                 if (GetMenuKey(item) is { Length: > 0 } key)
                 {
-                    item.Header = _l10n[RecordingMenuKey(key, _activeScreenshot?.IsTakingBurst == true,
-                        _activeScreenshot?.IsPreparingRecording == true, _activeScreenshot?.IsRecordingPaused == true)];
+                    item.Header = _l10n[RecordingMenuKey(
+                        key: key,
+                        burst: _activeScreenshot?.IsTakingBurst == true,
+                        preparing: _activeScreenshot?.IsPreparingRecording == true,
+                        paused: _activeScreenshot?.IsRecordingPaused == true)];
                 }
             }
         }
 
         if (Dispatcher.UIThread.CheckAccess())
+        {
             Apply();
+        }
         else
+        {
             Dispatcher.UIThread.Post(Apply);
+        }
     }
 
     /// <summary>Serializes editor sessions and routes a repeated shortcut to the active recording or OCR job.</summary>
     private async Task StartScreenshotAsync()
     {
         if (_services is null || _settingsService is null || _l10n is null)
+        {
             return;
+        }
         if (!_settingsService.Settings.ScreenshotHotkeyEnabled)
+        {
             return;
+        }
 
         // Auto-repeat on a held hotkey (or a stray double key event) can queue up several of
         // these calls before the first overlay ever shows; without this guard each one spawns
         // its own overlay/capture/save chain, which is what produced the duplicate-save bug.
         if (_shutdownStarted || _restartScreenshot)
+        {
             return;
+        }
         if (_activeScreenshot is { } current)
         {
             if (current.FinishRecording() || current.CancelPendingFrame())
@@ -393,11 +449,11 @@ public partial class App : Application
 
             var feedback = _services.GetRequiredService<IFeedbackOverlay>();
             var overlay = new ScreenshotOverlayWindow(
-                _services.GetRequiredService<IScreenCaptureService>(),
-                _l10n,
-                _services.GetRequiredService<ScreenshotCaptureService>(),
-                _settingsService.Settings,
-                feedback)
+                screenCapture: _services.GetRequiredService<IScreenCaptureService>(),
+                l10n: _l10n,
+                saveService: _services.GetRequiredService<ScreenshotCaptureService>(),
+                settings: _settingsService.Settings,
+                feedback: feedback)
             {
                 LastSelection = _lastCaptureSelection,
                 RecordingBindings = captureKeys?.CreateRecordingKeyboardBindings()
@@ -478,6 +534,11 @@ public partial class App : Application
     }
 
     /// <summary>Identifies the action that is actually available during preparation, sampling or frame selection.</summary>
+    /// <param name="key">Base localization key attached to the recording menu item</param>
+    /// <param name="burst">Whether the session is gathering a burst</param>
+    /// <param name="preparing">Whether the recording is still preparing</param>
+    /// <param name="paused">Whether recording is currently paused</param>
+    /// <returns>Localization key for the action available in the current state</returns>
     internal static string RecordingMenuKey(string key, bool burst, bool preparing, bool paused = false) => key switch
     {
         "shot.record.stop" when burst => "shot.burst.stop",
@@ -487,18 +548,30 @@ public partial class App : Application
     };
 
     /// <summary>Exposes recording controls even when there is no space outside a full-screen selection.</summary>
+    /// <param name="recording">Whether recording commands should be exposed in the tray</param>
     internal void SetRecordingMenu(bool recording)
     {
         if (TrayIcon.GetIcons(this) is not { Count: > 0 } icons || icons[0].Menu is not { } menu)
         {
             return;
         }
-        UpdateRecordingCommands(menu, _l10n, recording, _activeScreenshot?.IsTakingBurst == true,
-            _activeScreenshot?.IsPreparingRecording == true, _activeScreenshot?.IsRecordingPaused == true);
+        UpdateRecordingCommands(
+            menu: menu,
+            text: _l10n,
+            recording: recording,
+            burst: _activeScreenshot?.IsTakingBurst == true,
+            preparing: _activeScreenshot?.IsPreparingRecording == true,
+            paused: _activeScreenshot?.IsRecordingPaused == true);
         icons[0].IsVisible = recording || _settingsService?.Settings.ShowTrayIcon == true;
     }
 
     /// <summary>Keeps the tray accurate even on displays with no room for an on-screen stop button.</summary>
+    /// <param name="menu">Tray menu that contains the recording commands</param>
+    /// <param name="text">Localizer for recording labels, or null to leave their text as it is</param>
+    /// <param name="recording">Whether a recording session needs tray controls</param>
+    /// <param name="burst">Whether this session captures a burst</param>
+    /// <param name="preparing">Whether the session is still preparing</param>
+    /// <param name="paused">Whether the recording is paused</param>
     internal static void UpdateRecordingCommands(NativeMenu menu, ILocalizationService? text, bool recording,
         bool burst, bool preparing, bool paused = false)
     {
@@ -515,19 +588,29 @@ public partial class App : Application
                 });
                 if (text is not null)
                 {
-                    item.Header = text[RecordingMenuKey(key, burst, preparing, paused)];
+                    item.Header = text[RecordingMenuKey(
+                        key: key,
+                        burst: burst,
+                        preparing: preparing,
+                        paused: paused)];
                 }
             }
         }
     }
 
     /// <summary>Pauses or resumes the active recording, including when its controls cannot fit outside the crop.</summary>
+    /// <param name="sender">Tray item for pausing or resuming the recording</param>
+    /// <param name="e">Native tray click notification</param>
     private void TrayToggleRecordingPause_Click(object? sender, EventArgs e) => _activeScreenshot?.ToggleRecordingPause();
 
     /// <summary>Finalizes frames that have already arrived without starting a second editor.</summary>
+    /// <param name="sender">Tray item for finishing the recording</param>
+    /// <param name="e">Native tray click notification</param>
     private void TrayStopRecording_Click(object? sender, EventArgs e) => _activeScreenshot?.FinishRecording();
 
     /// <summary>Abandons the private recording before the export step.</summary>
+    /// <param name="sender">Tray item for discarding the recording</param>
+    /// <param name="e">Native tray click notification</param>
     private void TrayDiscardRecording_Click(object? sender, EventArgs e) => _activeScreenshot?.DiscardRecording();
 
     /// <summary>Reuses a visible settings editor and detaches the model if window creation fails.</summary>
@@ -554,7 +637,9 @@ public partial class App : Application
             model = _services.GetRequiredService<SettingsViewModel>();
             _settingsWindow = new SettingsWindow(model) { Transfers = _historyTransfers };
             if (_viewModel is { } history)
+            {
                 _settingsWindow.FlushHistoryForArchive = history.FlushForExportAsync;
+            }
             _settingsWindow.DiagnosticsRequested += OpenDiagnostics;
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
@@ -571,8 +656,11 @@ public partial class App : Application
             _settingsWindow?.Close();
             _settingsWindow = null;
             LogQuitProblem("OpenSettingsWindow", ex);
-            _viewModel?.ShowToast(_l10n?["settings.open.failed"] ?? "Could not open settings",
-                null, null, TimeSpan.FromSeconds(6));
+            _viewModel?.ShowToast(
+                message: _l10n?["settings.open.failed"] ?? "Could not open settings",
+                actionText: null,
+                action: null,
+                duration: TimeSpan.FromSeconds(6));
         }
     }
 
@@ -580,7 +668,9 @@ public partial class App : Application
     private void UpdateHotkeyHealth()
     {
         if (_shutdownStarted || _hotkeys is null || _settingsService is null)
+        {
             return;
+        }
         var (panel, screenshot) = GetHotkeyHealth(_hotkeys, _settingsService.Settings);
         if (!_hotkeys.IsInstalled)
         {
@@ -591,6 +681,9 @@ public partial class App : Application
     }
 
     /// <summary>The panel wins duplicate bindings. A running hook alone cannot make a missing binding usable.</summary>
+    /// <param name="hooks">Keyboard hook provider used to test installation and shortcut support</param>
+    /// <param name="settings">Configured panel and screenshot shortcuts and the screenshot enable flag</param>
+    /// <returns>Separate panel and screenshot readiness values accounting for disabled and duplicate bindings</returns>
     internal static (DiagnosticHotkeyStatus Panel, DiagnosticHotkeyStatus Screenshot) GetHotkeyHealth(
         IGlobalHotkeyService hooks, AppSettings settings)
     {
@@ -607,7 +700,9 @@ public partial class App : Application
     private void OpenDiagnostics()
     {
         if (_services is null || _l10n is null)
+        {
             return;
+        }
         if (_diagnosticsWindow is null)
         {
             _diagnosticsWindow = new DiagnosticsWindow(_diagnostics, _l10n, _services.GetRequiredService<IOcrService>());
@@ -618,6 +713,8 @@ public partial class App : Application
     }
 
     /// <summary>Queues the panel toggle after the native tray click has returned.</summary>
+    /// <param name="sender">Native tray icon that requested the toggle</param>
+    /// <param name="e">Native tray click notification</param>
     private void Tray_Clicked(object? sender, EventArgs e) =>
         PostPanelInput(() =>
         {
@@ -630,6 +727,7 @@ public partial class App : Application
         });
 
     /// <summary>Keeps panel invocations from overlapping an editor or exposing history to a live capture.</summary>
+    /// <param name="reason">Source of the toggle for the local panel diagnostics</param>
     private void TogglePanelUnlessCapturing(DiagnosticReason reason)
     {
         if (!_shutdownStarted && !CaptureSessionBlocksWindows)
@@ -639,18 +737,26 @@ public partial class App : Application
     }
 
     /// <summary>Shows the panel without toggling an already visible session off.</summary>
+    /// <param name="sender">Tray item that requests the history panel</param>
+    /// <param name="e">Native tray click notification</param>
     private void TrayOpen_Click(object? sender, EventArgs e) =>
         PostPanelInput(() => HandleLaunch(DesktopCommand.Panel, DiagnosticReason.Tray));
 
     /// <summary>Toggles a temporary monitoring pause without changing the saved preference.</summary>
+    /// <param name="sender">Tray item that toggles monitoring</param>
+    /// <param name="e">Native tray click notification</param>
     private void TrayPause_Click(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() => _mainWindow?.TogglePause());
 
     /// <summary>Defers activation of the settings editor until the tray menu closes.</summary>
+    /// <param name="sender">Tray item that requests the settings window</param>
+    /// <param name="e">Native tray click notification</param>
     private void TraySettings_Click(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(OpenSettingsWindow);
 
     /// <summary>Requests unpinned history clearing after the native tray menu closes.</summary>
+    /// <param name="sender">Tray item that requests history clearing</param>
+    /// <param name="e">Native tray click notification</param>
     private void TrayClear_Click(object? sender, EventArgs e) =>
         PostPanelInput(() =>
         {
@@ -661,14 +767,19 @@ public partial class App : Application
         });
 
     /// <summary>Routes a quit from the tray through the normal confirmation flow.</summary>
+    /// <param name="sender">Tray item that requests application exit</param>
+    /// <param name="e">Native tray click notification</param>
     private async void TrayExit_Click(object? sender, EventArgs e) =>
         await QuitAsync(askConfirm: true);
 
     /// <summary>Coordinates confirmation, a bounded history flush and teardown of native hooks.</summary>
+    /// <param name="askConfirm">Whether to honor confirmation before quitting when the preference is enabled</param>
     private async Task QuitAsync(bool askConfirm)
     {
         if (_shutdownStarted)
+        {
             return;
+        }
 
         if (askConfirm && _settingsService?.Settings.ConfirmBeforeQuit == true)
         {
@@ -686,7 +797,9 @@ public partial class App : Application
             }
 
             if (!confirmed || _shutdownStarted)
+            {
                 return;
+            }
         }
 
         _shutdownStarted = true;
@@ -713,9 +826,16 @@ public partial class App : Application
 
         // History can be much larger than the native service teardown budget. Give it
         // its own deadline before arming the watchdog for the foreground hook thread.
-        await AwaitShutdownStepAsync(handoff, TimeSpan.FromSeconds(12), DiagnosticStage.ShutdownHandoff, "FinishQueueHandoff");
-        await AwaitShutdownStepAsync(FinishHistoryAsync(capture), TimeSpan.FromSeconds(15),
-            DiagnosticStage.ShutdownHistory, "FinishHistory");
+        await AwaitShutdownStepAsync(
+            operation: handoff,
+            budget: TimeSpan.FromSeconds(12),
+            stage: DiagnosticStage.ShutdownHandoff,
+            label: "FinishQueueHandoff");
+        await AwaitShutdownStepAsync(
+            operation: FinishHistoryAsync(capture),
+            budget: TimeSpan.FromSeconds(15),
+            stage: DiagnosticStage.ShutdownHistory,
+            label: "FinishHistory");
 
         _ = Task.Run(async () =>
         {
@@ -740,6 +860,7 @@ public partial class App : Application
     }
 
     /// <summary>Completes when the user confirms or dismisses the quit prompt.</summary>
+    /// <returns>True when the user confirms quitting, otherwise false</returns>
     private Task<bool> ConfirmQuitAsync()
     {
         var tcs = new TaskCompletionSource<bool>();
@@ -795,6 +916,8 @@ public partial class App : Application
     }
 
     /// <summary>Records only an operation name, timestamp and exception type for lifecycle failures.</summary>
+    /// <param name="source">Fixed name of the failed lifecycle operation</param>
+    /// <param name="ex">Failure whose runtime type is written to the log</param>
     private static void LogQuitProblem(string source, Exception ex)
     {
         try
@@ -821,13 +944,16 @@ public partial class App : Application
     }
 
     /// <summary>Join the capture before disposing the panel model and flushing the final history snapshot.</summary>
+    /// <param name="capture">Task that stops capture and finishes any confirmed capture write</param>
     private async Task FinishHistoryAsync(Task capture)
     {
         _mainWindow?.StopRegionOcr();
         await capture;
 
         if (_viewModel is not null)
+        {
             await _viewModel.DisposeAsync();
+        }
     }
 
     /// <summary>Stops platform listeners and releases the asynchronous service provider.</summary>
@@ -843,6 +969,7 @@ public partial class App : Application
     }
 
     /// <summary>Bounds one shutdown step so a stalled native service cannot block the remaining cleanup.</summary>
+    /// <param name="dispose">Cleanup callback that is given its own bounded wait</param>
     private static async ValueTask TryAsync(Func<ValueTask> dispose)
     {
         // A blocked platform service must not prevent the remaining services from shutting down.

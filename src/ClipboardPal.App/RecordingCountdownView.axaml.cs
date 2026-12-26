@@ -33,6 +33,16 @@ internal sealed partial class RecordingCountdownView : UserControl
     private string PauseCommandName => _text[_paused ? "shot.record.resume" : "shot.record.pause"];
 
     /// <summary>Builds a countdown for the selected animation format or a still-frame burst.</summary>
+    /// <param name="seconds">The displayed countdown duration in seconds</param>
+    /// <param name="text">The localization service for the controls and accessible labels</param>
+    /// <param name="stop">The action invoked by the finish button</param>
+    /// <param name="discard">The action invoked by the discard button</param>
+    /// <param name="burst">Whether the view is for a still-frame burst</param>
+    /// <param name="gif">Whether GIF is the default when no explicit format is supplied</param>
+    /// <param name="layout">The size and arrangement selected by the host</param>
+    /// <param name="preparing">Whether to show pre-capture preparation controls</param>
+    /// <param name="format">The explicit format label, or null to choose the GIF or WebP default</param>
+    /// <param name="togglePause">The optional pause action for active recordings</param>
     internal RecordingCountdownView(int seconds, ILocalizationService text, Action stop, Action discard,
         bool burst = false, bool gif = false, RecordingCountdownLayout layout = RecordingCountdownLayout.Wide,
         bool preparing = false, string? format = null, Action? togglePause = null)
@@ -67,6 +77,9 @@ internal sealed partial class RecordingCountdownView : UserControl
     }
 
     /// <summary>Returns the dimensions in display-independent units shared by the hosts and view.</summary>
+    /// <param name="layout">The layout selected for the available space</param>
+    /// <param name="canPause">Whether a pause command needs space in the layout</param>
+    /// <returns>The width and height in display-independent units</returns>
     internal static Size SizeFor(RecordingCountdownLayout layout, bool canPause = false) => layout switch
     {
         RecordingCountdownLayout.Wide => new Size(208, 64),
@@ -76,6 +89,8 @@ internal sealed partial class RecordingCountdownView : UserControl
     };
 
     /// <summary>Updates the remaining time without changing geometry when digits change.</summary>
+    /// <param name="elapsed">Active elapsed time measured from the start of the countdown</param>
+    /// <param name="reduceMotion">Whether progress changes in whole displayed seconds</param>
     internal void UpdateElapsed(TimeSpan elapsed, bool reduceMotion)
     {
         var remaining = Math.Clamp(_seconds - elapsed.TotalSeconds, 0, _seconds);
@@ -89,6 +104,8 @@ internal sealed partial class RecordingCountdownView : UserControl
     }
 
     /// <summary>Updates the button and activity state without moving the clock or its controls.</summary>
+    /// <param name="paused">Whether the current capture session is paused</param>
+    /// <param name="canToggle">Whether the pause or resume command can still be invoked</param>
     internal void UpdatePause(bool paused, bool canToggle = true)
     {
         if (!_canPause)
@@ -108,6 +125,7 @@ internal sealed partial class RecordingCountdownView : UserControl
     }
 
     /// <summary>Subscribes to localization while either platform host displays the view.</summary>
+    /// <param name="e">Avalonia's attachment data for the newly associated visual tree</param>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -117,6 +135,7 @@ internal sealed partial class RecordingCountdownView : UserControl
     }
 
     /// <summary>Releases localization notifications when the host closes.</summary>
+    /// <param name="e">Avalonia's detachment data for the former visual tree</param>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _languageSubscribed = false;
@@ -125,6 +144,7 @@ internal sealed partial class RecordingCountdownView : UserControl
     }
 
     /// <summary>Stacks the commands beneath the clock when only a thin vertical strip is available.</summary>
+    /// <param name="layout">The arrangement chosen by the indicator placement search</param>
     private void ApplyLayout(RecordingCountdownLayout layout)
     {
         var size = SizeFor(layout, _canPause);
@@ -133,7 +153,11 @@ internal sealed partial class RecordingCountdownView : UserControl
         if (layout == RecordingCountdownLayout.Compact)
         {
             // This layout also fits a 64 DIP horizontal margin left by a nearly full-screen selection.
-            Card.Padding = new Thickness(8, 3, 7, 3);
+            Card.Padding = new Thickness(
+                left: 8,
+                top: 3,
+                right: 7,
+                bottom: 3);
             CountdownGrid.RowSpacing = 3;
             TimeText.FontSize = 18;
             TimeText.LineHeight = 20;
@@ -190,11 +214,17 @@ internal sealed partial class RecordingCountdownView : UserControl
     }
 
     /// <summary>Leaves the hint within the panel so it cannot appear over the captured region.</summary>
+    /// <param name="hint">The localized command hint to show when it fits in the mode label</param>
     private void ShowHint(string hint)
     {
         var typeface = new Typeface(ModeText.FontFamily, ModeText.FontStyle, ModeText.FontWeight);
-        var measurement = new FormattedText(hint, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            typeface, ModeText.FontSize, ModeText.Foreground);
+        var measurement = new FormattedText(
+            textToFormat: hint,
+            culture: CultureInfo.CurrentCulture,
+            flowDirection: FlowDirection.LeftToRight,
+            typeface: typeface,
+            emSize: ModeText.FontSize,
+            foreground: ModeText.Foreground);
         if (measurement.Width <= ModeText.Bounds.Width)
         {
             ModeText.Text = hint;

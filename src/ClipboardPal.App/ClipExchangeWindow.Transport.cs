@@ -17,6 +17,8 @@ internal partial class ClipExchangeWindow
     internal Func<bool, CancellationToken, Task<string?>>? PickFile { get; set; }
 
     /// <summary>Validates a destination before the password prompt and rechecks ownership at publication.</summary>
+    /// <param name="token">Cancellation token for the current exchange attempt</param>
+    /// <returns>Localization key for the transfer or review outcome, or null when the picker or password prompt is dismissed</returns>
     private async Task<string?> TransferAsync(CancellationToken token)
     {
         if (!PasswordProtection.IsSupported)
@@ -68,7 +70,11 @@ internal partial class ClipExchangeWindow
             {
                 return "exchange.separate";
             }
-            var encrypted = await Task.Run(() => ClipExchange.Pack(text, password, DateTimeOffset.UtcNow, token), token);
+            var encrypted = await Task.Run(() => ClipExchange.Pack(
+                text: text,
+                password: password,
+                now: DateTimeOffset.UtcNow,
+                token: token), token);
             token.ThrowIfCancellationRequested();
             if (!_current())
             {
@@ -90,7 +96,13 @@ internal partial class ClipExchangeWindow
                     _transmitting = true;
                     try
                     {
-                        await Server.PutAsync(folder, code, encrypted, user, secret, token);
+                        await Server.PutAsync(
+                            collection: folder,
+                            code: code,
+                            envelope: encrypted,
+                            user: user,
+                            password: secret,
+                            token: token);
                     }
                     catch (HttpRequestException error) when ((int?)error.StatusCode is >= 300 and < 500)
                     {
@@ -118,7 +130,12 @@ internal partial class ClipExchangeWindow
         {
             Channel.File => await Task.Run(() => ReadFileAsync(path!, token), token),
             Channel.Network => await ReceiveDirect(pairing, token),
-            Channel.Server => await Server.GetAsync(folder, remoteId, user, secret, token),
+            Channel.Server => await Server.GetAsync(
+                collection: folder,
+                code: remoteId,
+                user: user,
+                password: secret,
+                token: token),
             _ => throw new InvalidOperationException()
         };
         token.ThrowIfCancellationRequested();
@@ -132,7 +149,11 @@ internal partial class ClipExchangeWindow
         {
             return null;
         }
-        var message = await Task.Run(() => ClipExchange.Unpack(payload, input, DateTimeOffset.UtcNow, token), token);
+        var message = await Task.Run(() => ClipExchange.Unpack(
+            envelope: payload,
+            password: input,
+            now: DateTimeOffset.UtcNow,
+            token: token), token);
         token.ThrowIfCancellationRequested();
         if (!_current())
         {
@@ -146,6 +167,8 @@ internal partial class ClipExchangeWindow
     }
 
     /// <summary>Shows the identifier only while its owning operation is current.</summary>
+    /// <param name="code">Network invitation or server object identifier available to copy</param>
+    /// <param name="token">Cancellation token identifying the attempt that produced the code</param>
     private void ShowCode(string code, CancellationToken token)
     {
         if (_closed || (token.IsCancellationRequested && !_finished) || _operation?.Token != token)
@@ -161,6 +184,9 @@ internal partial class ClipExchangeWindow
     }
 
     /// <summary>Requires a new click on the sender before any encrypted content leaves for this peer.</summary>
+    /// <param name="peer">Peer address shown for sender approval</param>
+    /// <param name="token">Cancellation token for the pending peer request</param>
+    /// <returns>True if the sender approved the peer and the exchange still owns the request</returns>
     private async Task<bool> ConfirmAsync(IPAddress peer, CancellationToken token)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -187,6 +213,9 @@ internal partial class ClipExchangeWindow
     }
 
     /// <summary>Requests a local destination. The final atomic move rejects all overwrites.</summary>
+    /// <param name="send">Whether to choose a destination for an export instead of an existing transfer to open</param>
+    /// <param name="token">Cancellation token for waiting on the native picker</param>
+    /// <returns>Local path selected by the user, or null if the picker is dismissed</returns>
     private async Task<string?> ChooseFileAsync(bool send, CancellationToken token)
     {
         var fileType = new FilePickerFileType("ClipboardPal") { Patterns = ["*.clipshare"] };
@@ -217,16 +246,32 @@ internal partial class ClipExchangeWindow
     }
 
     /// <summary>Stages only ciphertext and never asks the picker to replace another transfer.</summary>
+    /// <param name="path">Local destination selected for this transfer</param>
+    /// <param name="payload">Encrypted bytes to stage for publication</param>
+    /// <param name="token">Cancellation token for writing the staged transfer</param>
     private static async Task WriteFileAsync(string path, byte[] payload, CancellationToken token)
     {
         using var source = new MemoryStream(payload, writable: false);
-        await CaptureDestination.WriteLocalAsync(path, source, overwrite: false, token).ConfigureAwait(false);
+        await CaptureDestination.WriteLocalAsync(
+            path: path,
+            source: source,
+            overwrite: false,
+            token: token).ConfigureAwait(false);
     }
 
     /// <summary>Bounds reads independently of the size reported by the file system.</summary>
+    /// <param name="path">Local transfer file to read</param>
+    /// <param name="token">Cancellation token for the bounded read</param>
+    /// <returns>Encrypted transfer bytes accepted within the exchange size limit</returns>
     private static async Task<byte[]> ReadFileAsync(string path, CancellationToken token)
     {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, true);
+        await using var stream = new FileStream(
+            path: path,
+            mode: FileMode.Open,
+            access: FileAccess.Read,
+            share: FileShare.Read,
+            bufferSize: 8192,
+            useAsync: true);
         return await ClipExchange.ReadAsync(stream, token).ConfigureAwait(false);
     }
 }

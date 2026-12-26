@@ -153,11 +153,16 @@ internal sealed partial class AppDiagnostics : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _timer ??= _clock.CreateTimer(_ => PostHeartbeat(), null, HeartbeatInterval, HeartbeatInterval);
+            _timer ??= _clock.CreateTimer(
+                callback: _ => PostHeartbeat(),
+                state: null,
+                dueTime: HeartbeatInterval,
+                period: HeartbeatInterval);
         }
     }
 
     /// <summary>Connects a non-blocking source of predefined history diagnostics from the active session.</summary>
+    /// <param name="readHistory">A callback that supplies the current history persistence diagnostics snapshot</param>
     public void SetHistorySource(Func<HistoryPersistenceDiagnostics> readHistory) =>
         Volatile.Write(ref _readHistory, readHistory);
 
@@ -331,11 +336,23 @@ internal sealed partial class AppDiagnostics : IDisposable
         lock (_gate)
         {
             return new DiagnosticsSnapshot(
-                _clock.GetElapsedTime(_startedAt), memory,
-                _uiSamples, _uiDelayedSamples, _uiLast, _uiMax,
-                _heartbeatPostedAt is { } postedAt ? _clock.GetElapsedTime(postedAt) : null,
-                _panelHotkey, _screenshotHotkey, _ocrSucceeded, _ocrNoText, _ocrFailed,
-                _ocrProbe, _ocrEngines.ToArray(), _events.ToArray(), history, _operations.ToArray());
+                Uptime: _clock.GetElapsedTime(_startedAt),
+                WorkingSetBytes: memory,
+                UiSamples: _uiSamples,
+                UiDelayedSamples: _uiDelayedSamples,
+                UiLast: _uiLast,
+                UiMax: _uiMax,
+                UiPending: _heartbeatPostedAt is { } postedAt ? _clock.GetElapsedTime(postedAt) : null,
+                PanelHotkey: _panelHotkey,
+                ScreenshotHotkey: _screenshotHotkey,
+                OcrSucceeded: _ocrSucceeded,
+                OcrNoText: _ocrNoText,
+                OcrFailed: _ocrFailed,
+                OcrProbe: _ocrProbe,
+                OcrEngines: _ocrEngines.ToArray(),
+                RecentEvents: _events.ToArray(),
+                History: history,
+                RecentOperations: _operations.ToArray());
         }
     }
 

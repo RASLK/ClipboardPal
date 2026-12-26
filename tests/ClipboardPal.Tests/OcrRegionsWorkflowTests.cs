@@ -11,6 +11,7 @@ namespace ClipboardPal.Tests;
 public sealed partial class CaptureWorkflowTests
 {
     /// <summary>Recognizes the annotated crops in sequence and archives only the confirmed text.</summary>
+    /// <param name="timing">Whether OCR starts from live desktop pixels or the frozen shortcut frame</param>
     [Theory]
     [InlineData(ScreenshotTiming.Live)]
     [InlineData(ScreenshotTiming.Frozen)]
@@ -59,8 +60,16 @@ public sealed partial class CaptureWorkflowTests
 
             var canvas = regions.GetControl<OcrRegionCanvas>("RegionCanvas");
             var list = regions.GetControl<ListBox>("RegionsList");
-            DragOcrRegion(review, canvas, new PixelRect(40, 30, 40, 44));
-            DragOcrRegion(review, canvas, new PixelRect(12, 12, 24, 16));
+            DragOcrRegion(review, canvas, new PixelRect(
+                x: 40,
+                y: 30,
+                width: 40,
+                height: 44));
+            DragOcrRegion(review, canvas, new PixelRect(
+                x: 12,
+                y: 12,
+                width: 24,
+                height: 16));
             Assert.Equal(2, list.ItemCount);
             Assert.Equal(0, scenario.OcrCalls);
 
@@ -144,8 +153,16 @@ public sealed partial class CaptureWorkflowTests
             var review = await OpenRegionsReviewAsync(window, editor, token);
             var regions = Assert.IsType<OcrRegionsView>(review.RegionsView);
             var canvas = regions.GetControl<OcrRegionCanvas>("RegionCanvas");
-            DragOcrRegion(review, canvas, new PixelRect(12, 12, 24, 16));
-            DragOcrRegion(review, canvas, new PixelRect(40, 30, 40, 44));
+            DragOcrRegion(review, canvas, new PixelRect(
+                x: 12,
+                y: 12,
+                width: 24,
+                height: 16));
+            DragOcrRegion(review, canvas, new PixelRect(
+                x: 40,
+                y: 30,
+                width: 40,
+                height: 44));
             ClickOcrControl(regions.GetControl<Button>("RecognizeButton"));
 
             try
@@ -174,6 +191,10 @@ public sealed partial class CaptureWorkflowTests
         }, captureHistory: true);
 
     /// <summary>Waits for the actual review window and the source image to become available.</summary>
+    /// <param name="window">Headless window hosting the screenshot editor</param>
+    /// <param name="editor">Editor whose Text goal opens the region review</param>
+    /// <param name="token">Cancellation token for waiting on the review window and canvas</param>
+    /// <returns>The opened OCR review window with an enabled region canvas</returns>
     private static async Task<OcrReviewWindow> OpenRegionsReviewAsync(Window window, ScreenshotOverlayWindow editor,
         CancellationToken token)
     {
@@ -191,6 +212,9 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Maps the known 120 by 80 selection through the canvas's centered fit and drags inside its pixel edges.</summary>
+    /// <param name="review">Review window receiving the synthetic pointer events</param>
+    /// <param name="canvas">Canvas displaying the fitted OCR source image</param>
+    /// <param name="bounds">Region to select in source image pixels</param>
     private static void DragOcrRegion(Window review, Control canvas, PixelRect bounds)
     {
         review.UpdateLayout();
@@ -209,6 +233,7 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Clicks the laid-out control using the top level that receives input, including a dropdown popup.</summary>
+    /// <param name="control">Enabled control whose own top level receives the pointer events</param>
     private static void ClickOcrControl(Control control)
     {
         var host = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
@@ -222,6 +247,8 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Waits for the requested UI transition within the editor fixture's deadline.</summary>
+    /// <param name="ready">Condition identifying the expected review state</param>
+    /// <param name="token">Cancellation token for polling the review state</param>
     private static async Task WaitForOcrRegionUiAsync(Func<bool> ready, CancellationToken token)
     {
         while (!ready())

@@ -16,6 +16,15 @@ public enum HistoryClearOutcome { Blocked, Stale, Failed, CleanupPending, Saved 
 /// <summary>Private consent for one projection of the current profile. No text, application names or paths are retained.</summary>
 internal sealed class HistoryClearSelection
 {
+    /// <summary>
+    /// Captures the fields that can invalidate a pending clear confirmation
+    /// </summary>
+    /// <param name="Id">Local identity of the clip</param>
+    /// <param name="Captured">Time of the latest capture or duplicate refresh</param>
+    /// <param name="Trashed">Time of removal to Trash for a discarded clip</param>
+    /// <param name="Kind">Stored content type</param>
+    /// <param name="Pinned">Whether the clip contributes to the pin count</param>
+    /// <param name="Queued">Whether the clip is staged for pasting</param>
     private readonly record struct Entry(Guid Id, DateTime Captured, DateTime? Trashed, ClipItemType Kind, bool Pinned, bool Queued)
     {
         /// <summary>Include recaptures of an existing duplicate even when its ID stays the same.</summary>

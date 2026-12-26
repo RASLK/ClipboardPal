@@ -18,8 +18,16 @@ public sealed partial class CaptureWorkflowTests
             var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(end, RawInputModifiers.LeftMouseButton);
-            window.KeyPress(Key.S, modifier, PhysicalKey.S, null);
-            window.KeyRelease(Key.S, modifier, PhysicalKey.S, null);
+            window.KeyPress(
+                key: Key.S,
+                modifiers: modifier,
+                physicalKey: PhysicalKey.S,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.S,
+                modifiers: modifier,
+                physicalKey: PhysicalKey.S,
+                keySymbol: null);
             Assert.True(window.IsVisible);
             Assert.False(source.Finished.IsCompleted);
             Assert.Equal(1, source.Count);
@@ -28,7 +36,11 @@ public sealed partial class CaptureWorkflowTests
 
             window.MouseUp(end, MouseButton.Left);
             window.UpdateLayout();
-            window.KeyPress(Key.S, modifier, PhysicalKey.S, null);
+            window.KeyPress(
+                key: Key.S,
+                modifiers: modifier,
+                physicalKey: PhysicalKey.S,
+                keySymbol: null);
             await source.Finished.WaitAsync(token);
             Assert.Equal(2, source.Count);
             using var png = SKBitmap.Decode(Assert.Single(Directory.GetFiles(settings.ScreenshotFolder)));

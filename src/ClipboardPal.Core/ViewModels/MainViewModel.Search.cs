@@ -105,6 +105,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Starts a new panel session, clearing queries and applying the preference for retained filters.</summary>
+    /// <param name="rememberCardPosition">Whether to retain filter controls across panel sessions</param>
     public void PrepareSearchForPanelOpen(bool rememberCardPosition)
     {
         var history = _searchBySpace.GetValueOrDefault(PanelSpace.History);
@@ -139,10 +140,17 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Clears the query and its saved matching modes while keeping remembered filter controls.</summary>
+    /// <param name="inputs">Workspace inputs whose text and matching overrides should be cleared</param>
+    /// <returns>Inputs with the existing filter controls and collection scope preserved</returns>
     private static SpaceSearchInputs WithoutSearchText(SpaceSearchInputs inputs) =>
         inputs with { Text = string.Empty, RegexOverride = null, CaseSensitiveOverride = null };
 
     /// <summary>Keeps transient inputs separate from the current revision of a list's membership.</summary>
+    /// <param name="space">Panel space whose workspace inputs are being switched</param>
+    /// <param name="previous">Outgoing list ID or null for the default workspace</param>
+    /// <param name="next">Incoming list ID or null for the default workspace</param>
+    /// <param name="outgoing">Current inputs to remember for the outgoing workspace</param>
+    /// <returns>The outgoing inputs when the identity is unchanged, otherwise the remembered inputs or empty defaults</returns>
     private SpaceSearchInputs SearchForWorkspace(PanelSpace space, Guid? previous, Guid? next, SpaceSearchInputs outgoing)
     {
         if (previous == next)
@@ -154,6 +162,8 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Releases saved input for lists that have been deleted from the library.</summary>
+    /// <param name="space">Space whose remembered list inputs should be pruned</param>
+    /// <param name="lists">Latest committed library definitions used to identify removed IDs</param>
     private void ForgetRemovedWorkspaces(PanelSpace space, IReadOnlyList<ClipList> lists)
     {
         foreach (var key in _workspaceSearches.Keys.ToArray())
@@ -178,6 +188,8 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Saves the outgoing inputs and switches the search to the incoming space in one request.</summary>
+    /// <param name="previous">Space whose current inputs should be saved</param>
+    /// <param name="current">Space whose inputs should be restored and searched</param>
     private void ChangeSearchSpace(PanelSpace previous, PanelSpace current)
     {
         _searchBySpace[previous] = _searchInputs;
@@ -197,6 +209,10 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Applies all search inputs before updating results or notifying a binding.</summary>
+    /// <param name="inputs">Query, filters, matching overrides and collection scope to apply together</param>
+    /// <param name="refresh">Whether to request search even when the input values are unchanged</param>
+    /// <param name="clearOldResults">Whether to clear the previous page when an asynchronous search starts</param>
+    /// <param name="immediate">Whether to skip the typing debounce when starting the request</param>
     private void ApplySearchInputs(SpaceSearchInputs inputs, bool refresh = false, bool clearOldResults = false,
         bool immediate = false)
     {
@@ -257,19 +273,34 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Stores the filter controls and search field for a single panel space in memory.</summary>
+    /// <param name="Text">Raw query text from the search field</param>
+    /// <param name="Source">Source application to match by name ignoring case, or null for any source</param>
+    /// <param name="Type">Selected clip type or null for any type</param>
+    /// <param name="PinnedOnly">Whether to restrict the results to pinned clips</param>
+    /// <param name="TodayOnly">Whether to restrict the results to the current local date</param>
+    /// <param name="RegexOverride">Saved regular-expression mode or null to use the application setting</param>
+    /// <param name="CaseSensitiveOverride">Saved case-sensitivity mode or null to use the application setting</param>
+    /// <param name="Collection">Manual collection scope or null to leave history unrestricted by membership</param>
     private readonly record struct SpaceSearchInputs(string Text, string? Source, ClipItemType? Type, bool PinnedOnly,
         bool TodayOnly, bool? RegexOverride = null, bool? CaseSensitiveOverride = null, CollectionScope? Collection = null)
     {
-        public static SpaceSearchInputs Empty { get; } = new(string.Empty, null, null, false, false);
+        public static SpaceSearchInputs Empty { get; } = new(
+            Text: string.Empty,
+            Source: null,
+            Type: null,
+            PinnedOnly: false,
+            TodayOnly: false);
     }
 
     /// <summary>Returns a sorted list of unique source applications visible in the active space.</summary>
+    /// <returns>Distinct nonblank source names from the current scope in case-insensitive ascending order</returns>
     public IReadOnlyList<string> GetSearchSources() =>
         [.. SearchItems().Where(IsVisibleInSearch).Select(item => item.SourceApp)
             .OfType<string>().Where(source => !string.IsNullOrWhiteSpace(source))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Waits until the current search settles, with independent cancellation for the caller.</summary>
+    /// <param name="cancellationToken">Cancellation token for this wait, independent of the search request</param>
     public Task AwaitSearchAsync(CancellationToken cancellationToken = default) =>
         (_searchCompletion?.Task ?? Task.CompletedTask).WaitAsync(cancellationToken);
 
@@ -281,6 +312,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Releases removed cards from the retained page without recomputing hidden search results.</summary>
+    /// <param name="change">Source collection change that may have retired rows from the hidden page</param>
     private void RemoveHiddenSearchResults(NotifyCollectionChangedEventArgs change)
     {
         if (_searchSuspended && FilteredItems.Count > 0 && change.Action == NotifyCollectionChangedAction.Reset)
@@ -342,6 +374,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Notifies bindings affected by removing cards from the hidden page.</summary>
+    /// <param name="selectedRemoved">Whether the removal affected the currently selected clip</param>
     private void NotifyHiddenSearchResultsChanged(bool selectedRemoved)
     {
         if (selectedRemoved)
@@ -352,6 +385,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Chooses the item collection for the active history, queue or trash space.</summary>
+    /// <returns>The active space's source list in display order before applying the query</returns>
     private IReadOnlyList<ClipItem> SearchItems() => Space switch
     {
         PanelSpace.Trash => TrashItems,
@@ -360,16 +394,23 @@ public sealed partial class MainViewModel
     };
 
     /// <summary>Checks trash membership and excluded-application visibility before matching a clip.</summary>
+    /// <param name="item">Clip from the active space's source list</param>
+    /// <returns>Whether the clip passes the active trash, collection and source visibility checks</returns>
     private bool IsVisibleInSearch(ClipItem item) =>
         (Space == PanelSpace.Trash || !item.IsInTrash) &&
         (_searchInputs.Collection is not { } collection || collection.Contains(item.Id)) &&
         IsSearchSourceVisible(item);
 
     /// <summary>Checks whether the clip's source app is visible under the current exclusion settings.</summary>
+    /// <param name="item">Clip whose source application is being checked</param>
+    /// <returns>Whether source exclusions are disabled or the source passes the exclusion check</returns>
     private bool IsSearchSourceVisible(ClipItem item) =>
         !_settings.HideExcludedAppHistory || !_settings.IsAppExcluded(item.SourceApp);
 
     /// <summary>Starts the current search, skipping the typing delay for a full query pasted or composed into an empty field.</summary>
+    /// <param name="preserveDebounce">Whether an active request's original debounce should be kept</param>
+    /// <param name="clearOldResults">Whether to clear the displayed page before asynchronous results arrive</param>
+    /// <param name="immediate">Whether a newly scheduled request should start without the typing delay</param>
     private void RequestSearch(bool preserveDebounce = false, bool clearOldResults = false, bool immediate = false)
     {
         if (_searchStopped || _searchSuspended)
@@ -397,11 +438,17 @@ public sealed partial class MainViewModel
         var delay = _searchScheduledImmediately ? TimeSpan.Zero : SearchDelay - Stopwatch.GetElapsedTime(_searchScheduledAt);
         InvalidatePendingSearch();
         var criteria = new SearchCriteria(
-            string.IsNullOrWhiteSpace(SearchText) ? null : SearchText,
-            string.IsNullOrWhiteSpace(SearchSource) ? null : SearchSource,
-            SearchType, SearchPinnedOnly, SearchTodayOnly ? DateTime.Today : null,
-            UseRegex, _searchInputs.CaseSensitiveOverride ?? _settings.SearchCaseSensitive,
-            _settings.HighlightSearchMatches, _settings.SuggestSearchCorrections, _settings.PopupItemLimit, _imageTypeName);
+            Text: string.IsNullOrWhiteSpace(SearchText) ? null : SearchText,
+            Source: string.IsNullOrWhiteSpace(SearchSource) ? null : SearchSource,
+            Type: SearchType,
+            PinnedOnly: SearchPinnedOnly,
+            Today: SearchTodayOnly ? DateTime.Today : null,
+            UseRegex: UseRegex,
+            CaseSensitive: _searchInputs.CaseSensitiveOverride ?? _settings.SearchCaseSensitive,
+            Highlight: _settings.HighlightSearchMatches,
+            SuggestCorrections: _settings.SuggestSearchCorrections,
+            Limit: _settings.PopupItemLimit,
+            ImageTypeName: _imageTypeName);
 
         // Opening an unfiltered panel only needs its first page. With exclusions enabled a
         // large history may need a full scan even without search text.
@@ -425,13 +472,22 @@ public sealed partial class MainViewModel
         IsSearching = true;
         SearchHasError = false;
         if (clearOldResults && ReferenceEquals(_pendingSearch, pending) &&
-            !PublishSearchResults([], false, null, clearing: true))
+            !PublishSearchResults(
+                matched: [],
+                hasError: false,
+                highlights: null,
+                clearing: true))
         {
             return;
         }
         if (ReferenceEquals(_pendingSearch, pending))
         {
-            _ = SearchAsync(criteria, pending, delay, _searchSnapshot, timing);
+            _ = SearchAsync(
+                criteria: criteria,
+                pending: pending,
+                delay: delay,
+                currentSnapshot: _searchSnapshot,
+                timing: timing);
         }
     }
 
@@ -462,6 +518,11 @@ public sealed partial class MainViewModel
     /// Builds the query and evaluates an immutable snapshot off the UI thread. A query edit can
     /// use the current snapshot passed by the UI and skip the dispatcher trip to retrieve it.
     /// </summary>
+    /// <param name="criteria">Fixed matching criteria for this request</param>
+    /// <param name="pending">Owner of this search generation and its cancellation source</param>
+    /// <param name="delay">Remaining typing delay, with zero or a negative interval starting immediately</param>
+    /// <param name="currentSnapshot">Reusable snapshot for the same scope or null to capture it</param>
+    /// <param name="timing">Optional collector for timing stages of this request</param>
     private async Task SearchAsync(SearchCriteria criteria, CancellationTokenSource pending, TimeSpan delay,
         List<List<SearchEntry>>? currentSnapshot, SearchTiming? timing)
     {
@@ -484,7 +545,11 @@ public sealed partial class MainViewModel
                 var snapshot = currentSnapshot ??
                     await CaptureSearchSnapshotAsync(pending, cancellationToken, timing).ConfigureAwait(false);
                 timing?.BeginMatch();
-                var match = snapshot is null ? (SearchResult?)null : FindMatches(snapshot, criteria, pattern, cancellationToken);
+                var match = snapshot is null ? (SearchResult?)null : FindMatches(
+                    snapshot: snapshot,
+                    criteria: criteria,
+                    predicate: pattern,
+                    cancellationToken: cancellationToken);
                 timing?.EndMatch();
                 return match;
             });
@@ -512,6 +577,10 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Captures a cold search snapshot in bounded dispatcher turns.</summary>
+    /// <param name="pending">Search generation whose ownership is checked on every dispatcher turn</param>
+    /// <param name="cancellationToken">Cancellation token for the snapshot capture</param>
+    /// <param name="timing">Optional collector for dispatcher wait, reading time and allocations</param>
+    /// <returns>The completed snapshot in display order, or null if capture stops before completion</returns>
     private async Task<List<List<SearchEntry>>?> CaptureSearchSnapshotAsync(CancellationTokenSource pending,
         CancellationToken cancellationToken, SearchTiming? timing)
     {
@@ -557,9 +626,20 @@ public sealed partial class MainViewModel
                     foreach (var index in visible[..count])
                     {
                         var item = items[index];
-                        batch.Add(new SearchEntry(item, item.Type, item.CreatedAt, item.IsPinned, item.Text,
-                            item.OcrText, item.FullImageOcrText, item.ResolveDisplayTitle(out var fromApp), fromApp, item.SourceApp,
-                            item.LinkUrl, item.LinkPreviewTitle, item.Title));
+                        batch.Add(new SearchEntry(
+                            Item: item,
+                            Type: item.Type,
+                            CreatedAt: item.CreatedAt,
+                            IsPinned: item.IsPinned,
+                            Text: item.Text,
+                            OcrText: item.OcrText,
+                            FullImageOcrText: item.FullImageOcrText,
+                            DisplayTitle: item.ResolveDisplayTitle(out var fromApp),
+                            TitleFromApp: fromApp,
+                            SourceApp: item.SourceApp,
+                            LinkUrl: item.LinkUrl,
+                            LinkPreviewTitle: item.LinkPreviewTitle,
+                            StoredTitle: item.Title));
                     }
                     snapshot.Add(batch);
                 }
@@ -578,6 +658,9 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Publishes the result of the current request and settles its waiters.</summary>
+    /// <param name="pending">Search generation that must still own publication</param>
+    /// <param name="result">Matches, error state and optional presentation evidence from the worker</param>
+    /// <param name="timing">Optional collector for the publication phase</param>
     private void CompleteSearch(CancellationTokenSource pending, SearchResult result, SearchTiming? timing)
     {
         if (!ReferenceEquals(_pendingSearch, pending))
@@ -612,6 +695,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Clears busy state and settles the waiters for the current search generation.</summary>
+    /// <param name="canceled">Whether pending waiters should finish in the canceled state</param>
     private void FinishSearch(bool canceled = false)
     {
         _pendingUndoSelectionId = null;
@@ -629,6 +713,11 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Publishes a complete page before processing a nested request. Only the last request may settle waiters.</summary>
+    /// <param name="matched">New page in display order</param>
+    /// <param name="hasError">Whether the search reported an error</param>
+    /// <param name="highlights">Optional display ranges from this generation</param>
+    /// <param name="clearing">Whether to clear old results while the replacement request is still in flight</param>
+    /// <returns>Whether publication finished without a deferred search taking over</returns>
     private bool PublishSearchResults(List<ClipItem> matched, bool hasError, SearchHighlights? highlights, bool clearing = false)
     {
         _syncingResults = true;
@@ -684,6 +773,11 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Filters a stable snapshot in display order up to the configured result limit.</summary>
+    /// <param name="snapshot">Captured clips in display order, grouped by snapshot batch</param>
+    /// <param name="criteria">Fixed filters, result limit and presentation options</param>
+    /// <param name="predicate">Prepared query and qualifier matcher</param>
+    /// <param name="cancellationToken">Cancellation token checked during matching</param>
+    /// <returns>The display page and optional highlight or correction data, or an empty error result after a regex timeout</returns>
     private static SearchResult FindMatches(List<List<SearchEntry>> snapshot, SearchCriteria criteria,
         SearchPattern predicate, CancellationToken cancellationToken)
     {
@@ -725,9 +819,17 @@ public sealed partial class MainViewModel
                 }
             }
             var correction = candidates is not null && spelling is not null && criteria.Text is not null
-                ? predicate.FindCorrection(snapshot, criteria.Text, spelling, candidates)
+                ? predicate.FindCorrection(
+                    snapshot: snapshot,
+                    query: criteria.Text,
+                    spelling: spelling,
+                    candidates: candidates)
                 : null;
-            return new SearchResult(matches, false, predicate.Highlights, correction);
+            return new SearchResult(
+                Items: matches,
+                HasError: false,
+                Highlights: predicate.Highlights,
+                Correction: correction);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -755,6 +857,8 @@ public sealed partial class MainViewModel
         public bool HasPredicates => Text is not null || Source is not null || Type.HasValue || PinnedOnly || Today.HasValue;
 
         /// <summary>Keeps the scope of exact hits and local suggestions identical.</summary>
+        /// <param name="entry">A clip's immutable snapshot entry</param>
+        /// <returns>Whether the entry satisfies the selected type, pin, date and source controls</returns>
         public bool Includes(SearchEntry entry) =>
             (!Type.HasValue || entry.Type == Type.Value) &&
             (!PinnedOnly || entry.IsPinned) &&
@@ -804,6 +908,9 @@ public sealed partial class MainViewModel
         private readonly (string Variant, StringComparison Comparison)[] _terms = [];
 
         /// <summary>Prepares case, keyboard-layout and regular-expression matching for the current query.</summary>
+        /// <param name="criteria">Query and effective matching settings captured at the start of search</param>
+        /// <param name="cancellationToken">Cancellation token for parsing and matching</param>
+        /// <param name="clock">Clock used to enforce the aggregate regular-expression budget</param>
         public SearchPattern(SearchCriteria criteria, CancellationToken cancellationToken, TimeProvider clock)
         {
             _clock = clock;
@@ -845,15 +952,22 @@ public sealed partial class MainViewModel
         }
 
         /// <summary>Evaluates structured conditions once per entry for both matches and suggestions.</summary>
+        /// <param name="entry">Snapshot entry checked against recognized query qualifiers</param>
+        /// <returns>Whether every qualifier is satisfied, including when there are none</returns>
         public bool MatchesQualifiers(SearchEntry entry) => _qualifiers is null || _qualifiers.Matches(entry);
 
         /// <summary>Matches a clip against its searchable text, metadata and localized image label.</summary>
+        /// <param name="entry">Snapshot entry whose fields are searched</param>
+        /// <returns>Whether a searchable field matches or no free-text condition remains</returns>
         public bool MatchesText(SearchEntry entry) => _text is null ||
             FieldMatches(entry.Text, Evidence.Text) || FieldMatches(entry.OcrText, Evidence.Ocr) || FieldMatches(entry.FullImageOcrText) ||
             FieldMatches(entry.DisplayTitle, Evidence.Title) || FieldMatches(entry.SourceApp) || FieldMatches(entry.LinkUrl, Evidence.Url) ||
             FieldMatches(entry.LinkPreviewTitle) || (entry.Type == ClipItemType.Image && FieldMatches(_imageTypeName));
 
         /// <summary>Checks a nonempty field using the prepared query and enforces the regex search budget.</summary>
+        /// <param name="value">A searchable field value that may be empty or absent</param>
+        /// <param name="source">Identity of the field used to record regular-expression evidence</param>
+        /// <returns>Whether the nonempty value contains a match for the prepared pattern</returns>
         private bool FieldMatches(string? value, Evidence source = Evidence.Hidden)
         {
             // Empty OCR values mark a completed pass without results. The pattern ^$ skips them.
@@ -889,6 +1003,9 @@ public sealed partial class MainViewModel
     private sealed class SearchResultCollection : ObservableCollection<ClipItem>
     {
         /// <summary>Publishes a contiguous run in display order without resetting retained controls.</summary>
+        /// <param name="start">Zero-based insertion index and starting index of the source range</param>
+        /// <param name="target">Full target page in display order</param>
+        /// <param name="count">Number of contiguous clips to insert</param>
         public void InsertRange(int start, List<ClipItem> target, int count)
         {
             if (count == 1 || Items is not List<ClipItem> items)
@@ -908,6 +1025,8 @@ public sealed partial class MainViewModel
         }
 
         /// <summary>Includes the original items in display order and the range's original starting index.</summary>
+        /// <param name="start">Zero-based index of the first removed row</param>
+        /// <param name="count">Number of contiguous rows to remove</param>
         public void RemoveRange(int start, int count)
         {
             if (count == 1 || Items is not List<ClipItem> items)
@@ -928,6 +1047,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Retains the controls of unchanged cards during incremental search and editing.</summary>
+    /// <param name="target">The complete desired result page in display order</param>
     private void SyncFiltered(List<ClipItem> target)
     {
         _syncKeep.Clear();

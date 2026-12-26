@@ -53,11 +53,16 @@ public sealed class LanExchangeTests
         var approved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var envelope = new byte[PasswordProtection.MaxEnvelopeBytes];
         new Random(7).NextBytes(envelope);
-        var send = LanExchange.SendOverLoopbackAsync(envelope, code.SetResult, (address, _) =>
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: envelope,
+            showCode: code.SetResult,
+            confirm: (address, _) =>
         {
             request.SetResult(address);
             return approved.Task;
-        }, TestLifetime, lifetime.Token);
+        },
+            lifetime: TestLifetime,
+            cancellationToken: lifetime.Token);
 
         var connectionCode = await code.Task.WaitAsync(lifetime.Token);
         var receive = LanExchange.ReceiveOverLoopbackAsync(connectionCode, lifetime.Token);
@@ -77,8 +82,12 @@ public sealed class LanExchangeTests
     {
         using var lifetime = new CancellationTokenSource(TestLifetime);
         var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var send = LanExchange.SendOverLoopbackAsync([1, 2, 3], code.SetResult,
-            (_, _) => Task.FromResult(false), TestLifetime, lifetime.Token);
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [1, 2, 3],
+            showCode: code.SetResult,
+            confirm: (_, _) => Task.FromResult(false),
+            lifetime: TestLifetime,
+            cancellationToken: lifetime.Token);
 
         Assert.Null(await LanExchange.ReceiveOverLoopbackAsync(await code.Task.WaitAsync(lifetime.Token), lifetime.Token));
         Assert.False(await send);
@@ -93,11 +102,16 @@ public sealed class LanExchangeTests
         using var lifetime = new CancellationTokenSource(TestLifetime);
         var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var requests = 0;
-        var send = LanExchange.SendOverLoopbackAsync([42], code.SetResult, (_, _) =>
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(true);
-        }, TestLifetime, lifetime.Token);
+        },
+            lifetime: TestLifetime,
+            cancellationToken: lifetime.Token);
         var connectionCode = await code.Task.WaitAsync(lifetime.Token);
 
         await Assert.ThrowsAsync<AuthenticationException>(() =>
@@ -120,8 +134,12 @@ public sealed class LanExchangeTests
         using var lifetime = new CancellationTokenSource(TestLifetime);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var send = LanExchange.SendOverLoopbackAsync([42], code.SetResult,
-            (_, _) => Task.FromResult(true), TestLifetime, stop.Token);
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, _) => Task.FromResult(true),
+            lifetime: TestLifetime,
+            cancellationToken: stop.Token);
         var connectionCode = await code.Task.WaitAsync(lifetime.Token);
 
         stop.Cancel();
@@ -137,8 +155,12 @@ public sealed class LanExchangeTests
     {
         using var lifetime = new CancellationTokenSource(TestLifetime);
         var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var send = LanExchange.SendOverLoopbackAsync([42], code.SetResult,
-            (_, _) => Task.FromResult(true), TimeSpan.FromSeconds(2), lifetime.Token);
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, _) => Task.FromResult(true),
+            lifetime: TimeSpan.FromSeconds(2),
+            cancellationToken: lifetime.Token);
         var connectionCode = await code.Task.WaitAsync(lifetime.Token);
         using var client = new TcpClient(AddressFamily.InterNetwork);
         var port = int.Parse(connectionCode.Split(':')[2], CultureInfo.InvariantCulture);
@@ -168,11 +190,16 @@ public sealed class LanExchangeTests
         var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var request = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var approved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var send = LanExchange.SendOverLoopbackAsync([42], code.SetResult, (_, token) =>
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, token) =>
         {
             request.SetResult(token);
             return approved.Task;
-        }, TestLifetime, stop.Token);
+        },
+            lifetime: TestLifetime,
+            cancellationToken: stop.Token);
         var receive = LanExchange.ReceiveOverLoopbackAsync(await code.Task.WaitAsync(lifetime.Token), lifetime.Token);
         var confirmToken = await request.Task.WaitAsync(lifetime.Token);
 
@@ -195,11 +222,16 @@ public sealed class LanExchangeTests
         var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var request = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var approved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var send = LanExchange.SendOverLoopbackAsync([42], code.SetResult, (_, token) =>
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, token) =>
         {
             request.SetResult(true);
             return approved.Task.WaitAsync(token);
-        }, TestLifetime, stopSender.Token);
+        },
+            lifetime: TestLifetime,
+            cancellationToken: stopSender.Token);
         var receive = LanExchange.ReceiveOverLoopbackAsync(await code.Task.WaitAsync(lifetime.Token), stopReceiver.Token);
         await request.Task.WaitAsync(lifetime.Token);
 
@@ -217,8 +249,12 @@ public sealed class LanExchangeTests
     {
         var envelope = new byte[PasswordProtection.MaxEnvelopeBytes + 1];
         var codeWasPublished = false;
-        await Assert.ThrowsAsync<ArgumentException>(() => LanExchange.SendOverLoopbackAsync(envelope,
-            _ => codeWasPublished = true, (_, _) => Task.FromResult(true), TestLifetime, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => LanExchange.SendOverLoopbackAsync(
+            envelope: envelope,
+            showCode: _ => codeWasPublished = true,
+            confirm: (_, _) => Task.FromResult(true),
+            lifetime: TestLifetime,
+            cancellationToken: CancellationToken.None));
         Assert.False(codeWasPublished);
     }
 

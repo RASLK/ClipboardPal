@@ -10,6 +10,11 @@ namespace ClipboardPal.Tests;
 public sealed class NativeRegionMaskTests
 {
     /// <summary>Trims native point padding in physical pixels before exporting a fully redacted or plain crop.</summary>
+    /// <param name="scale">Native response pixels per desktop point</param>
+    /// <param name="x">Left edge of the editor selection in logical units</param>
+    /// <param name="y">Top edge of the editor selection in logical units</param>
+    /// <param name="width">Expected output width in pixels after trimming point padding</param>
+    /// <param name="height">Expected output height in pixels after trimming point padding</param>
     [Theory]
     [InlineData(2, 10.5, 6, 42, 40)]
     [InlineData(2, 10.6, 6.6, 42, 40)]
@@ -17,30 +22,72 @@ public sealed class NativeRegionMaskTests
     public async Task NativeCropAndBurstMatchFrozenSizeWithoutExposingPaddedPixels(int scale, double x, double y,
         int width, int height)
     {
-        var display = new PixelRect(-240, -100, 100, 100);
-        var selection = new Rect(x, y, 21, 20);
-        var region = new Rect(display.X + Math.Floor(selection.Left), display.Y + Math.Floor(selection.Top),
-            Math.Ceiling(selection.Right) - Math.Floor(selection.Left), Math.Ceiling(selection.Bottom) - Math.Floor(selection.Top));
-        var area = new CaptureArea(display, 2, true, display.Position, 1, new Size(100, 100), selection);
+        var display = new PixelRect(
+            x: -240,
+            y: -100,
+            width: 100,
+            height: 100);
+        var selection = new Rect(
+            x: x,
+            y: y,
+            width: 21,
+            height: 20);
+        var region = new Rect(
+            x: display.X + Math.Floor(selection.Left),
+            y: display.Y + Math.Floor(selection.Top),
+            width: Math.Ceiling(selection.Right) - Math.Floor(selection.Left),
+            height: Math.Ceiling(selection.Bottom) - Math.Floor(selection.Top));
+        var area = new CaptureArea(
+            Display: display,
+            ScreenCount: 2,
+            NativeRegion: true,
+            Origin: display.Position,
+            Scaling: 1,
+            Viewport: new Size(100, 100),
+            Selection: selection);
         var nativeWidth = (int)region.Width * scale;
         var nativeHeight = (int)region.Height * scale;
         var source = new NativeSource(WhiteFrame(nativeWidth, nativeHeight));
         var frozenFrame = WhiteFrame(display.Width * scale, display.Height * scale);
         using var recorder = new SKPictureRecorder();
         using var black = new SKPaint { Color = SKColors.Black };
-        var canvas = recorder.BeginRecording(new SKRect(0, 0, 100, 100));
-        canvas.DrawRect(SKRect.Create((float)selection.X, (float)selection.Y, (float)selection.Width, (float)selection.Height), black);
+        var canvas = recorder.BeginRecording(new SKRect(
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100));
+        canvas.DrawRect(SKRect.Create(
+            x: (float)selection.X,
+            y: (float)selection.Y,
+            width: (float)selection.Width,
+            height: (float)selection.Height), black);
         using var mask = recorder.EndRecording();
 
-        var liveBytes = await area.ReadAsync(source, null, mask, default);
+        var liveBytes = await area.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: mask,
+            token: default);
         using var live = SKBitmap.Decode(liveBytes);
         Assert.Equal(new SKSizeI(width, height), live.Info.Size);
         Assert.All(live.Pixels, pixel => Assert.Equal(SKColors.Black, pixel));
-        source.Frame = WhiteFrame(nativeWidth, nativeHeight, padX: nativeWidth > width, padY: nativeHeight > height);
+        source.Frame = WhiteFrame(
+            width: nativeWidth,
+            height: nativeHeight,
+            padX: nativeWidth > width,
+            padY: nativeHeight > height);
         var burstArea = area.ForBurst();
-        var unmarkedBytes = await burstArea.ReadAsync(source, null, null, default);
+        var unmarkedBytes = await burstArea.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: null,
+            token: default);
         using var unmarked = SKBitmap.Decode(unmarkedBytes);
-        using var frozen = SKBitmap.Decode(await area.ReadAsync(source, frozenFrame.Png, null, default));
+        using var frozen = SKBitmap.Decode(await area.ReadAsync(
+            source: source,
+            frozen: frozenFrame.Png,
+            annotations: null,
+            token: default));
         using var burst = SKBitmap.Decode(await burstArea.AnnotateBurstAsync(unmarkedBytes, mask, default));
         Assert.Equal(frozen.Info.Size, unmarked.Info.Size);
         Assert.Equal(frozen.Pixels, unmarked.Pixels);
@@ -56,22 +103,57 @@ public sealed class NativeRegionMaskTests
     public async Task FractionalNativeCropAndBurstMatchFrozenPartialMask(bool nativeRegion)
     {
         var viewport = new Size(100, 100);
-        var display = new PixelRect(-240, -100, 100, 100);
-        var selection = new Rect(10.6, 6.6, 21, 20);
-        var area = new CaptureArea(display, nativeRegion ? 2 : 1, nativeRegion, display.Position, 1, viewport, selection);
-        var frozenFrame = FrameWithSentinels(200, 200, 0, 0);
-        var source = new NativeSource(FrameWithSentinels(44, 42, 20, 12))
+        var display = new PixelRect(
+            x: -240,
+            y: -100,
+            width: 100,
+            height: 100);
+        var selection = new Rect(
+            x: 10.6,
+            y: 6.6,
+            width: 21,
+            height: 20);
+        var area = new CaptureArea(
+            Display: display,
+            ScreenCount: nativeRegion ? 2 : 1,
+            NativeRegion: nativeRegion,
+            Origin: display.Position,
+            Scaling: 1,
+            Viewport: viewport,
+            Selection: selection);
+        var frozenFrame = FrameWithSentinels(
+            width: 200,
+            height: 200,
+            left: 0,
+            top: 0);
+        var source = new NativeSource(FrameWithSentinels(
+            width: 44,
+            height: 42,
+            left: 20,
+            top: 12))
         {
             DesktopFrame = nativeRegion ? null : frozenFrame
         };
         using var mask = PartialMask();
 
         var burstArea = area.ForBurst();
-        var frame = await burstArea.ReadAsync(source, null, null, default);
+        var frame = await burstArea.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: null,
+            token: default);
         using var plain = SKBitmap.Decode(frame);
-        var frozenPng = await area.ReadAsync(source, frozenFrame.Png, mask, default);
+        var frozenPng = await area.ReadAsync(
+            source: source,
+            frozen: frozenFrame.Png,
+            annotations: mask,
+            token: default);
         using var frozen = SKBitmap.Decode(frozenPng);
-        using var live = SKBitmap.Decode(await area.ReadAsync(source, null, mask, default));
+        using var live = SKBitmap.Decode(await area.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: mask,
+            token: default));
         var burstPng = await burstArea.AnnotateBurstAsync(frame, mask, default);
         using var burst = SKBitmap.Decode(burstPng);
 
@@ -100,14 +182,23 @@ public sealed class NativeRegionMaskTests
             const int previewLimit = 160;
             using var expectedStream = new MemoryStream(frozenPng, writable: false);
             using var expectedPreview = ImagePreview.Decode(expectedStream, previewLimit)!;
-            using var preview = BurstPreview.Create(frame, mask, burstArea, previewLimit, default);
+            using var preview = BurstPreview.Create(
+                png: frame,
+                marks: mask,
+                area: burstArea,
+                longestSide: previewLimit,
+                token: default);
             using var expectedPreviewPixels = ReadPreviewPixels(expectedPreview);
             using var previewPixels = ReadPreviewPixels(preview);
             Assert.Equal(expectedPreview.PixelSize, preview.PixelSize);
             Assert.Equal(expectedPreviewPixels.Pixels, previewPixels.Pixels);
 
-            await using var filmstrip = new BurstStripSession(new BurstStripView(),
-                [new BurstFrame(frame, TimeSpan.Zero)], burstArea, PartialMask(), default);
+            await using var filmstrip = new BurstStripSession(
+                view: new BurstStripView(),
+                frames: [new BurstFrame(frame, TimeSpan.Zero)],
+                area: burstArea,
+                marks: PartialMask(),
+                shutdown: default);
             using var rendered = SKBitmap.Decode(filmstrip.Render(frame, default));
             Assert.Equal(expected, rendered.Pixels);
         }, default);
@@ -131,13 +222,36 @@ public sealed class NativeRegionMaskTests
     public async Task BurstRejectsChangedSourcePixelGrid()
     {
         var viewport = new Size(100, 100);
-        var display = new PixelRect(0, 0, 100, 100);
-        var area = new CaptureArea(display, 1, true, default, 1, viewport, new Rect(10.6, 6.6, 21, 20)).ForBurst();
+        var display = new PixelRect(
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100);
+        var area = new CaptureArea(
+            Display: display,
+            ScreenCount: 1,
+            NativeRegion: true,
+            Origin: default,
+            Scaling: 1,
+            Viewport: viewport,
+            Selection: new Rect(
+                x: 10.6,
+                y: 6.6,
+                width: 21,
+                height: 20)).ForBurst();
         var source = new NativeSource(WhiteFrame(44, 42));
-        var first = await area.ReadAsync(source, null, null, default);
+        var first = await area.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: null,
+            token: default);
 
         source.Frame = WhiteFrame(22, 21);
-        await Assert.ThrowsAsync<UnmappedDesktopCaptureException>(() => area.ReadAsync(source, null, null, default));
+        await Assert.ThrowsAsync<UnmappedDesktopCaptureException>(() => area.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: null,
+            token: default));
 
         using var picture = PartialMask();
         using var originalGrid = SKBitmap.Decode(await area.AnnotateBurstAsync(first, picture, default));
@@ -153,8 +267,16 @@ public sealed class NativeRegionMaskTests
     {
         using var recorder = new SKPictureRecorder();
         using var black = new SKPaint { Color = SKColors.Black };
-        var canvas = recorder.BeginRecording(new SKRect(0, 0, 100, 100));
-        canvas.DrawRect(new SKRect(13.8f, 9.8f, 17.8f, 13.8f), black);
+        var canvas = recorder.BeginRecording(new SKRect(
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100));
+        canvas.DrawRect(new SKRect(
+            left: 13.8f,
+            top: 9.8f,
+            right: 17.8f,
+            bottom: 13.8f), black);
         return recorder.EndRecording();
     }
 
@@ -170,13 +292,28 @@ public sealed class NativeRegionMaskTests
         bitmap.Erase(SKColors.White);
         using var canvas = new SKCanvas(bitmap);
         using var marker = new SKPaint { Color = SKColors.Blue };
-        canvas.DrawRect(35 - left, 0, 1, height, marker);
-        canvas.DrawRect(0, 27 - top, width, 1, marker);
+        canvas.DrawRect(
+            x: 35 - left,
+            y: 0,
+            w: 1,
+            h: height,
+            paint: marker);
+        canvas.DrawRect(
+            x: 0,
+            y: 27 - top,
+            w: width,
+            h: 1,
+            paint: marker);
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         return new ScreenCaptureResult(png.ToArray(), width, height);
     }
 
     /// <summary>Generates an opaque display or padded native response at the selected scale.</summary>
+    /// <param name="width">Fixture image width in pixels</param>
+    /// <param name="height">Fixture image height in pixels</param>
+    /// <param name="padX">Whether to mark the outside columns with blue</param>
+    /// <param name="padY">Whether to mark the outside rows with blue</param>
+    /// <returns>White PNG with the requested edge markers and pixel dimensions</returns>
     private static ScreenCaptureResult WhiteFrame(int width, int height, bool padX = false, bool padY = false)
     {
         using var bitmap = new SKBitmap(width, height);
@@ -185,19 +322,40 @@ public sealed class NativeRegionMaskTests
         using var marker = new SKPaint { Color = SKColors.Blue };
         if (padX)
         {
-            canvas.DrawRect(0, 0, 1, height, marker);
-            canvas.DrawRect(width - 1, 0, 1, height, marker);
+            canvas.DrawRect(
+                x: 0,
+                y: 0,
+                w: 1,
+                h: height,
+                paint: marker);
+            canvas.DrawRect(
+                x: width - 1,
+                y: 0,
+                w: 1,
+                h: height,
+                paint: marker);
         }
         if (padY)
         {
-            canvas.DrawRect(0, 0, width, 1, marker);
-            canvas.DrawRect(0, height - 1, width, 1, marker);
+            canvas.DrawRect(
+                x: 0,
+                y: 0,
+                w: width,
+                h: 1,
+                paint: marker);
+            canvas.DrawRect(
+                x: 0,
+                y: height - 1,
+                w: width,
+                h: 1,
+                paint: marker);
         }
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         return new ScreenCaptureResult(png.ToArray(), width, height);
     }
 
     /// <summary>Returns only fixture pixels and records the point bounds requested by the editor.</summary>
+    /// <param name="frame">Initial synthetic region response, replaceable by the scenario</param>
     private sealed class NativeSource(ScreenCaptureResult frame) : IScreenCaptureService
     {
         internal ScreenCaptureResult Frame { get; set; } = frame;
@@ -205,14 +363,25 @@ public sealed class NativeRegionMaskTests
         internal List<Rect> Requests { get; } = [];
 
         /// <summary>Returns the synthetic desktop when the test enables desktop capture.</summary>
+        /// <param name="cancellationToken">Cancellation token for the unexpected full-screen read</param>
         public Task<ScreenCaptureResult?> CaptureScreenAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<ScreenCaptureResult?>(DesktopFrame ?? throw new InvalidOperationException("Expected a native region capture."));
 
         /// <summary>Returns the generated response that the real integer-point capture would produce.</summary>
+        /// <param name="x">Requested region origin on the desktop horizontal axis in points</param>
+        /// <param name="y">Requested region origin on the desktop vertical axis in points</param>
+        /// <param name="width">Requested region width in points</param>
+        /// <param name="height">Requested region height in points</param>
+        /// <param name="cancellationToken">Cancellation token accepted by the fixture but unused for this immediate read</param>
+        /// <returns>Current synthetic response after recording the requested rectangle</returns>
         public Task<ScreenCaptureResult?> CaptureRegionAsync(double x, double y, double width, double height,
             CancellationToken cancellationToken = default)
         {
-            Requests.Add(new Rect(x, y, width, height));
+            Requests.Add(new Rect(
+                x: x,
+                y: y,
+                width: width,
+                height: height));
             return Task.FromResult<ScreenCaptureResult?>(Frame);
         }
     }

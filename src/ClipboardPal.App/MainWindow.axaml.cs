@@ -93,9 +93,21 @@ public partial class MainWindow : Window
 
         // Route panel commands before the focused control handles them, while leaving text editing to the control.
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
-        AddHandler(KeyUpEvent, Window_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerPressedEvent, (_, _) => _searchSession++, RoutingStrategies.Tunnel, handledEventsToo: true);
-        SearchBox.AddHandler(PointerPressedEvent, SearchBox_PointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(
+            routedEvent: KeyUpEvent,
+            handler: Window_KeyUp,
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        AddHandler(
+            routedEvent: PointerPressedEvent,
+            handler: (_, _) => _searchSession++,
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        SearchBox.AddHandler(
+            routedEvent: PointerPressedEvent,
+            handler: SearchBox_PointerPressed,
+            routes: RoutingStrategies.Tunnel,
+            handledEventsToo: true);
         PaletteQuery.PropertyChanged += PaletteQuery_PropertyChanged;
         Activated += (_, _) =>
         {
@@ -114,7 +126,9 @@ public partial class MainWindow : Window
             }
         };
         if (OperatingSystem.IsWindows())
+        {
             Win32Properties.AddWndProcHookCallback(this, ReadWindowsActivationTarget);
+        }
     }
 
     /// <summary>
@@ -150,6 +164,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Publishes chord hints only while the matching provider and panel session still own input.</summary>
+    /// <param name="active">Whether the global provider reports the quick-slot chord as held</param>
     private void OnQuickChordChanged(bool active)
     {
         var provider = _hotkeys;
@@ -185,6 +200,7 @@ public partial class MainWindow : Window
     public void TogglePanel() => TogglePanel(DiagnosticReason.Hotkey);
 
     /// <summary>Routes a toggle with the source that requested activation.</summary>
+    /// <param name="reason">Source of the toggle request, forwarded when activation is needed</param>
     internal void TogglePanel(DiagnosticReason reason)
     {
         if (IsPanelOnScreen && IsActive)
@@ -203,7 +219,9 @@ public partial class MainWindow : Window
     internal void CycleOrReactivate()
     {
         if (PanelCommandsOwnInput)
+        {
             return;
+        }
         if (!IsActive)
         {
             ShowPanel(DiagnosticReason.Hotkey);
@@ -219,6 +237,7 @@ public partial class MainWindow : Window
     public void ShowPanel() => ShowPanel(DiagnosticReason.Completed);
 
     /// <summary>Opens or reactivates the panel and records the source and duration of the request.</summary>
+    /// <param name="reason">Source of the activation request for panel diagnostics</param>
     internal void ShowPanel(DiagnosticReason reason)
     {
         if (_clipActionsStopped)
@@ -276,9 +295,17 @@ public partial class MainWindow : Window
         ConfigureMotion();
         var pointer = _settings.OpenAtPointer ? PanelPointer() : null;
         var screen = (pointer is { } point ? Screens.ScreenFromPoint(point) : null) ?? Screens.Primary;
-        var area = screen?.WorkingArea ?? new PixelRect(0, 0, 1280, 800);
+        var area = screen?.WorkingArea ?? new PixelRect(
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800);
         var scale = OperatingSystem.IsMacOS() ? 1 : screen?.Scaling ?? 1;
-        var placement = PanelPlacement.Calculate(area, scale, _settings.PanelDock, _settings.PanelHeight);
+        var placement = PanelPlacement.Calculate(
+            area: area,
+            scale: scale,
+            dock: _settings.PanelDock,
+            height: _settings.PanelHeight);
         Width = placement.Size.Width;
         Height = placement.Size.Height;
         Position = placement.Position;
@@ -287,25 +314,61 @@ public partial class MainWindow : Window
         switch (_settings.PanelDock)
         {
             case PanelDock.Bottom:
-                PanelBorder.CornerRadius = new CornerRadius(16, 16, 0, 0);
-                PanelBorder.BorderThickness = new Thickness(1, 1, 1, 0);
+                PanelBorder.CornerRadius = new CornerRadius(
+                    topLeft: 16,
+                    topRight: 16,
+                    bottomRight: 0,
+                    bottomLeft: 0);
+                PanelBorder.BorderThickness = new Thickness(
+                    left: 1,
+                    top: 1,
+                    right: 1,
+                    bottom: 0);
                 break;
             case PanelDock.Top:
-                PanelBorder.CornerRadius = new CornerRadius(0, 0, 16, 16);
-                PanelBorder.BorderThickness = new Thickness(1, 0, 1, 1);
+                PanelBorder.CornerRadius = new CornerRadius(
+                    topLeft: 0,
+                    topRight: 0,
+                    bottomRight: 16,
+                    bottomLeft: 16);
+                PanelBorder.BorderThickness = new Thickness(
+                    left: 1,
+                    top: 0,
+                    right: 1,
+                    bottom: 1);
                 break;
             case PanelDock.Left:
-                PanelBorder.CornerRadius = new CornerRadius(0, 16, 16, 0);
-                PanelBorder.BorderThickness = new Thickness(0, 1, 1, 1);
+                PanelBorder.CornerRadius = new CornerRadius(
+                    topLeft: 0,
+                    topRight: 16,
+                    bottomRight: 16,
+                    bottomLeft: 0);
+                PanelBorder.BorderThickness = new Thickness(
+                    left: 0,
+                    top: 1,
+                    right: 1,
+                    bottom: 1);
                 break;
             case PanelDock.Right:
-                PanelBorder.CornerRadius = new CornerRadius(16, 0, 0, 16);
-                PanelBorder.BorderThickness = new Thickness(1, 1, 0, 1);
+                PanelBorder.CornerRadius = new CornerRadius(
+                    topLeft: 16,
+                    topRight: 0,
+                    bottomRight: 0,
+                    bottomLeft: 16);
+                PanelBorder.BorderThickness = new Thickness(
+                    left: 1,
+                    top: 1,
+                    right: 0,
+                    bottom: 1);
                 break;
         }
 
         ApplyHeaderLayout(isSideDock, Width, Height);
-        ApplyPanelViewMode(isSideDock, Width, Height, preserveScroll: false);
+        ApplyPanelViewMode(
+            sideDock: isSideDock,
+            width: Width,
+            height: Height,
+            preserveScroll: false);
         UpdatePauseState();
 
         ToolTip.SetTip(PanelBrand,
@@ -324,12 +387,18 @@ public partial class MainWindow : Window
         // The window is hidden (not closed) between uses, so the strip's scroll offset survives
         // by default; reset it to the first card unless the user opted to keep their spot.
         if (!_settings.RememberCardPosition)
+        {
             ClipsScroll.Offset = new Vector(0, 0);
+        }
 
         if (_settings.SelectLastOnOpen && !_settings.RememberCardPosition)
+        {
             _viewModel.SelectLast();
+        }
         if (!_viewModel.IsSearching)
+        {
             RestoreSelectionAfterSearch();
+        }
         RefreshPanelPreview();
 
         if (FieldSurface.IsVisible)
@@ -348,6 +417,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Reads the cursor position in the desktop coordinates used to choose the panel's display
     /// </summary>
+    /// <returns>The desktop pointer position used to choose the display, or null when no position is available</returns>
     private PixelPoint? PanelPointer()
     {
         if (OperatingSystem.IsMacOS())
@@ -357,7 +427,9 @@ public partial class MainWindow : Window
             return new PixelPoint((int)Math.Floor(position.X), (int)Math.Floor(position.Y));
         }
         if (OperatingSystem.IsWindows())
+        {
             return WindowsScreenCapture.PointerPosition();
+        }
         return _hotkeys is IPointerTracker pointer && pointer.TryGetPosition(out var x, out var y)
             ? new PixelPoint(x, y) : null;
     }
@@ -368,17 +440,25 @@ public partial class MainWindow : Window
     private enum HeaderLayout { Horizontal, Compact, Stacked }
 
     /// <summary>Reflows the header when the visible panel's client size changes.</summary>
+    /// <param name="sender">Panel whose client area changed</param>
+    /// <param name="e">Notification supplying the new client size for the header and clip layout</param>
     private void PanelSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (IsPanelOnScreen)
         {
             var sideDock = _settings.PanelDock is PanelDock.Left or PanelDock.Right;
             ApplyHeaderLayout(sideDock, e.NewSize.Width, e.NewSize.Height);
-            ApplyPanelViewMode(sideDock, e.NewSize.Width, e.NewSize.Height, preserveScroll: true);
+            ApplyPanelViewMode(
+                sideDock: sideDock,
+                width: e.NewSize.Width,
+                height: e.NewSize.Height,
+                preserveScroll: true);
         }
     }
 
     /// <summary>Apply a motion preference change even if the panel stays open beside the settings window.</summary>
+    /// <param name="sender">Settings instance that raised the notification</param>
+    /// <param name="args">Notification identifying the reduced-motion or panel-effects preference</param>
     private void MotionPreferenceChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (_panelShown && args.PropertyName is nameof(AppSettings.ReducePanelMotion) or nameof(AppSettings.PanelEffects))
@@ -440,6 +520,9 @@ public partial class MainWindow : Window
     /// <summary>
     /// Gives search its own row when the field, space tabs and actions cannot all fit horizontally.
     /// </summary>
+    /// <param name="sideDock">Whether the panel is docked to a vertical screen edge</param>
+    /// <param name="width">Panel width available for the header and search field</param>
+    /// <param name="height">Panel height available for toolbar rows and cards</param>
     private void ApplyHeaderLayout(bool sideDock, double width, double height)
     {
         var layout = ChooseHeaderLayout(sideDock, width, height);
@@ -460,11 +543,15 @@ public partial class MainWindow : Window
             var stacked = layout == HeaderLayout.Stacked;
             HeaderGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
             if (!stacked)
+            {
                 HeaderGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            }
             HeaderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             HeaderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             if (stacked)
+            {
                 HeaderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            }
 
             Grid.SetRow(HeaderBrandSearch, 0);
             Grid.SetColumn(HeaderBrandSearch, 0);
@@ -485,7 +572,15 @@ public partial class MainWindow : Window
             Grid.SetColumn(SearchBorder, 0);
 
             SpaceSwitcher.HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-            SpaceSwitcher.Margin = stacked ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 8, 0);
+            SpaceSwitcher.Margin = stacked ? new Thickness(
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 8) : new Thickness(
+                    left: 0,
+                    top: 0,
+                    right: 8,
+                    bottom: 0);
             SpaceSwitcher.Classes.Add("side-compact");
 
             HeaderActions.HorizontalAlignment = HorizontalAlignment.Right;
@@ -526,18 +621,37 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A third toolbar row fits only when the panel has room for a full card below it.</summary>
+    /// <param name="sideDock">Whether the side dock requires a stacked header</param>
+    /// <param name="width">Width used to distinguish narrow and horizontal layouts</param>
+    /// <param name="height">Height used to decide whether a narrow panel can fit an extra toolbar row</param>
+    /// <returns>The stacked, compact, or horizontal arrangement that fits the current placement</returns>
     private static HeaderLayout ChooseHeaderLayout(bool sideDock, double width, double height) =>
         sideDock || (width < 440 && height >= 350) ? HeaderLayout.Stacked :
         width < 900 ? HeaderLayout.Compact : HeaderLayout.Horizontal;
 
     /// <summary>Keeps search usable at narrower widths, and leaves room for the name when it fits.</summary>
+    /// <param name="sideDock">Whether to keep the brand visible and space vertical header rows</param>
+    /// <param name="width">Panel width used for the search, tab labels, and result count</param>
+    /// <param name="height">Panel height used to fit the header and keyboard hints around the cards</param>
     private void ApplySearchSizing(bool sideDock, double width, double height)
     {
         var compact = _headerLayout != HeaderLayout.Horizontal;
         var shortPanel = _headerLayout == HeaderLayout.Compact && height < 230;
-        HeaderBrandSearch.Margin = compact && !shortPanel ? new Thickness(0, 0, 0, 8) : new Thickness(0);
+        HeaderBrandSearch.Margin = compact && !shortPanel ? new Thickness(
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 8) : new Thickness(0);
         var inset = _headerLayout == HeaderLayout.Compact && width < 360 ? 5 : 14;
-        PanelBorder.Padding = shortPanel ? new Thickness(inset, 4, inset, 2) : new Thickness(inset, 12, inset, 9);
+        PanelBorder.Padding = shortPanel ? new Thickness(
+            left: inset,
+            top: 4,
+            right: inset,
+            bottom: 2) : new Thickness(
+                left: inset,
+                top: 12,
+                right: inset,
+                bottom: 9);
         HeaderCount.IsVisible = _headerLayout != HeaderLayout.Compact || width >= 580;
         PauseCaption.IsVisible = width >= 1160;
         // A wrapped keyboard legend yields to a complete card, including its action buttons.
@@ -568,6 +682,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Shows the winter ornament when the horizontal header has room for it.</summary>
+    /// <param name="sender">Panel refreshing its header layout or resolved palette</param>
+    /// <param name="e">Theme-change notification, or an empty notification after sizing</param>
     private void RefreshHeaderArtwork(object? sender, EventArgs e)
     {
         HeaderArtwork.IsVisible = _headerLayout == HeaderLayout.Horizontal && Width >= 1180 && ActualThemeVariant == App.NewYearTheme;
@@ -684,7 +800,9 @@ public partial class MainWindow : Window
         PaletteQuery.PropertyChanged -= PaletteQuery_PropertyChanged;
         _pauseTimer?.Dispose();
         if (OperatingSystem.IsWindows())
+        {
             Win32Properties.RemoveWndProcHookCallback(this, ReadWindowsActivationTarget);
+        }
         _clipActions.Cancel();
         DisposePasteTarget();
         base.OnClosed(e);
@@ -692,6 +810,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Where the panel starts its slide-in from: just outside the edge it docks to.</summary>
+    /// <param name="dock">Screen edge from which the panel enters</param>
+    /// <returns>A translation placing the panel just outside its docked edge</returns>
     private static Avalonia.Media.Transformation.TransformOperations DockEntryOffset(PanelDock dock) =>
         Avalonia.Media.Transformation.TransformOperations.Parse(dock switch
         {
@@ -708,7 +828,9 @@ public partial class MainWindow : Window
     public void CommitClip(ClipItem item)
     {
         if (IsPanelOnScreen && IsActive && !_viewModel.IsSearching && _combined.Count == 0 && !PanelCommandsOwnInput)
+        {
             _ = ApplyClipActionAsync(item, _settings.QuickSlotAction, fromKeyboardTrigger: true);
+        }
     }
 
     /// <summary>
@@ -726,7 +848,9 @@ public partial class MainWindow : Window
     {
         if (!IsPanelOnScreen || !IsActive || _viewModel.IsSearching || _combined.Count > 0 || PanelCommandsOwnInput ||
             _viewModel.ItemFromSlot(slot) is not { } item)
+        {
             return;
+        }
 
         _viewModel.SelectItem(item);
         _ = ApplyClipActionAsync(item, _settings.QuickSlotAction, fromKeyboardTrigger: true);
@@ -736,13 +860,16 @@ public partial class MainWindow : Window
     /// Waits briefly for released shortcut modifiers before posting a synthesized paste
     /// </summary>
     /// <param name="cancellationToken">Token canceled when the current panel action is revoked</param>
+    /// <returns>Whether the wait ended because no shortcut modifiers were reported as held</returns>
     private async Task<bool> WaitForModifiersAsync(CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
         while (_hotkeys?.AnyModifierDown == true)
         {
             if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(600))
+            {
                 return false;
+            }
             await Task.Delay(20, cancellationToken);
         }
 
@@ -776,6 +903,7 @@ public partial class MainWindow : Window
     /// <param name="enterReceipt">Native event sequence assigned to a validated Enter press</param>
     /// <param name="textOnly">Explicit text payload for a command that cannot publish the original clip</param>
     /// <param name="field">Single confirmation tied to a captured window and an ordered queue revision</param>
+    /// <returns>The action status and, for an advancing field paste, the next field step</returns>
     private async Task<ClipActionOutcome> ApplyClipActionAsync(
         ClipItem item, ClipAction action, bool fromKeyboardTrigger = false, TimeSpan? waitForSecondClick = null,
         long? enterReceipt = null, string? textOnly = null, FieldPasteStep? field = null)
@@ -791,14 +919,18 @@ public partial class MainWindow : Window
         if (item.IsInTrash)
         {
             if (textOnly is not null)
+            {
                 return default;
+            }
             _viewModel.RestoreCommand.Execute(item);
             return new(ClipDispatch.Handled);
         }
 
         var isPaste = action is ClipAction.Paste or ClipAction.PasteAsPlainText;
         if (!isPaste && action is not (ClipAction.Copy or ClipAction.CopyAsPlainText))
+        {
             return default;
+        }
 
         var target = _pasteTarget;
         var inputSequence = enterReceipt ?? _hotkeys?.InputSequence;
@@ -839,7 +971,9 @@ public partial class MainWindow : Window
         try
         {
             if (waitForSecondClick is { } doubleClickInterval)
+            {
                 await Task.Delay(doubleClickInterval, cancellationToken);
+            }
 
             // Complete the previous clipboard write before starting the next one. Cancellation
             // of a caller cannot roll back a write already submitted to the OS.
@@ -847,16 +981,26 @@ public partial class MainWindow : Window
             try
             {
                 if (!InputIsCurrent())
+                {
                     return default;
+                }
 
                 if (waitBeforePublishing && !await WaitForModifiersAsync(cancellationToken))
                 {
                     if (InputIsCurrent() && IsPanelOnScreen && IsActive)
-                        _viewModel.ShowToast(_l10n["panel.command.releaseModifiers"], null, null, TimeSpan.FromSeconds(4));
+                    {
+                        _viewModel.ShowToast(
+                            message: _l10n["panel.command.releaseModifiers"],
+                            actionText: null,
+                            action: null,
+                            duration: TimeSpan.FromSeconds(4));
+                    }
                     return default;
                 }
                 if (waitBeforePublishing && (!InputIsCurrent() || _hotkeys?.AnyModifierDown == true))
+                {
                     return default;
+                }
 
                 if (field is not null)
                 {
@@ -884,10 +1028,16 @@ public partial class MainWindow : Window
                 var clipboardReceipt = field is not null && _clipboard is AvaloniaClipboardWatcher watcher
                     ? await watcher.SetConfirmedTextAsync(field.Text, cancellationToken, selection)
                     : textOnly is null
-                        ? await PutOnClipboardAsync(item, action, cancellationToken, CanPublishSource)
+                        ? await PutOnClipboardAsync(
+                            item: item,
+                            action: action,
+                            cancellationToken: cancellationToken,
+                            canPublish: CanPublishSource)
                         : await _clipboard.SetTextAsync(textOnly, cancellationToken);
                 if (clipboardReceipt is not long revision || !InputIsCurrent())
+                {
                     return default;
+                }
 
                 IPasteTarget? dispatchTarget = field is not null && target is WindowsPasteTarget windowsTarget
                     ? windowsTarget with { RequireFieldFocus = true } : target;
@@ -955,7 +1105,10 @@ public partial class MainWindow : Window
                 try
                 {
                     var result = await _paste.PasteToAsync(
-                        dispatchTarget, _settings.PermissionAccessibility, PasteIsCurrent, cancellationToken);
+                        target: dispatchTarget,
+                        automaticPasteEnabled: _settings.PermissionAccessibility,
+                        isCurrent: PasteIsCurrent,
+                        cancellationToken: cancellationToken);
                     if (result == PasteResult.Posted)
                     {
                         // The native focus handoff is finished. A disk write must not mask
@@ -986,7 +1139,11 @@ public partial class MainWindow : Window
                                 reason = DiagnosticReason.Failed;
                                 if (IsPanelOnScreen && PanelGeneration == panelGeneration && !_viewModel.NamedQueueNeedsReload)
                                 {
-                                    _viewModel.ShowToast(_l10n["namedQueue.stale"], null, null, TimeSpan.FromSeconds(5));
+                                    _viewModel.ShowToast(
+                                        message: _l10n["namedQueue.stale"],
+                                        actionText: null,
+                                        action: null,
+                                        duration: TimeSpan.FromSeconds(5));
                                 }
                             }
                         }
@@ -1018,9 +1175,11 @@ public partial class MainWindow : Window
                             return new(ClipDispatch.Manual);
                         }
                         if (PasteIsCurrent())
+                        {
                             _feedback.Flash(FeedbackKind.Failure, caption: _l10n[result == PasteResult.AccessibilityRequired
                                 ? "paste.manual.accessibility"
                                 : OperatingSystem.IsMacOS() ? "paste.manual" : "paste.manual.chooseWindow"]);
+                        }
                         return new(ClipDispatch.Handled);
                     }
 
@@ -1068,7 +1227,9 @@ public partial class MainWindow : Window
                 item.PropertyChanged -= StagingChanged;
             }
             if (!IsPanelOnScreen && ReferenceEquals(_pasteTarget, target))
+            {
                 DisposePasteTarget();
+            }
             _clipActions.Complete(operation);
         }
 
@@ -1137,6 +1298,11 @@ public partial class MainWindow : Window
     /// Puts the clip on the clipboard. An image clip goes over as the image itself; its OCR text is
     /// only what the "as plain text" actions ask for, and serves as a fallback if the file is gone.
     /// </summary>
+    /// <param name="item">Clip supplying the original data and available plain text</param>
+    /// <param name="action">Copy or paste mode that decides whether to prefer the text payload</param>
+    /// <param name="cancellationToken">Cancellation for the current clipboard operation</param>
+    /// <param name="canPublish">Optional source recheck after reading an image or before writing fallback text</param>
+    /// <returns>The revision of the accepted clipboard write, or null when no payload is published</returns>
     private async Task<long?> PutOnClipboardAsync(
         ClipItem item, ClipAction action, CancellationToken cancellationToken = default, Func<bool>? canPublish = null)
     {
@@ -1145,13 +1311,19 @@ public partial class MainWindow : Window
                         action is ClipAction.CopyAsPlainText or ClipAction.PasteAsPlainText;
 
         if (wantsText && !string.IsNullOrEmpty(text))
+        {
             return await _clipboard.SetTextAsync(text, cancellationToken);
+        }
 
         if (await TrySetClipboardAsync(item, cancellationToken, canPublish) is long imageRevision)
+        {
             return imageRevision;
+        }
 
         if (string.IsNullOrEmpty(text) || canPublish?.Invoke() == false)
+        {
             return null;
+        }
 
         return await _clipboard.SetTextAsync(text, cancellationToken);
     }
@@ -1162,12 +1334,15 @@ public partial class MainWindow : Window
     /// <param name="item">Clip holding text or a backing image path</param>
     /// <param name="cancellationToken">Token for reading and publishing the payload</param>
     /// <param name="canPublish">Optional UI-thread validation after loading an image</param>
+    /// <returns>The clipboard revision issued for the accepted payload, or null if it is unavailable or the write fails</returns>
     private async Task<long?> TrySetClipboardAsync(ClipItem item, CancellationToken cancellationToken, Func<bool>? canPublish)
     {
         try
         {
             if (item.Type == ClipItemType.Text)
+            {
                 return await _clipboard.SetTextAsync(item.Text ?? string.Empty, cancellationToken);
+            }
 
             if (item.ImagePath is not null && File.Exists(item.ImagePath))
             {
@@ -1193,13 +1368,16 @@ public partial class MainWindow : Window
     /// <param name="wParam">Activation flags in the low word for WM_ACTIVATE</param>
     /// <param name="lParam">Window handle receiving activation for the inactive notification</param>
     /// <param name="handled">Native handled flag left unchanged so normal processing continues</param>
+    /// <returns>Zero as the callback leaves message handling to the window backend</returns>
     private nint ReadWindowsActivationTarget(nint hwnd, uint message, nint wParam, nint lParam, ref bool handled)
     {
         const uint WM_ACTIVATE = 0x0006;
         const int WA_INACTIVE = 0;
         // GetForegroundWindow can return zero during this transition. WM_ACTIVATE carries the destination.
         if (message == WM_ACTIVATE && (wParam & 0xFFFF) == WA_INACTIVE)
+        {
             _activatingWindowsWindow = lParam;
+        }
         return 0;
     }
 
@@ -1233,6 +1411,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Retires the current panel's input and target after it actually gives up focus.</summary>
+    /// <param name="activatingWindow">Native window gaining activation, when supplied, used to recognize a controlled return to the previous Windows target</param>
     private void HandlePanelFocusLoss(nint activatingWindow)
     {
         _searchSession++;
@@ -1243,7 +1422,9 @@ public partial class MainWindow : Window
             return;
         }
         if (_restoringFocus && (!OperatingSystem.IsWindows() || returnsToTarget))
+        {
             return;
+        }
 
         _clipActions.Cancel();
         CloseCommandPalette(restoreFocus: false);
@@ -1259,10 +1440,13 @@ public partial class MainWindow : Window
         }
 
         if (!returnsToTarget)
+        {
             DisposePasteTarget();
+        }
     }
 
     /// <summary>A real app switch can happen before the tray menu's dismissal guard expires.</summary>
+    /// <returns>Whether a different process is known to be frontmost while the panel has a native macOS window</returns>
     private bool AnotherMacAppHasFocus()
     {
         if (!OperatingSystem.IsMacOS() || TryGetPlatformHandle() is not { HandleDescriptor: "NSWindow" })
@@ -1286,9 +1470,13 @@ public partial class MainWindow : Window
         // A native press in a popup can reach the dispatcher after the popup has closed.
         // Sample its ownership here as well, without reading any Avalonia property on the hook thread.
         if (!_settings.HidePopupOnOutsideClick || _panelMenu is not null)
+        {
             return;
+        }
         if (Environment.TickCount64 < Volatile.Read(ref _suppressDismissUntil))
+        {
             return;
+        }
 
         Dispatcher.UIThread.Post(() =>
         {
@@ -1299,9 +1487,13 @@ public partial class MainWindow : Window
             // A flyout and its source submenu can extend outside the panel. Let the
             // popup handle light dismissal so its own pointer release can reach the item.
             if (!_settings.HidePopupOnOutsideClick || _panelMenu?.IsOpen == true || LibraryWindow is not null)
+            {
                 return;
+            }
             if (Environment.TickCount64 < _suppressDismissUntil)
+            {
                 return;
+            }
             if (!IsScreenPointInsidePanel(screenX, screenY))
             {
                 HidePanel(preservePendingAction: false, DiagnosticReason.OutsideClick);
@@ -1314,13 +1506,18 @@ public partial class MainWindow : Window
     /// </summary>
     /// <param name="screenX">Horizontal pointer coordinate in desktop pixels</param>
     /// <param name="screenY">Vertical pointer coordinate in desktop pixels</param>
+    /// <returns>Whether the native point is inside the current panel rectangle</returns>
     private bool IsScreenPointInsidePanel(int screenX, int screenY)
     {
         var scale = OperatingSystem.IsMacOS() ? 1 : Math.Max(RenderScaling, 0.5);
         var w = Math.Max(1, (int)Math.Ceiling(Bounds.Width * scale));
         var h = Math.Max(1, (int)Math.Ceiling(Bounds.Height * scale));
         // Small inset so clicks on the outer edge of the transparent window still count as outside.
-        var rect = new PixelRect(Position.X, Position.Y, w, h);
+        var rect = new PixelRect(
+            x: Position.X,
+            y: Position.Y,
+            width: w,
+            height: h);
         return rect.Contains(new PixelPoint(screenX, screenY));
     }
 
@@ -1352,18 +1549,24 @@ public partial class MainWindow : Window
     private async void Window_KeyDown(object? sender, KeyEventArgs e)
     {
         if (!IsPanelOnScreen || !IsActive || LibraryWindow is not null)
+        {
             return;
+        }
         var enterKey = PhysicalEnter(e);
         var enterPressed = enterKey != PhysicalKey.None;
         var firstEnter = enterPressed && _heldEnterKeys.Add(enterKey);
         if (e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or
             Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) && (!enterPressed || firstEnter))
+        {
             _searchSession++;
+        }
 
         // Count every local Enter, including keys owned by editors and buttons. A later
         // command must not consume an earlier press still in flight on the hook thread.
         if (firstEnter)
+        {
             _localEnter++;
+        }
         if (FieldSurface.IsVisible)
         {
             HandleFieldKey(e, enterKey, firstEnter);
@@ -1382,7 +1585,9 @@ public partial class MainWindow : Window
 
         var focused = FocusManager?.GetFocusedElement();
         if (e.Key == Key.ImeProcessed || IsTextComposing(focused as TextBox))
+        {
             return;
+        }
 
         if (CommandPalette.IsVisible)
         {
@@ -1399,15 +1604,21 @@ public partial class MainWindow : Window
         if (e.Key == Key.Escape)
         {
             if (_combined.Count > 0)
+            {
                 ClearCombination();
+            }
             else
+            {
                 DismissPanel();
+            }
             e.Handled = true;
             return;
         }
         // Enter on a focused button belongs to the button itself.
         if (enterPressed && focused is Button)
+        {
             return;
+        }
 
         if (FindPanelShortcut(e) is { } shortcut)
         {
@@ -1415,10 +1626,14 @@ public partial class MainWindow : Window
             if (enterPressed)
             {
                 if (firstEnter)
+                {
                     await ExecuteEnterCommandAsync(shortcut.Command);
+                }
             }
             else if (_heldPanelShortcuts.Add(e.Key))
+            {
                 await ExecutePanelCommandAsync(shortcut.Command, _viewModel.SelectedOrFirst());
+            }
             return;
         }
         if (HandlePanelShortcut(e))
@@ -1427,11 +1642,15 @@ public partial class MainWindow : Window
             return;
         }
         if (e.KeyModifiers != KeyModifiers.None)
+        {
             return;
+        }
 
         if (focused is Button ||
             (_editingSearch && ReferenceEquals(focused, SearchBox) && e.Key is Key.Left or Key.Right or Key.Home or Key.End))
+        {
             return;
+        }
 
         if (_viewModel.IsSearching || e.Key is not (Key.Left or Key.Up or Key.Right or Key.Down or Key.Home or Key.End))
         {
@@ -1469,18 +1688,26 @@ public partial class MainWindow : Window
     {
         var index = _viewModel.SelectedIndex();
         if (index < 0)
+        {
             return;
+        }
 
         // Home and End have exact destinations. ScrollIntoView on an unrealized item
         // would force several synchronous layout passes to estimate the same position.
         if (index == 0)
+        {
             ClipsScroll.Offset = default;
+        }
         else if (index == _viewModel.FilteredItems.Count - 1)
+        {
             ClipsScroll.Offset = _clipsVertical == true
                 ? new Vector(0, Math.Max(0, ClipsScroll.Extent.Height - ClipsScroll.Viewport.Height))
                 : new Vector(Math.Max(0, ClipsScroll.Extent.Width - ClipsScroll.Viewport.Width), 0);
+        }
         else
+        {
             ClipsList.ScrollIntoView(index);
+        }
     }
 
     /// <summary>
@@ -1507,13 +1734,17 @@ public partial class MainWindow : Window
     {
         if (sender is not Control { Tag: ClipItem item } control ||
             e.GetCurrentPoint(control).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+        {
             return;
+        }
 
         ResetCardPress();
         var replacesDeferredPaste = e.ClickCount == 2 && ReferenceEquals(item, _lastActivated) &&
                                     _deferredSingleClick is { IsCompleted: false };
         if (replacesDeferredPaste)
+        {
             _clipActions.Cancel();
+        }
 
         _cardPress = (control, e.Pointer, item, e.ClickCount, replacesDeferredPaste);
         control.Classes.Add("pressed");
@@ -1536,7 +1767,9 @@ public partial class MainWindow : Window
     private void Card_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         if (_cardPress is { } press && ReferenceEquals(press.Card, sender))
+        {
             ResetCardPress();
+        }
     }
 
     /// <summary>
@@ -1548,18 +1781,24 @@ public partial class MainWindow : Window
     {
         if (_cardPress is not { } press || !ReferenceEquals(press.Card, sender) ||
             !ReferenceEquals(e.Pointer, press.Pointer) || e.InitialPressMouseButton != MouseButton.Left)
+        {
             return;
+        }
 
         ResetCardPress();
         var card = press.Card;
         if (!IsPanelOnScreen || !IsActive || !new Rect(card.Bounds.Size).Contains(e.GetPosition(card)) ||
             card.Tag is not ClipItem { IsEditing: false } item)
+        {
             return;
+        }
 
         e.Handled = true;
         // A virtualized card may now hold a different clip than it did at press time
         if (_viewModel.IsSearching || !ReferenceEquals(item, press.Item))
+        {
             return;
+        }
         if (_combined.Count > 0 || (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0)
         {
             ToggleCombination(item);
@@ -1568,14 +1807,24 @@ public partial class MainWindow : Window
         if (_viewModel.Space == PanelSpace.Trash)
         {
             if (ReferenceEquals(item, press.Item))
+            {
                 _viewModel.RestoreCommand.Execute(item);
+            }
             return;
         }
 
-        var (action, waitForDoubleClick) = PasteCardAction.Resolve(press.Item, item, _lastActivated,
-            press.ClickCount, _settings.DoubleClickEnabled, _settings.DoubleClickAction, press.ReplacesDeferredPaste);
+        var (action, waitForDoubleClick) = PasteCardAction.Resolve(
+            pressed: press.Item,
+            released: item,
+            previous: _lastActivated,
+            clickCount: press.ClickCount,
+            doubleClickEnabled: _settings.DoubleClickEnabled,
+            doubleClickAction: _settings.DoubleClickAction,
+            replacesDeferredPaste: press.ReplacesDeferredPaste);
         if (action is null)
+        {
             return;
+        }
 
         _lastActivated = item;
         if (waitForDoubleClick)
@@ -1601,16 +1850,27 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         if (sender is Control { Tag: ClipItem item })
+        {
             await ExecutePanelCommandAsync(PanelCommand.TogglePin, item);
+        }
     }
 
     /// <summary>Crop in source pixels without a UI-bound render target.</summary>
+    /// <param name="png">Encoded source image to decode before cropping</param>
+    /// <param name="region">Crop rectangle in source-image pixels</param>
+    /// <returns>The encoded PNG of the requested crop</returns>
     internal static byte[] CropToPng(byte[] png, PixelRect region)
     {
         using var source = SKBitmap.Decode(png) ?? throw new InvalidDataException("Invalid image.");
         using var crop = new SKBitmap();
-        if (!source.ExtractSubset(crop, new SKRectI(region.X, region.Y, region.Right, region.Bottom)))
+        if (!source.ExtractSubset(crop, new SKRectI(
+            left: region.X,
+            top: region.Y,
+            right: region.Right,
+            bottom: region.Bottom)))
+        {
             throw new InvalidDataException("Invalid selection.");
+        }
         using var encoded = crop.Encode(SKEncodedImageFormat.Png, 100)
             ?? throw new InvalidDataException("Could not encode the selection.");
         return encoded.ToArray();
@@ -1625,7 +1885,9 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         if (sender is not Control { Tag: ClipItem item })
+        {
             return;
+        }
 
         // The viewer is a window of its own, so the panel steps aside — leaving it up would put
         // a topmost strip across the picture the user just asked to look at.
@@ -1633,8 +1895,8 @@ public partial class MainWindow : Window
 
         ImageViewerWindow? viewer = null;
         viewer = new ImageViewerWindow(
-            item,
-            _l10n,
+            item: item,
+            l10n: _l10n,
             copy: CopyPictureAsync,
             recognize: clip => StartRegionOcrAsync(clip, viewer))
         {
@@ -1646,6 +1908,7 @@ public partial class MainWindow : Window
 
     /// <summary>Copy from the viewer: clipboard only. The panel-side copy also hands focus back
     /// to the app the user came from, which would yank the viewer out from under them.</summary>
+    /// <param name="item">Image clip currently shown by the full-size viewer</param>
     private async Task CopyPictureAsync(ClipItem item)
     {
         if (await PutOnClipboardAsync(item, ClipAction.Copy) is not null)
@@ -1663,7 +1926,9 @@ public partial class MainWindow : Window
     private void Rename_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is Control { Tag: ClipItem item })
+        {
             BeginRename(item);
+        }
         e.Handled = true;
     }
 
@@ -1695,7 +1960,11 @@ public partial class MainWindow : Window
         if (!await _viewModel.RemoveCollectionMemberAsync(item, CollectionStore) &&
             session == _searchSession && IsPanelOnScreen)
         {
-            _viewModel.ShowToast(_l10n["clipList.saveError"], null, null, TimeSpan.FromSeconds(4));
+            _viewModel.ShowToast(
+                message: _l10n["clipList.saveError"],
+                actionText: null,
+                action: null,
+                duration: TimeSpan.FromSeconds(4));
         }
     }
 
@@ -1708,7 +1977,9 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         if (sender is Control { Tag: ClipItem item })
+        {
             await ExecutePanelCommandAsync(PanelCommand.ToggleQueue, item);
+        }
     }
 
     /// <summary>
@@ -1719,7 +1990,9 @@ public partial class MainWindow : Window
     private void TitleEditor_KeyDown(object? sender, KeyEventArgs e)
     {
         if (sender is not TextBox { DataContext: ClipItem item } editor || IsTextComposing(editor))
+        {
             return;
+        }
 
         if (e.Key == Key.Enter)
         {
@@ -1743,6 +2016,8 @@ public partial class MainWindow : Window
     private void TitleEditor_LostFocus(object? sender, RoutedEventArgs e)
     {
         if (sender is TextBox { DataContext: ClipItem item })
+        {
             item.CommitEdit();
+        }
     }
 }

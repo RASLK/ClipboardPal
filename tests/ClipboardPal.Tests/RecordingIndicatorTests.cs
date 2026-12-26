@@ -18,8 +18,22 @@ public sealed class RecordingIndicatorTests
     [Fact]
     public void CompactCountdownFitsTheLowerEdgeOfANearlyFullScreenSelection()
     {
-        var area = new CaptureArea(new PixelRect(0, 0, 1280, 720), 1, false, default, 1,
-            new Size(1280, 720), new Rect(0, 0, 1280, 656));
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720),
+            ScreenCount: 1,
+            NativeRegion: false,
+            Origin: default,
+            Scaling: 1,
+            Viewport: new Size(1280, 720),
+            Selection: new Rect(
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 656));
         var (frame, layout) = RecordingIndicator.FindPlacement(area)!.Value;
         Assert.Equal(RecordingCountdownLayout.Compact, layout);
         Assert.True(frame.Top >= area.DesktopRegion.Bottom + 8);
@@ -27,6 +41,8 @@ public sealed class RecordingIndicatorTests
     }
 
     /// <summary>Keeps the most readable layout that fits outside the selection at fractional display scaling.</summary>
+    /// <param name="freeWidth">Logical width left outside the selection at the fixture scaling</param>
+    /// <param name="expectedLayout">Expected layout name, or <see langword="null"/> when the indicator cannot fit</param>
     [Theory]
     [InlineData(240, "Wide")]
     [InlineData(185, "Compact")]
@@ -35,8 +51,22 @@ public sealed class RecordingIndicatorTests
     [InlineData(0, null)]
     public void PlacementKeepsControlsOutsideTheCapture(int freeWidth, string? expectedLayout)
     {
-        var area = new CaptureArea(new PixelRect(-1920, -180, 1920, 1080), 2, false,
-            new PixelPoint(-1920, -180), 1.5, new Size(1280, 720), new Rect(0, 0, 1280 - freeWidth, 720));
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: -1920,
+                y: -180,
+                width: 1920,
+                height: 1080),
+            ScreenCount: 2,
+            NativeRegion: false,
+            Origin: new PixelPoint(-1920, -180),
+            Scaling: 1.5,
+            Viewport: new Size(1280, 720),
+            Selection: new Rect(
+                x: 0,
+                y: 0,
+                width: 1280 - freeWidth,
+                height: 720));
         if (expectedLayout is null)
         {
             Assert.Null(RecordingIndicator.FindPlacement(area));
@@ -45,7 +75,11 @@ public sealed class RecordingIndicatorTests
 
         var (frame, layout) = RecordingIndicator.FindPlacement(area)!.Value;
         Assert.Equal(expectedLayout, layout.ToString());
-        Assert.True(new Rect(-1920, -180, 1920, 1080).Contains(frame));
+        Assert.True(new Rect(
+            x: -1920,
+            y: -180,
+            width: 1920,
+            height: 1080).Contains(frame));
         Assert.False(area.DesktopRegion.Intersects(frame));
     }
 
@@ -62,9 +96,14 @@ public sealed class RecordingIndicatorTests
             {
                 var finished = 0;
                 var discarded = 0;
-                var view = new RecordingCountdownView(5, text, () => finished++, () => discarded++,
+                var view = new RecordingCountdownView(
+                    seconds: 5,
+                    text: text,
+                    stop: () => finished++,
+                    discard: () => discarded++,
                     burst: layout == RecordingCountdownLayout.Narrow,
-                    gif: layout == RecordingCountdownLayout.Wide, layout: layout);
+                    gif: layout == RecordingCountdownLayout.Wide,
+                    layout: layout);
                 var size = RecordingCountdownView.SizeFor(layout);
                 var window = new Window { Width = size.Width, Height = size.Height, Content = view };
                 window.Show();
@@ -162,7 +201,12 @@ public sealed class RecordingIndicatorTests
             foreach (var layout in Enum.GetValues<RecordingCountdownLayout>())
             {
                 bool paused = false;
-                var view = new RecordingCountdownView(5, text, () => { }, () => { }, layout: layout,
+                var view = new RecordingCountdownView(
+                    seconds: 5,
+                    text: text,
+                    stop: () => { },
+                    discard: () => { },
+                    layout: layout,
                     togglePause: () => paused = !paused);
                 var size = RecordingCountdownView.SizeFor(layout, canPause: true);
                 var window = new Window { Width = size.Width, Height = size.Height, Content = view };

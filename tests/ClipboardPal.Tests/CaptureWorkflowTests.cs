@@ -48,6 +48,7 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Drives a real selection through Escape twice. The original picture reaches the clipboard exactly once.</summary>
+    /// <param name="timing">Initial mode selecting shortcut pixels or a fresh desktop read</param>
     [Theory]
     [InlineData(ScreenshotTiming.Live)]
     [InlineData(ScreenshotTiming.Frozen)]
@@ -59,7 +60,11 @@ public sealed partial class CaptureWorkflowTests
             var writes = new List<byte[]>();
             scenario.Clipboard.ImageWrite = bytes => { writes.Add(bytes); return Task.CompletedTask; };
             Select(window);
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyPress(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
             await editor.HandleEscapeAsync();
             await source.Finished.WaitAsync(token);
             using var png = SKBitmap.Decode(Assert.Single(writes));
@@ -71,6 +76,7 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>Exercises the review button through the crop pipeline and never publishes an empty result.</summary>
+    /// <param name="timing">Initial mode controlling whether review uses the frozen frame or samples the desktop</param>
     [Theory]
     [InlineData(ScreenshotTiming.Live)]
     [InlineData(ScreenshotTiming.Frozen)]
@@ -96,6 +102,7 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>Both capture paths export the top row even when tools must avoid a camera housing.</summary>
+    /// <param name="timing">Initial mode that determines the expected source of the top row</param>
     [Theory]
     [InlineData(ScreenshotTiming.Live)]
     [InlineData(ScreenshotTiming.Frozen)]
@@ -116,6 +123,8 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>The editor can return to the shortcut or acquire new pixels without moving the crop.</summary>
+    /// <param name="initial">Capture mode before the toolbar command is invoked</param>
+    /// <param name="command">Editor button name selecting shortcut, live, or newly frozen pixels</param>
     [Theory]
     [InlineData(ScreenshotTiming.Live, "ShortcutFrame")]
     [InlineData(ScreenshotTiming.Frozen, "LiveFrame")]
@@ -196,7 +205,11 @@ public sealed partial class CaptureWorkflowTests
             Assert.NotEqual(timestamp, editor.FindControl<TextBlock>("RecentTime")!.Text);
             Assert.Equal(editor.FindControl<TextBlock>("RecentTime")!.Text, editor.FindControl<TextBlock>("ModeLabel")!.Text);
             Assert.Same(preview, editor.FindControl<Image>("FrozenFrame")!.Source);
-            Assert.Equal(new Rect(30, 50, 120, 80), editor.FindControl<Image>("FrozenFrame")!.Bounds);
+            Assert.Equal(new Rect(
+                x: 30,
+                y: 50,
+                width: 120,
+                height: 80), editor.FindControl<Image>("FrozenFrame")!.Bounds);
             editor.Width = double.NaN;
             editor.Height = double.NaN;
             window.UpdateLayout();
@@ -205,7 +218,11 @@ public sealed partial class CaptureWorkflowTests
             window.MouseDown(new Point(90, 90), MouseButton.Left);
             window.MouseMove(new Point(112, 95), RawInputModifiers.LeftMouseButton);
             window.MouseUp(new Point(112, 95), MouseButton.Left);
-            Assert.Equal(new Rect(30, 50, 120, 80), editor.FindControl<Control>("Marquee")!.Bounds);
+            Assert.Equal(new Rect(
+                x: 30,
+                y: 50,
+                width: 120,
+                height: 80), editor.FindControl<Control>("Marquee")!.Bounds);
             Click(window, editor, "MarkupGoal");
             window.UpdateLayout();
             Click(window, editor, "RedactButton");
@@ -307,15 +324,38 @@ public sealed partial class CaptureWorkflowTests
     [Fact]
     public async Task FractionalBurstRedactionUsesTheDisplayedCrop()
     {
-        var area = new CaptureArea(new PixelRect(0, 0, 100, 100), 1, true,
-            default, 1, new Size(100, 100), new Rect(10.5, 10, 20, 20));
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 100),
+            ScreenCount: 1,
+            NativeRegion: true,
+            Origin: default,
+            Scaling: 1,
+            Viewport: new Size(100, 100),
+            Selection: new Rect(
+                x: 10.5,
+                y: 10,
+                width: 20,
+                height: 20));
         using var bitmap = new SKBitmap(40, 40);
         bitmap.Erase(SKColors.White);
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         using var recorder = new SKPictureRecorder();
         using var black = new SKPaint { Color = SKColors.Black };
-        var canvas = recorder.BeginRecording(new SKRect(0, 0, 100, 100));
-        canvas.DrawRect(15, 11, 10, 15, black);
+        var canvas = recorder.BeginRecording(new SKRect(
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100));
+        canvas.DrawRect(
+            x: 15,
+            y: 11,
+            w: 10,
+            h: 15,
+            paint: black);
         using var mask = recorder.EndRecording();
         using var saved = SKBitmap.Decode(await area.AnnotateBurstAsync(png.ToArray(), mask, default));
         Assert.Equal(SKColors.White, saved.GetPixel(8, 10));
@@ -378,6 +418,8 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>File export bypasses the picker, clipboard and OCR, and respects the selected format.</summary>
+    /// <param name="format">Screenshot format selected for file export</param>
+    /// <param name="encoded">Expected format detected by the decoder</param>
     [Theory]
     [InlineData(ScreenshotFormat.Png, SKEncodedImageFormat.Png)]
     [InlineData(ScreenshotFormat.Jpeg, SKEncodedImageFormat.Jpeg)]
@@ -471,7 +513,12 @@ public sealed partial class CaptureWorkflowTests
                 Assert.Contains(gif ? "GIF" : "WebP", editor.FindControl<TextBlock>("RecordTime")!.Text);
                 var restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(settings, AppJson.SettingsType),
                     AppJson.SettingsType)!;
-                var reopened = new ScreenshotOverlayWindow(source, new LocalizationService(), scenario.Capture, restored, scenario);
+                var reopened = new ScreenshotOverlayWindow(
+                    screenCapture: source,
+                    l10n: new LocalizationService(),
+                    saveService: scenario.Capture,
+                    settings: restored,
+                    feedback: scenario);
                 Assert.True(reopened.FindControl<RadioButton>(name)!.IsChecked);
                 Assert.False(reopened.FindControl<RadioButton>(gif ? "RecordWebP" : "RecordGif")!.IsChecked);
                 Assert.Contains(gif ? "GIF" : "WebP", reopened.FindControl<TextBlock>("RecordTime")!.Text);
@@ -486,6 +533,7 @@ public sealed partial class CaptureWorkflowTests
         });
 
     /// <summary>Even with a frozen background, the recording button samples changing live pixels and honors early stop.</summary>
+    /// <param name="gif">Selects GIF and exercises its options when true, or uses the default animated WebP format when false</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -561,15 +609,50 @@ public sealed partial class CaptureWorkflowTests
     public async Task FrozenRetinaCropAndLiveRegionUseTheSameGlobalSelection()
     {
         var source = new Frames();
-        var area = new CaptureArea(new PixelRect(-240, -100, 240, 160), 2, true,
-            new PixelPoint(-240, -100), 1, new Size(240, 160), new Rect(10, 22, 111, 63));
-        var frozen = await CaptureArea.FreezeAsync(source, area.Display, 2, true, default);
-        Assert.Equal(new Rect(-240, -100, 240, 160), source.Rectangle);
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: -240,
+                y: -100,
+                width: 240,
+                height: 160),
+            ScreenCount: 2,
+            NativeRegion: true,
+            Origin: new PixelPoint(-240, -100),
+            Scaling: 1,
+            Viewport: new Size(240, 160),
+            Selection: new Rect(
+                x: 10,
+                y: 22,
+                width: 111,
+                height: 63));
+        var frozen = await CaptureArea.FreezeAsync(
+            source: source,
+            display: area.Display,
+            screenCount: 2,
+            nativeRegion: true,
+            token: default);
+        Assert.Equal(new Rect(
+            x: -240,
+            y: -100,
+            width: 240,
+            height: 160), source.Rectangle);
         source.Color = SKColors.Blue;
-        using var first = SKBitmap.Decode(await area.ReadAsync(source, frozen, null, default));
+        using var first = SKBitmap.Decode(await area.ReadAsync(
+            source: source,
+            frozen: frozen,
+            annotations: null,
+            token: default));
         Assert.Equal(1, source.Count);
-        using var current = SKBitmap.Decode(await area.ReadAsync(source, null, null, default));
-        Assert.Equal(new Rect(-230, -78, 111, 63), source.Rectangle);
+        using var current = SKBitmap.Decode(await area.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: null,
+            token: default));
+        Assert.Equal(new Rect(
+            x: -230,
+            y: -78,
+            width: 111,
+            height: 63), source.Rectangle);
         Assert.Equal(new SKSizeI(222, 126), first.Info.Size);
         Assert.Equal(first.Info.Size, current.Info.Size);
         Assert.Equal(SKColors.Red, first.GetPixel(0, 0));
@@ -582,22 +665,61 @@ public sealed partial class CaptureWorkflowTests
     {
         var source = new Frames();
         await Assert.ThrowsAsync<UnmappedDesktopCaptureException>(() =>
-            CaptureArea.FreezeAsync(source, new PixelRect(-150, 0, 200, 150), 2, false, default));
+            CaptureArea.FreezeAsync(
+                source: source,
+                display: new PixelRect(
+                    x: -150,
+                    y: 0,
+                    width: 200,
+                    height: 150),
+                screenCount: 2,
+                nativeRegion: false,
+                token: default));
     }
 
     /// <summary>A display change must not silently trim a live selection or move its marks.</summary>
     [Fact]
     public async Task LiveCaptureRejectsAnAreaThatNoLongerFitsTheDesktop()
     {
-        var source = new Frames { Bounds = () => new PixelRect(-320, 0, 640, 200) };
-        var area = new CaptureArea(new PixelRect(-320, 0, 320, 200), 2, false,
-            new PixelPoint(-320, 0), 1.25, new Size(256, 160), new Rect(8, 8, 80, 40));
-        using var first = SKBitmap.Decode(await area.ReadAsync(source, null, null, default));
+        var source = new Frames { Bounds = () => new PixelRect(
+            x: -320,
+            y: 0,
+            width: 640,
+            height: 200) };
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: -320,
+                y: 0,
+                width: 320,
+                height: 200),
+            ScreenCount: 2,
+            NativeRegion: false,
+            Origin: new PixelPoint(-320, 0),
+            Scaling: 1.25,
+            Viewport: new Size(256, 160),
+            Selection: new Rect(
+                x: 8,
+                y: 8,
+                width: 80,
+                height: 40));
+        using var first = SKBitmap.Decode(await area.ReadAsync(
+            source: source,
+            frozen: null,
+            annotations: null,
+            token: default));
         Assert.Equal(new SKSizeI(100, 50), first.Info.Size);
 
-        source.Bounds = () => new PixelRect(-280, 0, 600, 200);
+        source.Bounds = () => new PixelRect(
+            x: -280,
+            y: 0,
+            width: 600,
+            height: 200);
         await Assert.ThrowsAsync<UnmappedDesktopCaptureException>(() =>
-            area.ReadAsync(source, null, null, default));
+            area.ReadAsync(
+                source: source,
+                frozen: null,
+                annotations: null,
+                token: default));
     }
 
     /// <summary>A stop during the second capture must keep the first frame and leave a valid file.</summary>
@@ -608,7 +730,9 @@ public sealed partial class CaptureWorkflowTests
         using var stop = new CancellationTokenSource();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var output = new MemoryStream();
-        var preview = await RegionRecording.WriteAsync(output, async token =>
+        var preview = await RegionRecording.WriteAsync(
+            output: output,
+            sample: async token =>
         {
             if (source.Count > 0)
             {
@@ -616,7 +740,11 @@ public sealed partial class CaptureWorkflowTests
                 token.ThrowIfCancellationRequested();
             }
             return (await source.CaptureScreenAsync(token))!.Png;
-        }, 5, 85, stop.Token, timeout.Token);
+        },
+            seconds: 5,
+            quality: 85,
+            stop: stop.Token,
+            shutdown: timeout.Token);
         Assert.NotEmpty(preview);
         using var codec = SKCodec.Create(output);
         Assert.Equal(1, codec.FrameCount);
@@ -661,10 +789,28 @@ public sealed partial class CaptureWorkflowTests
     [Fact]
     public void FullScreenReliesOnTrayAndSmallerRegionsKeepAnExternalStopControl()
     {
-        var area = new CaptureArea(new PixelRect(-1920, -180, 1920, 1080), 2, false,
-            new PixelPoint(-1920, -180), 1.5, new Size(1280, 720), new Rect(0, 0, 1280, 720));
+        var area = new CaptureArea(
+            Display: new PixelRect(
+                x: -1920,
+                y: -180,
+                width: 1920,
+                height: 1080),
+            ScreenCount: 2,
+            NativeRegion: false,
+            Origin: new PixelPoint(-1920, -180),
+            Scaling: 1.5,
+            Viewport: new Size(1280, 720),
+            Selection: new Rect(
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720));
         Assert.Null(RecordingIndicator.Place(area));
-        var smaller = area with { Selection = new Rect(0, 0, 960, 720) };
+        var smaller = area with { Selection = new Rect(
+            x: 0,
+            y: 0,
+            width: 960,
+            height: 720) };
         var location = Assert.IsType<Rect>(RecordingIndicator.Place(smaller));
         Assert.False(smaller.DesktopRegion.Intersects(location));
         Assert.InRange(location.Right, -1920, 0);
@@ -679,26 +825,46 @@ public sealed partial class CaptureWorkflowTests
         {
             var settings = new AppSettings();
             using var data = new MemoryStream([1, 2, 3]);
-            Assert.False(await CaptureDestination.SaveToPreferredFolderAsync(settings, "", "png", data,
-                () => Task.FromResult<string?>(null), default));
+            Assert.False(await CaptureDestination.SaveToPreferredFolderAsync(
+                settings: settings,
+                folder: "",
+                extension: "png",
+                source: data,
+                chooseFolder: () => Task.FromResult<string?>(null),
+                token: default));
             await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
-                CaptureDestination.SaveToPreferredFolderAsync(settings, "", "png", data,
-                    () => Task.FromResult<string?>("relative"), default));
+                CaptureDestination.SaveToPreferredFolderAsync(
+                    settings: settings,
+                    folder: "",
+                    extension: "png",
+                    source: data,
+                    chooseFolder: () => Task.FromResult<string?>("relative"),
+                    token: default));
             using var failing = new InterruptedInput();
-            await Assert.ThrowsAsync<IOException>(() => CaptureDestination.SaveToPreferredFolderAsync(settings,
-                "", "png", failing, () => Task.FromResult<string?>(root.FullName), default));
+            await Assert.ThrowsAsync<IOException>(() => CaptureDestination.SaveToPreferredFolderAsync(
+                settings: settings,
+                folder: "",
+                extension: "png",
+                source: failing,
+                chooseFolder: () => Task.FromResult<string?>(root.FullName),
+                token: default));
             Assert.Empty(settings.ScreenshotFolder);
             Assert.Empty(Directory.GetFiles(root.FullName));
             var choices = 0;
             foreach (var format in new[] { "gif", "png", "webp" })
             {
                 data.Position = 0;
-                Assert.True(await CaptureDestination.SaveToPreferredFolderAsync(settings, settings.ScreenshotFolder,
-                    format, data, () =>
+                Assert.True(await CaptureDestination.SaveToPreferredFolderAsync(
+                    settings: settings,
+                    folder: settings.ScreenshotFolder,
+                    extension: format,
+                    source: data,
+                    chooseFolder: () =>
                     {
                         choices++;
                         return Task.FromResult<string?>(root.FullName);
-                    }, default));
+                    },
+                    token: default));
                 var file = Assert.Single(Directory.GetFiles(root.FullName, "*." + format));
                 Assert.Equal(data.ToArray(), await File.ReadAllBytesAsync(file));
                 Assert.Equal(root.FullName, settings.ScreenshotFolder);
@@ -709,11 +875,17 @@ public sealed partial class CaptureWorkflowTests
             Assert.Equal(root.FullName, restored.ScreenshotFolder);
             settings.ScreenshotFolder = "";
             data.Position = 0;
-            await CaptureDestination.SaveToPreferredFolderAsync(settings, "", "gif", data, () =>
+            await CaptureDestination.SaveToPreferredFolderAsync(
+                settings: settings,
+                folder: "",
+                extension: "gif",
+                source: data,
+                chooseFolder: () =>
             {
                 settings.AskWhereToSave = true;
                 return Task.FromResult<string?>(root.FullName);
-            }, default);
+            },
+                token: default);
             Assert.Empty(settings.ScreenshotFolder);
         }
         finally
@@ -734,12 +906,24 @@ public sealed partial class CaptureWorkflowTests
             await File.WriteAllBytesAsync(target, original);
             using var input = new MemoryStream([4, 5]);
             await Assert.ThrowsAsync<IOException>(() =>
-                CaptureDestination.WriteLocalAsync(target, input, false, default));
+                CaptureDestination.WriteLocalAsync(
+                    path: target,
+                    source: input,
+                    overwrite: false,
+                    token: default));
             await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
-                CaptureDestination.SaveInFolderAsync("relative", "png", input, default));
+                CaptureDestination.SaveInFolderAsync(
+                    folder: "relative",
+                    extension: "png",
+                    source: input,
+                    token: default));
             using var failing = new InterruptedInput();
             await Assert.ThrowsAsync<IOException>(() =>
-                CaptureDestination.WriteLocalAsync(target, failing, true, default));
+                CaptureDestination.WriteLocalAsync(
+                    path: target,
+                    source: failing,
+                    overwrite: true,
+                    token: default));
             Assert.Equal(original, await File.ReadAllBytesAsync(target));
             Assert.Single(Directory.GetFiles(directory.FullName));
             Assert.True(CaptureDestination.HasExtension("one.JPEG", "jpg"));
@@ -773,6 +957,9 @@ public sealed partial class CaptureWorkflowTests
     private sealed class InterruptedInput : MemoryStream
     {
         /// <summary>Simulates a read failure after a prefix has reached the temporary file.</summary>
+        /// <param name="destination">Stream that receives the prefix before the simulated failure</param>
+        /// <param name="bufferSize">Requested buffer size, ignored because the fixture writes a fixed prefix</param>
+        /// <param name="cancellationToken">Cancellation token passed to the partial write</param>
         public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
         {
             await destination.WriteAsync(new byte[] { 4, 5 }, cancellationToken);
@@ -781,6 +968,11 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Exercise the actual editor lifecycle in Avalonia headless with independent storage and input.</summary>
+    /// <param name="timing">Capture mode when the headless editor opens</param>
+    /// <param name="check">Scenario to run with the visible headless window and its fixture services</param>
+    /// <param name="missingDestination">Whether the configured screenshot directory should be a nonexistent child of the temporary directory</param>
+    /// <param name="testEncoder">Optional local encoder path exposed to the editor</param>
+    /// <param name="captureHistory">Whether to retain synthetic history entries for clipboard assertions</param>
     private static async Task InEditorAsync(ScreenshotTiming timing, Func<Window, ScreenshotOverlayWindow, Frames,
         FeedbackCaptureTests.CaptureScenario, AppSettings, CancellationToken, Task> check, bool missingDestination = false,
         string? testEncoder = null, bool captureHistory = false)
@@ -802,8 +994,14 @@ public sealed partial class CaptureWorkflowTests
                 settings.ScreenshotFolder = Path.Combine(directory.FullName, "disconnected");
             }
             var source = new Frames();
-            var editor = new ScreenshotOverlayWindow(source, new LocalizationService(), scenario.Capture, settings, scenario,
-                () => testEncoder, RegionRecording.WriteMp4Async);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: source,
+                l10n: new LocalizationService(),
+                saveService: scenario.Capture,
+                settings: settings,
+                feedback: scenario,
+                mp4Path: () => testEncoder,
+                writeMp4: RegionRecording.WriteMp4Async);
             var display = new Window();
             var bounds = display.Screens.Primary!.Bounds;
             display.Close();
@@ -832,6 +1030,7 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Check the actual Fluent thumb, since a shorter slider can still arrange a full-height track.</summary>
+    /// <param name="slider">Laid-out slider whose visible thumb must fit within its bounds</param>
     private static void AssertThumbFits(Slider slider)
     {
         var thumb = Assert.Single(slider.GetVisualDescendants().OfType<Thumb>(), t => t.IsEffectivelyVisible);
@@ -841,6 +1040,7 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Draws a region of known size inside both headless and scaled test displays.</summary>
+    /// <param name="window">Headless window receiving the fixed crop gesture</param>
     private static void Select(Window window)
     {
         window.MouseDown(new Point(30, 50), MouseButton.Left);
@@ -851,6 +1051,9 @@ public sealed partial class CaptureWorkflowTests
     }
 
     /// <summary>Resolves the laid-out toolbar button, including any wrapping onto a new row.</summary>
+    /// <param name="window">Headless window receiving both pointer events</param>
+    /// <param name="editor">Editor that owns the toolbar button</param>
+    /// <param name="name">Button name in the editor markup</param>
     private static void Click(Window window, ScreenshotOverlayWindow editor, string name)
     {
         var button = editor.FindControl<Button>(name)!;
@@ -872,9 +1075,15 @@ public sealed partial class CaptureWorkflowTests
         public bool Aborted;
         public Task Finished = Task.CompletedTask;
         public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Func<PixelRect> Bounds = () => new PixelRect(0, 0, 320, 200);
+        public Func<PixelRect> Bounds = () => new PixelRect(
+            x: 0,
+            y: 0,
+            width: 320,
+            height: 200);
 
         /// <summary>Supplies a synthetic virtual desktop or a cancellable stalled capture.</summary>
+        /// <param name="cancellationToken">Cancellation token that releases the simulated blocked read</param>
+        /// <returns>Synthetic desktop PNG with its origin, or <see langword="null"/> when the fixture simulates an unavailable capture</returns>
         public async Task<ScreenCaptureResult?> CaptureScreenAsync(CancellationToken cancellationToken = default)
         {
             Started.TrySetResult();
@@ -892,14 +1101,27 @@ public sealed partial class CaptureWorkflowTests
         }
 
         /// <summary>Emulates macOS region capture at two native pixels per point.</summary>
+        /// <param name="x">Requested left edge in desktop points</param>
+        /// <param name="y">Requested top edge in desktop points</param>
+        /// <param name="width">Requested region width in desktop points</param>
+        /// <param name="height">Requested region height in desktop points</param>
+        /// <param name="cancellationToken">Cancellation token accepted by the fixture but unused for this immediate read</param>
+        /// <returns>Generated PNG with twice the truncated width and height in pixels</returns>
         public Task<ScreenCaptureResult?> CaptureRegionAsync(double x, double y, double width, double height,
             CancellationToken cancellationToken = default)
         {
-            Rectangle = new Rect(x, y, width, height);
+            Rectangle = new Rect(
+                x: x,
+                y: y,
+                width: width,
+                height: height);
             return Task.FromResult<ScreenCaptureResult?>(MakeFrame((int)width * 2, (int)height * 2));
         }
 
         /// <summary>Counts a frame only after its color has been sampled.</summary>
+        /// <param name="width">Generated PNG width in pixels</param>
+        /// <param name="height">Generated PNG height in pixels</param>
+        /// <returns>Encoded synthetic frame with its pixel dimensions</returns>
         private ScreenCaptureResult MakeFrame(int width, int height)
         {
             using var bitmap = new SKBitmap(width, height);

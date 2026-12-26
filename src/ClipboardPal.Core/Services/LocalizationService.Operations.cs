@@ -5,49 +5,279 @@ public sealed partial class LocalizationService
     /// <summary>Registers the labels for the allowlisted operation stages and outcomes.</summary>
     private static void AddOperationsTranslations()
     {
-        Translate("diag.operations.title", "Recent operations", "Недавние операции", "Letzte Vorgänge",
-            "Opérations récentes", "近期操作", "最近の操作");
-        Translate("diag.operations.empty", "No operations recorded", "Операций пока нет", "Keine Vorgänge erfasst",
-            "Aucune opération enregistrée", "暂无操作记录", "操作の記録はありません");
-        Translate("diag.operations.item", "{0} · {1}: {2} ({3} ms)", "{0} · {1}: {2} ({3} мс)",
-            "{0} · {1}: {2} ({3} ms)", "{0} · {1} : {2} ({3} ms)", "{0} · {1}：{2}（{3} 毫秒）", "{0} · {1}：{2}（{3} ミリ秒）");
+        Translate(
+            key: "diag.operations.title",
+            english: "Recent operations",
+            russian: "Недавние операции",
+            german: "Letzte Vorgänge",
+            french: "Opérations récentes",
+            chinese: "近期操作",
+            japanese: "最近の操作");
+        Translate(
+            key: "diag.operations.empty",
+            english: "No operations recorded",
+            russian: "Операций пока нет",
+            german: "Keine Vorgänge erfasst",
+            french: "Aucune opération enregistrée",
+            chinese: "暂无操作记录",
+            japanese: "操作の記録はありません");
+        Translate(
+            key: "diag.operations.item",
+            english: "{0} · {1}: {2} ({3} ms)",
+            russian: "{0} · {1}: {2} ({3} мс)",
+            german: "{0} · {1}: {2} ({3} ms)",
+            french: "{0} · {1} : {2} ({3} ms)",
+            chinese: "{0} · {1}：{2}（{3} 毫秒）",
+            japanese: "{0} · {1}：{2}（{3} ミリ秒）");
 
-        Translate("diag.stage.DesktopStartup", "App startup", "Запуск приложения", "App-Start", "Démarrage de l’application", "应用启动", "アプリの起動");
-        Translate("diag.stage.DesktopDispatch", "Launcher command", "Команда запуска", "Startbefehl", "Commande de lancement", "启动器命令", "起動コマンド");
-        Translate("diag.stage.PanelShow", "Show panel", "Показ панели", "Panel anzeigen", "Affichage du panneau", "显示面板", "パネルの表示");
-        Translate("diag.stage.PanelHide", "Hide panel", "Скрытие панели", "Panel ausblenden", "Masquage du panneau", "隐藏面板", "パネルの非表示");
-        Translate("diag.stage.PanelClose", "Close panel", "Закрытие панели", "Panel schließen", "Fermeture du panneau", "关闭面板", "パネルを閉じる");
-        Translate("diag.stage.ClipWait", "Wait to copy or paste", "Ожидание копирования или вставки", "Warten auf Kopieren oder Einfügen",
-            "Attente de copie ou de collage", "等待复制或粘贴", "コピーまたは貼り付けの待機");
-        Translate("diag.stage.ClipClipboard", "Clipboard write", "Запись в буфер", "In Zwischenablage schreiben", "Écriture dans le presse-papiers", "写入剪贴板", "クリップボードへの書き込み");
-        Translate("diag.stage.ClipFocus", "Paste into target", "Вставка в выбранное окно", "Im Zielfenster einfügen", "Collage dans la fenêtre cible", "粘贴到目标窗口", "対象ウィンドウへの貼り付け");
-        Translate("diag.stage.ClipQueueCommit", "Queue update", "Обновление очереди", "Warteschlange aktualisieren", "Mise à jour de la file", "更新队列", "キューの更新");
-        Translate("diag.stage.RegionLoad", "Open image for region selection", "Открытие изображения для выбора области", "Bild zur Bereichsauswahl öffnen",
-            "Ouverture de l’image pour la sélection", "打开图片以选择区域", "範囲選択用の画像を開く");
-        Translate("diag.stage.RegionRecognition", "Recognize text in region", "Распознавание текста в области", "Text im Bereich erkennen",
-            "Reconnaissance du texte dans la zone", "识别区域中的文字", "範囲内の文字認識");
-        Translate("diag.stage.OcrProbe", "Check OCR engines", "Проверка движков OCR", "OCR-Engines prüfen", "Vérification des moteurs OCR", "检查文字识别引擎", "OCR エンジンの確認");
-        Translate("diag.stage.ShutdownHandoff", "Finish pending actions at exit", "Завершение действий при выходе", "Laufende Aktionen beim Beenden abschließen",
-            "Fin des actions en cours à la fermeture", "退出时完成待处理操作", "終了時に処理中の操作を完了");
-        Translate("diag.stage.ShutdownHistory", "Save history at exit", "Сохранение истории при выходе", "Verlauf beim Beenden speichern",
-            "Enregistrement de l’historique à la fermeture", "退出时保存历史记录", "終了時に履歴を保存");
+        Translate(
+            key: "diag.stage.DesktopStartup",
+            english: "App startup",
+            russian: "Запуск приложения",
+            german: "App-Start",
+            french: "Démarrage de l’application",
+            chinese: "应用启动",
+            japanese: "アプリの起動");
+        Translate(
+            key: "diag.stage.DesktopDispatch",
+            english: "Launcher command",
+            russian: "Команда запуска",
+            german: "Startbefehl",
+            french: "Commande de lancement",
+            chinese: "启动器命令",
+            japanese: "起動コマンド");
+        Translate(
+            key: "diag.stage.PanelShow",
+            english: "Show panel",
+            russian: "Показ панели",
+            german: "Panel anzeigen",
+            french: "Affichage du panneau",
+            chinese: "显示面板",
+            japanese: "パネルの表示");
+        Translate(
+            key: "diag.stage.PanelHide",
+            english: "Hide panel",
+            russian: "Скрытие панели",
+            german: "Panel ausblenden",
+            french: "Masquage du panneau",
+            chinese: "隐藏面板",
+            japanese: "パネルの非表示");
+        Translate(
+            key: "diag.stage.PanelClose",
+            english: "Close panel",
+            russian: "Закрытие панели",
+            german: "Panel schließen",
+            french: "Fermeture du panneau",
+            chinese: "关闭面板",
+            japanese: "パネルを閉じる");
+        Translate(
+            key: "diag.stage.ClipWait",
+            english: "Wait to copy or paste",
+            russian: "Ожидание копирования или вставки",
+            german: "Warten auf Kopieren oder Einfügen",
+            french: "Attente de copie ou de collage",
+            chinese: "等待复制或粘贴",
+            japanese: "コピーまたは貼り付けの待機");
+        Translate(
+            key: "diag.stage.ClipClipboard",
+            english: "Clipboard write",
+            russian: "Запись в буфер",
+            german: "In Zwischenablage schreiben",
+            french: "Écriture dans le presse-papiers",
+            chinese: "写入剪贴板",
+            japanese: "クリップボードへの書き込み");
+        Translate(
+            key: "diag.stage.ClipFocus",
+            english: "Paste into target",
+            russian: "Вставка в выбранное окно",
+            german: "Im Zielfenster einfügen",
+            french: "Collage dans la fenêtre cible",
+            chinese: "粘贴到目标窗口",
+            japanese: "対象ウィンドウへの貼り付け");
+        Translate(
+            key: "diag.stage.ClipQueueCommit",
+            english: "Queue update",
+            russian: "Обновление очереди",
+            german: "Warteschlange aktualisieren",
+            french: "Mise à jour de la file",
+            chinese: "更新队列",
+            japanese: "キューの更新");
+        Translate(
+            key: "diag.stage.RegionLoad",
+            english: "Open image for region selection",
+            russian: "Открытие изображения для выбора области",
+            german: "Bild zur Bereichsauswahl öffnen",
+            french: "Ouverture de l’image pour la sélection",
+            chinese: "打开图片以选择区域",
+            japanese: "範囲選択用の画像を開く");
+        Translate(
+            key: "diag.stage.RegionRecognition",
+            english: "Recognize text in region",
+            russian: "Распознавание текста в области",
+            german: "Text im Bereich erkennen",
+            french: "Reconnaissance du texte dans la zone",
+            chinese: "识别区域中的文字",
+            japanese: "範囲内の文字認識");
+        Translate(
+            key: "diag.stage.OcrProbe",
+            english: "Check OCR engines",
+            russian: "Проверка движков OCR",
+            german: "OCR-Engines prüfen",
+            french: "Vérification des moteurs OCR",
+            chinese: "检查文字识别引擎",
+            japanese: "OCR エンジンの確認");
+        Translate(
+            key: "diag.stage.ShutdownHandoff",
+            english: "Finish pending actions at exit",
+            russian: "Завершение действий при выходе",
+            german: "Laufende Aktionen beim Beenden abschließen",
+            french: "Fin des actions en cours à la fermeture",
+            chinese: "退出时完成待处理操作",
+            japanese: "終了時に処理中の操作を完了");
+        Translate(
+            key: "diag.stage.ShutdownHistory",
+            english: "Save history at exit",
+            russian: "Сохранение истории при выходе",
+            german: "Verlauf beim Beenden speichern",
+            french: "Enregistrement de l’historique à la fermeture",
+            chinese: "退出时保存历史记录",
+            japanese: "終了時に履歴を保存");
 
-        Translate("diag.reason.Completed", "completed", "завершено", "abgeschlossen", "terminé", "已完成", "完了");
-        Translate("diag.reason.Cancelled", "cancelled", "отменено", "abgebrochen", "annulé", "已取消", "キャンセル");
-        Translate("diag.reason.TimedOut", "timed out", "истекло время ожидания", "Zeitlimit erreicht", "délai dépassé", "等待超时", "タイムアウト");
-        Translate("diag.reason.Rejected", "declined", "отклонено", "abgelehnt", "refusé", "已拒绝", "拒否");
-        Translate("diag.reason.Failed", "failed", "ошибка", "fehlgeschlagen", "échec", "失败", "失敗");
-        Translate("diag.reason.Busy", "app busy", "приложение занято", "App beschäftigt", "application occupée", "应用正忙", "アプリが処理中");
-        Translate("diag.reason.ManualPaste", "manual paste required", "нужна ручная вставка", "manuell einfügen", "collage manuel requis", "需要手动粘贴", "手動で貼り付け");
-        Translate("diag.reason.Background", "running in background", "работает в фоне", "läuft im Hintergrund", "en arrière-plan", "在后台运行", "バックグラウンドで実行中");
-        Translate("diag.reason.Hotkey", "keyboard shortcut", "сочетание клавиш", "Tastenkürzel", "raccourci clavier", "键盘快捷键", "キーボードショートカット");
-        Translate("diag.reason.Tray", "tray icon or menu", "значок или меню в трее", "Infobereichssymbol oder -menü", "icône ou menu système", "托盘图标或菜单", "トレイのアイコンまたはメニュー");
-        Translate("diag.reason.Terminal", "launch command", "команда запуска", "Startbefehl", "commande de lancement", "启动命令", "起動コマンド");
-        Translate("diag.reason.DesktopEdge", "screen corner", "угол экрана", "Bildschirmecke", "coin de l’écran", "屏幕角落", "画面の隅");
-        Translate("diag.reason.Dismissed", "dismissed", "панель убрана", "ausgeblendet", "panneau masqué", "面板已收起", "パネルを非表示");
-        Translate("diag.reason.FocusLost", "focus left the panel", "фокус ушёл из панели", "Panel hat den Fokus verloren", "perte du focus du panneau", "面板失去焦点", "パネルからフォーカスが移動");
-        Translate("diag.reason.OutsideClick", "clicked outside", "клик вне панели", "außerhalb geklickt", "clic en dehors du panneau", "点击了面板外部", "パネル外をクリック");
-        Translate("diag.reason.Handoff", "copy or paste", "копирование или вставка", "Kopieren oder Einfügen", "copie ou collage", "复制或粘贴", "コピーまたは貼り付け");
-        Translate("diag.reason.Stopping", "app is shutting down", "приложение завершает работу", "App wird beendet", "fermeture de l’application", "应用正在退出", "アプリの終了中");
+        Translate(
+            key: "diag.reason.Completed",
+            english: "completed",
+            russian: "завершено",
+            german: "abgeschlossen",
+            french: "terminé",
+            chinese: "已完成",
+            japanese: "完了");
+        Translate(
+            key: "diag.reason.Cancelled",
+            english: "cancelled",
+            russian: "отменено",
+            german: "abgebrochen",
+            french: "annulé",
+            chinese: "已取消",
+            japanese: "キャンセル");
+        Translate(
+            key: "diag.reason.TimedOut",
+            english: "timed out",
+            russian: "истекло время ожидания",
+            german: "Zeitlimit erreicht",
+            french: "délai dépassé",
+            chinese: "等待超时",
+            japanese: "タイムアウト");
+        Translate(
+            key: "diag.reason.Rejected",
+            english: "declined",
+            russian: "отклонено",
+            german: "abgelehnt",
+            french: "refusé",
+            chinese: "已拒绝",
+            japanese: "拒否");
+        Translate(
+            key: "diag.reason.Failed",
+            english: "failed",
+            russian: "ошибка",
+            german: "fehlgeschlagen",
+            french: "échec",
+            chinese: "失败",
+            japanese: "失敗");
+        Translate(
+            key: "diag.reason.Busy",
+            english: "app busy",
+            russian: "приложение занято",
+            german: "App beschäftigt",
+            french: "application occupée",
+            chinese: "应用正忙",
+            japanese: "アプリが処理中");
+        Translate(
+            key: "diag.reason.ManualPaste",
+            english: "manual paste required",
+            russian: "нужна ручная вставка",
+            german: "manuell einfügen",
+            french: "collage manuel requis",
+            chinese: "需要手动粘贴",
+            japanese: "手動で貼り付け");
+        Translate(
+            key: "diag.reason.Background",
+            english: "running in background",
+            russian: "работает в фоне",
+            german: "läuft im Hintergrund",
+            french: "en arrière-plan",
+            chinese: "在后台运行",
+            japanese: "バックグラウンドで実行中");
+        Translate(
+            key: "diag.reason.Hotkey",
+            english: "keyboard shortcut",
+            russian: "сочетание клавиш",
+            german: "Tastenkürzel",
+            french: "raccourci clavier",
+            chinese: "键盘快捷键",
+            japanese: "キーボードショートカット");
+        Translate(
+            key: "diag.reason.Tray",
+            english: "tray icon or menu",
+            russian: "значок или меню в трее",
+            german: "Infobereichssymbol oder -menü",
+            french: "icône ou menu système",
+            chinese: "托盘图标或菜单",
+            japanese: "トレイのアイコンまたはメニュー");
+        Translate(
+            key: "diag.reason.Terminal",
+            english: "launch command",
+            russian: "команда запуска",
+            german: "Startbefehl",
+            french: "commande de lancement",
+            chinese: "启动命令",
+            japanese: "起動コマンド");
+        Translate(
+            key: "diag.reason.DesktopEdge",
+            english: "screen corner",
+            russian: "угол экрана",
+            german: "Bildschirmecke",
+            french: "coin de l’écran",
+            chinese: "屏幕角落",
+            japanese: "画面の隅");
+        Translate(
+            key: "diag.reason.Dismissed",
+            english: "dismissed",
+            russian: "панель убрана",
+            german: "ausgeblendet",
+            french: "panneau masqué",
+            chinese: "面板已收起",
+            japanese: "パネルを非表示");
+        Translate(
+            key: "diag.reason.FocusLost",
+            english: "focus left the panel",
+            russian: "фокус ушёл из панели",
+            german: "Panel hat den Fokus verloren",
+            french: "perte du focus du panneau",
+            chinese: "面板失去焦点",
+            japanese: "パネルからフォーカスが移動");
+        Translate(
+            key: "diag.reason.OutsideClick",
+            english: "clicked outside",
+            russian: "клик вне панели",
+            german: "außerhalb geklickt",
+            french: "clic en dehors du panneau",
+            chinese: "点击了面板外部",
+            japanese: "パネル外をクリック");
+        Translate(
+            key: "diag.reason.Handoff",
+            english: "copy or paste",
+            russian: "копирование или вставка",
+            german: "Kopieren oder Einfügen",
+            french: "copie ou collage",
+            chinese: "复制或粘贴",
+            japanese: "コピーまたは貼り付け");
+        Translate(
+            key: "diag.reason.Stopping",
+            english: "app is shutting down",
+            russian: "приложение завершает работу",
+            german: "App wird beendet",
+            french: "fermeture de l’application",
+            chinese: "应用正在退出",
+            japanese: "アプリの終了中");
     }
 }

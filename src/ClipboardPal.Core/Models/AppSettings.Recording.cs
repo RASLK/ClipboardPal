@@ -14,6 +14,8 @@ public sealed partial class AppSettings
     }
 
     /// <summary>Accepts only the supported recording presets.</summary>
+    /// <param name="framesPerSecond">Requested frame rate in frames per second</param>
+    /// <returns>10 or 15 when requested, otherwise the default of 5</returns>
     public static int NormalizeRecordingRate(int framesPerSecond) => framesPerSecond switch
     {
         10 => 10,

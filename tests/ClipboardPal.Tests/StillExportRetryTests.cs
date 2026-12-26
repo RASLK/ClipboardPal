@@ -60,6 +60,7 @@ public sealed partial class CaptureWorkflowTests
         }, missingDestination: true);
 
     /// <summary>Escape drops a pending live save while shutdown waits for the read without restoring the host.</summary>
+    /// <param name="shutdown">Whether to cancel by shutting down the editor or use Escape and retry from the restored window</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

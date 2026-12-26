@@ -114,9 +114,12 @@ public partial class DiagnosticsWindow : Window
     /// Formats elapsed time in whole seconds for uptime and event timestamps
     /// </summary>
     /// <param name="uptime">Elapsed time to display</param>
+    /// <returns>Duration formatted in constant time-span notation with whole seconds</returns>
     private static string FormatUptime(TimeSpan uptime) => TimeSpan.FromSeconds((long)uptime.TotalSeconds).ToString("c");
 
     /// <summary>Maps the history persistence reading to a localized diagnostic status.</summary>
+    /// <param name="status">State reported by history persistence</param>
+    /// <returns>Localized description of the current history state</returns>
     private string HistoryStatus(HistoryPersistenceStatus status) => _l10n[status switch
     {
         HistoryPersistenceStatus.NotLoaded => "diag.history.notLoaded",
@@ -134,6 +137,7 @@ public partial class DiagnosticsWindow : Window
     /// Maps platform hook readiness to the localized status shown beside each shortcut
     /// </summary>
     /// <param name="status">Current registration state for a hotkey</param>
+    /// <returns>Localized shortcut readiness label, with an unknown label for an unrecognized status</returns>
     private string HotkeyStatus(DiagnosticHotkeyStatus status) => _l10n[status switch
     {
         DiagnosticHotkeyStatus.Ready => "diag.status.ready",
@@ -146,6 +150,7 @@ public partial class DiagnosticsWindow : Window
     /// Provides the localized description for each recorded diagnostic event kind
     /// </summary>
     /// <param name="kind">Event kind stored in the diagnostic journal</param>
+    /// <returns>Localized label for the recorded event category</returns>
     private string EventLabel(DiagnosticEventKind kind) => _l10n[kind switch
     {
         DiagnosticEventKind.UiDelayed => "diag.event.ui",
@@ -159,6 +164,7 @@ public partial class DiagnosticsWindow : Window
     /// Returns a display name for a known OCR backend without including machine-specific backend details
     /// </summary>
     /// <param name="engine">Backend identity reported by diagnostics</param>
+    /// <returns>Product name for the specified OCR engine</returns>
     private string EngineName(DiagnosticOcrEngine engine) => engine switch
     {
         DiagnosticOcrEngine.AppleVision => "Apple Vision",
@@ -172,6 +178,7 @@ public partial class DiagnosticsWindow : Window
     /// </summary>
     /// <param name="key">Translation key for the format string</param>
     /// <param name="args">Values substituted into the selected template</param>
+    /// <returns>Localized text with the supplied values formatted into the template</returns>
     private string Format(string key, params object[] args) => string.Format(_l10n[key], args);
 
     /// <summary>
@@ -203,8 +210,11 @@ public partial class DiagnosticsWindow : Window
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested)
             {
-                _ = probe.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                _ = probe.ContinueWith(
+                    continuationFunction: static task => _ = task.Exception,
+                    cancellationToken: CancellationToken.None,
+                    continuationOptions: TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    scheduler: TaskScheduler.Default);
                 throw;
             }
             request.Token.ThrowIfCancellationRequested();

@@ -24,7 +24,11 @@ public sealed partial class SearchTests
         try
         {
             await store.SaveAsync([first, latest]);
-            await using var model = await LoadModelAsync(store, new AppSettings(), platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: new AppSettings(),
+                platform: platform,
+                cancellationToken: timeout.Token);
 
             model.SearchText = "first";
             var oldResult = await platform.Posts.Reader.ReadAsync(timeout.Token);
@@ -63,7 +67,11 @@ public sealed partial class SearchTests
         try
         {
             await store.SaveAsync([new ClipItem { Type = ClipItemType.Text, Text = "first candidate" }]);
-            await using var model = await LoadModelAsync(store, new AppSettings(), platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: new AppSettings(),
+                platform: platform,
+                cancellationToken: timeout.Token);
 
             model.SearchText = "no matches";
             var staleResult = await platform.Posts.Reader.ReadAsync(timeout.Token);
@@ -95,7 +103,11 @@ public sealed partial class SearchTests
         {
             var item = new ClipItem { Type = ClipItemType.Text, Text = "searchable candidate" };
             await store.SaveAsync([item]);
-            await using var model = await LoadModelAsync(store, new AppSettings(), platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: new AppSettings(),
+                platform: platform,
+                cancellationToken: timeout.Token);
 
             platform.FailNextSnapshot();
             model.SearchText = "searchable";
@@ -130,7 +142,11 @@ public sealed partial class SearchTests
         try
         {
             await store.SaveAsync([unqueued, queued]);
-            await using var model = await LoadModelAsync(store, new AppSettings(), platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: new AppSettings(),
+                platform: platform,
+                cancellationToken: timeout.Token);
             model.Space = PanelSpace.Queue;
             var queuedCard = Assert.Single(model.FilteredItems);
             Assert.Equal(queued.Id, queuedCard.Id);
@@ -163,7 +179,11 @@ public sealed partial class SearchTests
         try
         {
             await store.SaveAsync([older]);
-            await using var model = await LoadModelAsync(store, new AppSettings { MoveRecentToTop = false }, platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: new AppSettings { MoveRecentToTop = false },
+                platform: platform,
+                cancellationToken: timeout.Token);
 
             model.SearchText = "archive";
             (await platform.Posts.Reader.ReadAsync(timeout.Token))();
@@ -218,7 +238,12 @@ public sealed partial class SearchTests
         {
             await store.SaveAsync(cards);
             var settings = new AppSettings { SearchUseRegex = true };
-            await using var model = await LoadModelAsync(store, settings, platform, timeout.Token, clock);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: settings,
+                platform: platform,
+                cancellationToken: timeout.Token,
+                clock: clock);
             model.Space = PanelSpace.Queue;
             model.SearchText = "^(a+)+$";
             (await platform.Posts.Reader.ReadAsync(timeout.Token))();
@@ -267,7 +292,11 @@ public sealed partial class SearchTests
             await File.WriteAllBytesAsync(image.ImagePath, [1], timeout.Token);
             await store.SaveAsync([older, otherApp, unpinned, hidden, text, image]);
             var settings = new AppSettings { HideExcludedAppHistory = true, ExcludedApps = "Hidden" };
-            await using var model = await LoadModelAsync(store, settings, platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: settings,
+                platform: platform,
+                cancellationToken: timeout.Token);
             Assert.Equal(new[] { "BROWSER", "EDITOR" }, model.GetSearchSources().Select(source => source.ToUpperInvariant()));
 
             model.SearchType = ClipItemType.Text;
@@ -339,11 +368,20 @@ public sealed partial class SearchTests
     /// <param name="platform">Fake that can delay completion and inject snapshot faults</param>
     /// <param name="cancellationToken">Token bounding the startup wait</param>
     /// <param name="clock">Optional monotonic time source for the aggregate regex budget.</param>
+    /// <returns>The initialized model after its history has loaded</returns>
     private static async Task<MainViewModel> LoadModelAsync(HistoryStore store, AppSettings settings,
         DeferredSearchPlatform platform, CancellationToken cancellationToken, TimeProvider? clock = null)
     {
-        var model = new MainViewModel(store, settings, new ClipQueueService(), platform, platform,
-            platform, platform, platform, new LocalizationService()) { RegexClock = clock ?? TimeProvider.System };
+        var model = new MainViewModel(
+            store: store,
+            settings: settings,
+            queue: new ClipQueueService(),
+            linkPreview: platform,
+            ocr: platform,
+            sound: platform,
+            tray: platform,
+            dispatcher: platform,
+            l10n: new LocalizationService()) { RegexClock = clock ?? TimeProvider.System };
         await model.HistoryLoaded.WaitAsync(cancellationToken);
         return model;
     }
@@ -356,6 +394,7 @@ public sealed partial class SearchTests
         public override long TimestampFrequency => 1_000;
 
         /// <summary>Charges each nonempty field five milliseconds of the query budget.</summary>
+        /// <returns>The advanced timestamp in milliseconds</returns>
         public override long GetTimestamp() => 5L * Interlocked.Increment(ref _steps);
     }
 
@@ -408,6 +447,7 @@ public sealed partial class SearchTests
         /// <summary>
         /// Treats the test caller as the UI thread
         /// </summary>
+        /// <returns>True for every test caller</returns>
         public bool CheckAccess() => true;
         /// <summary>
         /// Holds callbacks in a channel so the test controls their completion order
@@ -416,6 +456,7 @@ public sealed partial class SearchTests
         public void Post(Action action) => Posts.Writer.TryWrite(action);
 
         /// <summary>Lets a test hold search snapshot turns without delaying other UI work.</summary>
+        /// <param name="action">Snapshot action routed through the optional test-controlled dispatcher</param>
         public Task InvokeBackgroundAsync(Action action) => DispatchSnapshot?.Invoke(action) ?? InvokeAsync(action);
 
         /// <summary>

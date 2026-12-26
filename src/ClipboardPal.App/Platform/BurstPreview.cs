@@ -14,6 +14,12 @@ internal static class BurstPreview
     private const int MaxSourceSide = 8_192;
 
     /// <summary>Composites any marks before scaling and transfers ownership of the preview to the caller.</summary>
+    /// <param name="png">Original PNG bytes of the captured region</param>
+    /// <param name="marks">Optional editor marks recorded in viewport coordinates</param>
+    /// <param name="area">Capture geometry including the original pixel grid</param>
+    /// <param name="longestSide">Maximum preview dimension in pixels</param>
+    /// <param name="token">Cancels work when the session closes</param>
+    /// <returns>A display bitmap owned by the caller</returns>
     internal static Bitmap Create(byte[] png, SKPicture? marks, CaptureArea area, int longestSide, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(longestSide);
@@ -42,6 +48,8 @@ internal static class BurstPreview
     }
 
     /// <summary>Checks PNG metadata before either native pixel decode can allocate a source-sized buffer.</summary>
+    /// <param name="png">Original PNG bytes of the captured region</param>
+    /// <returns>The supported operations for the decoded image size</returns>
     internal static BurstFrameSupport GetSupport(byte[] png)
     {
         using var codec = CaptureExport.OpenPng(png);

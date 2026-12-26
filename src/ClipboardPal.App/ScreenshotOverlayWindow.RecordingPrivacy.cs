@@ -27,6 +27,7 @@ public partial class ScreenshotOverlayWindow
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows ?? Array.Empty<Window>();
 
     /// <summary>Preserves the editor when an already open app window blocks a new recording or burst.</summary>
+    /// <returns>True when no other visible application window blocks recording or burst capture</returns>
     private bool CanStartPrivateRecording()
     {
         if (RecordingWindows().Any(IsOtherVisibleAppWindow))
@@ -70,11 +71,15 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Excludes the editor host and the session controls that are placed outside the recorded pixels.</summary>
+    /// <param name="window">Application window being checked for possible exposure</param>
+    /// <returns>True when the window is visible, is not minimized and is neither this editor's desktop host nor a recording indicator</returns>
     private bool IsOtherVisibleAppWindow(Window window) =>
         !ReferenceEquals(window, _desktopWindow) && window.Content is not RecordingCountdownView &&
         window.IsVisible && window.WindowState != WindowState.Minimized;
 
     /// <summary>Checks privacy and display identity before pixels are read or accepted by the encoder.</summary>
+    /// <param name="area">Capture area whose display geometry must still match</param>
+    /// <param name="windowAppeared">Whether another application window became visible during the sample</param>
     private void EnsurePrivateLiveRead(CaptureArea area, bool windowAppeared = false)
     {
         if (windowAppeared || RecordingWindows().Any(IsOtherVisibleAppWindow))
@@ -92,6 +97,7 @@ public partial class ScreenshotOverlayWindow
         private readonly IDisposable _state;
 
         /// <summary>Subscribes on the dispatcher before a frame can reach the desktop capture service.</summary>
+        /// <param name="isVisible">Predicate that identifies other application windows whose visibility makes the sample unsafe</param>
         internal RecordingWindowObservation(Func<Window, bool> isVisible)
         {
             _opened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => Observe(window));

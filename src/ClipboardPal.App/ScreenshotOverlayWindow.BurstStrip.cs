@@ -11,6 +11,8 @@ public partial class ScreenshotOverlayWindow
     private Task _stripCleanup = Task.CompletedTask;
 
     /// <summary>Open the completed series in the current host without taking focus from a different application.</summary>
+    /// <param name="sender">Control that raised the command</param>
+    /// <param name="e">Routed button event</param>
     private void OpenBurstStrip_Click(object? sender, RoutedEventArgs e)
     {
         if (_finished || _strip is not null || !_stripCleanup.IsCompleted || !_frameChange.IsCompleted ||
@@ -29,14 +31,30 @@ public partial class ScreenshotOverlayWindow
                 return;
             }
             var marks = AnnotationLayer.Children.Count > 0 ? CaptureRenderer.RecordAnnotations(AnnotationLayer) : null;
-            var session = new BurstStripSession(view, _burstFrames, area, marks, _shutdown.Token);
+            var session = new BurstStripSession(
+                view: view,
+                frames: _burstFrames,
+                area: area,
+                marks: marks,
+                shutdown: _shutdown.Token);
             _strip = session;
             var selected = (int)Math.Round(RecentSlider.Value);
-            BurstStripHost.Margin = BurstProgressCard.Margin = new Thickness(12, SafeTopInset + 12, 12, 12);
+            BurstStripHost.Margin = BurstProgressCard.Margin = new Thickness(
+                left: 12,
+                top: SafeTopInset + 12,
+                right: 12,
+                bottom: 12);
             Surface.IsEnabled = false;
             BurstStripLayer.IsVisible = true;
-            view.Begin(_l10n, _burstFrames, selected, RecordingFormat, _mp4Path() is not null,
-                (int)RecordingQuality.Value, _burstInterrupted, askDestination: string.IsNullOrWhiteSpace(_destination));
+            view.Begin(
+                loc: _l10n,
+                frames: _burstFrames,
+                selected: selected,
+                format: RecordingFormat,
+                mp4Available: _mp4Path() is not null,
+                quality: (int)RecordingQuality.Value,
+                interrupted: _burstInterrupted,
+                askDestination: string.IsNullOrWhiteSpace(_destination));
             view.FocusCurrent();
             session.RequestPreview(selected);
         }
@@ -48,6 +66,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Defer construction of the range picker until the first explicit request for thumbnails.</summary>
+    /// <returns>A range picker wired to the current editor</returns>
     private BurstStripView CreateStripView()
     {
         var view = new BurstStripView();
@@ -61,6 +80,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Use the same preference and availability checks as the recording menu.</summary>
+    /// <param name="format">Format selected for the marked range</param>
     private void ChooseStripFormat(string format)
     {
         var button = format switch
@@ -124,6 +144,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Do not allow another strip to queue more full-size work while a cancelled decode drains.</summary>
+    /// <param name="session">Detached strip whose workers must finish before the next strip opens</param>
     private async Task ReleaseStripAsync(BurstStripSession session)
     {
         await session.DisposeAsync();
@@ -131,6 +152,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Keep frames, marks and range available after a cancelled file operation.</summary>
+    /// <param name="sender">Control that raised the command</param>
+    /// <param name="e">Routed button event</param>
     private void CancelBurstExport_Click(object? sender, RoutedEventArgs e) => _strip?.Saving?.Cancel();
 
     /// <summary>Reserve one writer before the first asynchronous boundary, including keyboard repeats.</summary>
@@ -150,6 +173,8 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Encode the in-memory range serially with previews. Only a committed file ends editing.</summary>
+    /// <param name="session">Owner of the frozen range and its annotations</param>
+    /// <param name="saving">Cancellation source reserved for the active writer</param>
     private async Task ExportStripAsync(BurstStripSession session, CancellationTokenSource saving)
     {
         var view = session.View;
@@ -167,15 +192,29 @@ public partial class ScreenshotOverlayWindow
             token.ThrowIfCancellationRequested();
             var path = format == "MP4" ? _mp4Path() : null;
             await using var stream = CaptureDestination.OpenRecording();
-            var preview = await Task.Run(() => BurstExport.WriteAsync(stream, session.Frames, first, last,
-                session.Render, quality, format, path, token), token);
+            var preview = await Task.Run(() => BurstExport.WriteAsync(
+                output: stream,
+                frames: session.Frames,
+                first: first,
+                last: last,
+                render: session.Render,
+                quality: quality,
+                format: format,
+                ffmpegPath: path,
+                token: token), token);
             token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(_destination))
             {
                 HideCaptureHost();
                 hidden = true;
             }
-            published = await SaveExportAsync(stream, preview, format.ToLowerInvariant(), _destination, true, token);
+            published = await SaveExportAsync(
+                source: stream,
+                png: preview,
+                extension: format.ToLowerInvariant(),
+                folder: _destination,
+                animation: true,
+                token: token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -214,6 +253,7 @@ public partial class ScreenshotOverlayWindow
     }
 
     /// <summary>Finish only after publication, so dismissal of the picker never discards the captured series.</summary>
+    /// <param name="hidden">Whether the capture host is already hidden</param>
     private void CompleteStripExport(bool hidden)
     {
         _finished = true;

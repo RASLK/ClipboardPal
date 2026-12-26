@@ -108,6 +108,15 @@ public sealed partial class MainViewModel : ObservableObject
     public event Action<ClipItem>? PasteRequested;
 
     /// <summary>Creates the panel model and starts loading history without blocking its caller.</summary>
+    /// <param name="store">Store that loads and persists the profile's clip history</param>
+    /// <param name="settings">Live application preferences observed by the panel</param>
+    /// <param name="queue">Service that owns the main queue and stored slot order</param>
+    /// <param name="linkPreview">Link metadata provider used during enrichment when enabled</param>
+    /// <param name="ocr">Recognizer used for searchable image text</param>
+    /// <param name="sound">Service that plays the configured copy feedback</param>
+    /// <param name="tray">Service for tray visibility and copy feedback</param>
+    /// <param name="dispatcher">Dispatcher that owns publication of background results</param>
+    /// <param name="l10n">Provider for localized labels and search terms</param>
     public MainViewModel(
         HistoryStore store,
         AppSettings settings,
@@ -140,6 +149,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// History is loaded off the UI thread so a large/slow history file doesn't freeze the
     /// window on launch; the panel is usable (empty) immediately and populates moments later.
     /// </summary>
+    /// <param name="cancellationToken">Lifetime token for loading history and starting maintenance</param>
     private async Task InitializeAsync(CancellationToken cancellationToken)
     {
         var loaded = await LoadHistoryAsync(cancellationToken).ConfigureAwait(true);
@@ -200,6 +210,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Refreshes panel results and counts when the live history changes.</summary>
+    /// <param name="sender">History collection that raised the event</param>
+    /// <param name="e">Change to use when removing stale rows from a hidden result page</param>
     private void HistoryItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         InvalidateQueueItems();
@@ -210,6 +222,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Refreshes the header count and releases removed trash cards from the hidden page.</summary>
+    /// <param name="sender">Trash collection that raised the event</param>
+    /// <param name="e">Change to use when removing retired rows from a hidden result page</param>
     private void TrashItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         RemoveHiddenSearchResults(e);
@@ -278,6 +292,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Applies a changed setting to card display, retention, search or tray visibility.</summary>
+    /// <param name="sender">Settings source that raised the event</param>
+    /// <param name="e">Property name identifying which settings behavior to refresh</param>
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
@@ -344,6 +360,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Observes changes that affect persistence or search, including on restored clips.</summary>
+    /// <param name="item">Clip whose searchable fields and persistence changes should be observed</param>
     private void Attach(ClipItem item)
     {
         // A restored item can revisit the trash more than once.
@@ -352,6 +369,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Schedules persistence and invalidates search when searchable clip fields change.</summary>
+    /// <param name="sender">Clip that raised the property change</param>
+    /// <param name="e">Property name checked for persistence and search relevance</param>
     private void OnClipChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ClipItem.Title) or nameof(ClipItem.IsPinned) or nameof(ClipItem.OcrText) or nameof(ClipItem.FullImageOcrText))
@@ -364,6 +383,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Refreshes tab state, labels and results for the newly selected clip space.</summary>
+    /// <param name="oldValue">Space being left, whose search inputs should be saved</param>
+    /// <param name="newValue">Space being entered, whose search inputs should be restored</param>
     partial void OnSpaceChanged(PanelSpace oldValue, PanelSpace newValue)
     {
         InvalidateFieldContext();
@@ -377,19 +398,30 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Notifies dependent header and empty-state bindings when query or result state changes.</summary>
+    /// <param name="e">Change forwarded to the base model and checked for affected bindings</param>
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
         if (e.PropertyName is nameof(SearchSource) or nameof(SearchType) or nameof(SearchTodayOnly) or nameof(SearchPinnedOnly))
+        {
             OnPropertyChanged(nameof(HasFilters));
+        }
         if (e.PropertyName is nameof(SearchText) or nameof(HasFilters))
+        {
             OnPropertyChanged(nameof(HasQuery));
+        }
         if (e.PropertyName is nameof(HasQuery) or nameof(SearchHasError))
+        {
             OnPropertyChanged(nameof(EmptyMessage));
+        }
         if (e.PropertyName == nameof(IsSearching))
+        {
             OnPropertyChanged(nameof(IsEmpty));
+        }
         if (e.PropertyName is nameof(HasQuery) or nameof(IsEmpty) or nameof(SpaceCount))
+        {
             OnPropertyChanged(nameof(ResultCount));
+        }
     }
 
     /// <summary>Clears structured search filters while retaining the query and its collection scope.</summary>
@@ -398,11 +430,22 @@ public sealed partial class MainViewModel : ObservableObject
         ApplySearchInputs(SpaceSearchInputs.Empty with { Text = SearchText, Collection = _searchInputs.Collection });
 
     /// <summary>Shows or clears slot digits to reflect whether the quick-select modifiers are held.</summary>
+    /// <param name="active">Whether the quick-select modifiers are currently active</param>
     public void SetQuickSelectActive(bool active)
     {
-        if (_quickSelectActive == active) return;
+        if (_quickSelectActive == active)
+        {
+            return;
+        }
         _quickSelectActive = active;
-        if (active) AssignSlots(); else ClearSlots();
+        if (active)
+        {
+            AssignSlots();
+        }
+        else
+        {
+            ClearSlots();
+        }
     }
 
     /// <summary>Assigns digits to the first ten clips in the current result order.</summary>
@@ -425,6 +468,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Finds the displayed clip assigned to the requested quick-select digit.</summary>
+    /// <param name="slot">Slot number to find, normally 1 through 10</param>
+    /// <returns>The first displayed clip with the requested slot number, or null if absent</returns>
     public ClipItem? ItemFromSlot(int slot) =>
         FilteredItems.FirstOrDefault(i => i.SlotNumber == slot);
 
@@ -432,9 +477,11 @@ public sealed partial class MainViewModel : ObservableObject
     public ClipItem? SelectedClip => FilteredItems.FirstOrDefault(static i => i.IsSelected);
 
     /// <summary>Returns the selected result or falls back to the first visible clip.</summary>
+    /// <returns>The selected clip, the first visible clip if there is no selection, or null for an empty page</returns>
     public ClipItem? SelectedOrFirst() => SelectedClip ?? FilteredItems.FirstOrDefault();
 
     /// <summary>Applies selection to exactly one result, or clears it if the index is outside the result list.</summary>
+    /// <param name="index">Zero-based result index, or an out-of-range value to clear selection</param>
     public void SelectIndex(int index)
     {
         _pendingUndoSelectionId = null;
@@ -463,36 +510,49 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearSearch() => SearchText = string.Empty;
 
     /// <summary>Selects one specific clip — the quick-slot path knows the item, not its row.</summary>
+    /// <param name="item">Clip reference to select if it appears in the current page</param>
     public void SelectItem(ClipItem item)
     {
         var index = FilteredItems.IndexOf(item);
         if (index >= 0)
+        {
             SelectIndex(index);
+        }
     }
 
     /// <summary>Selects the latest entry at the front of the current list when opening the panel.</summary>
     public void SelectLast()
     {
-        if (FilteredItems.Count == 0) return;
+        if (FilteredItems.Count == 0)
+        {
+            return;
+        }
         SelectIndex(0);
     }
 
     /// <summary>Returns the selected card index or -1 when no result is selected.</summary>
+    /// <returns>Zero-based index of the first selected card, or -1 if there is no selection</returns>
     public int SelectedIndex()
     {
         for (var i = 0; i < FilteredItems.Count; i++)
         {
             if (FilteredItems[i].IsSelected)
+            {
                 return i;
+            }
         }
         return -1;
     }
 
     /// <summary>Arrow-key navigation across cards — the panel's only keyboard-driven way to pick
     /// an item beyond the first, before this existed.</summary>
+    /// <param name="delta">Signed offset from the current selection, clamped to the result bounds</param>
     public void MoveSelection(int delta)
     {
-        if (FilteredItems.Count == 0) return;
+        if (FilteredItems.Count == 0)
+        {
+            return;
+        }
         var current = SelectedIndex();
         var next = current < 0 ? 0 : Math.Clamp(current + delta, 0, FilteredItems.Count - 1);
         SelectIndex(next);
@@ -501,13 +561,19 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Selects the first result for the Home key.</summary>
     public void SelectFirst()
     {
-        if (FilteredItems.Count > 0) SelectIndex(0);
+        if (FilteredItems.Count > 0)
+        {
+            SelectIndex(0);
+        }
     }
 
     /// <summary>Selects the last result for the End key.</summary>
     public void SelectLastInFilter()
     {
-        if (FilteredItems.Count > 0) SelectIndex(FilteredItems.Count - 1);
+        if (FilteredItems.Count > 0)
+        {
+            SelectIndex(FilteredItems.Count - 1);
+        }
     }
 
     // ----- Quick mode -----
@@ -527,6 +593,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Returns the quick-mode target only while its result remains selected and current.</summary>
+    /// <returns>The selected quick-mode clip while it remains displayed and search is idle, or null otherwise</returns>
     public ClipItem? QuickModeCurrent()
     {
         return !IsSearching && _quickModeItem is { IsSelected: true } item && FilteredItems.Contains(item)
@@ -539,19 +606,27 @@ public sealed partial class MainViewModel : ObservableObject
     // ----- Capture -----
 
     /// <summary>Applies capture settings, then updates a duplicate or archives a new clip and starts enrichment.</summary>
+    /// <param name="item">New clipboard or screen capture to admit to history</param>
+    /// <param name="archiveRecognizedText">Whether to archive recognized image text as a separate card</param>
     public void AddCaptured(ClipItem item, bool archiveRecognizedText = false) =>
         AddCapture(item, archiveRecognizedText, confirmedText: false);
 
     /// <summary>Archives the literal plain text explicitly approved in the editor, including code that resembles HTML.</summary>
+    /// <param name="item">Text clip containing the literal content approved in the editor</param>
     internal void AddConfirmedText(ClipItem item) => AddCapture(item, archiveRecognizedText: false, confirmedText: true);
 
     /// <summary>Enforces monitoring, privacy, startup ordering and deduplication for every capture source.</summary>
+    /// <param name="item">Captured clip to gate and normalize before admission</param>
+    /// <param name="archiveRecognizedText">Whether to archive image OCR text as a separate clip</param>
+    /// <param name="confirmedText">Whether explicit text approval bypasses automatic HTML conversion</param>
     private void AddCapture(ClipItem item, bool archiveRecognizedText, bool confirmedText)
     {
         if (!_settings.ClipboardMonitoringEnabled || _settings.Privacy.IsPaused)
         {
             if (item.Type == ClipItemType.Image)
+            {
                 HistoryStore.DeleteImage(item);
+            }
             return;
         }
 
@@ -573,6 +648,9 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Admits a capture whose privacy and normalization decisions have already been made.</summary>
+    /// <param name="item">Capture already accepted by privacy and normalization checks</param>
+    /// <param name="archiveRecognizedText">Whether to archive recognized image text separately, including from an existing duplicate</param>
+    /// <param name="delayed">Whether a held capture must be merged by timestamp without superseding newer use</param>
     private void AddAcceptedCapture(ClipItem item, bool archiveRecognizedText, bool delayed = false)
     {
         if (!_settings.SaveDuplicates)
@@ -602,7 +680,9 @@ public sealed partial class MainViewModel : ObservableObject
                     }
                 }
                 if (item.Type == ClipItemType.Image)
+                {
                     HistoryStore.DeleteImage(item);
+                }
                 ScheduleSave();
                 RefreshFilter();
                 if (archiveRecognizedText)
@@ -630,11 +710,17 @@ public sealed partial class MainViewModel : ObservableObject
 
         Attach(item);
         if (delayed)
+        {
             Items.Insert(DelayedCaptureIndex(item), item);
+        }
         else if (_settings.MoveRecentToTop)
+        {
             Items.Insert(FirstUnpinnedIndex(), item);
+        }
         else
+        {
             Items.Add(item);
+        }
 
         TrimOverflow();
         ScheduleSave();
@@ -646,6 +732,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Archives nonempty text recognized from a screenshot as a separate text clip.</summary>
+    /// <param name="recognized">Recognized text to trim and archive if nonblank</param>
     private void AddRecognizedText(string? recognized)
     {
         if (string.IsNullOrWhiteSpace(recognized))
@@ -667,12 +754,17 @@ public sealed partial class MainViewModel : ObservableObject
     private void OnCapturedFeedback()
     {
         if (_settings.PlaySoundOnCopy)
+        {
             _sound.PlayCopySound(_settings.CopySound);
+        }
         if (_settings.AnimateTrayOnCopy)
+        {
             _tray.AnimateCopy();
+        }
     }
 
     /// <summary>Finds optional link metadata and indexes image text for a captured clip.</summary>
+    /// <param name="item">Accepted clip whose URL metadata or image text should be enriched</param>
     private async Task EnrichAsync(ClipItem item)
     {
         try
@@ -699,7 +791,9 @@ public sealed partial class MainViewModel : ObservableObject
                                 item.LinkPreviewTitle = preview.Title;
                                 item.LinkPreviewDescription = preview.Description;
                                 if (string.IsNullOrWhiteSpace(item.Title))
+                                {
                                     item.Title = preview.Title;
+                                }
                                 ScheduleSave();
                                 RefreshFilter();
                             });
@@ -724,12 +818,16 @@ public sealed partial class MainViewModel : ObservableObject
     /// Every captured picture is recognized right away — search and paste-as-text then work on
     /// its contents without any setting to remember.
     /// </summary>
+    /// <param name="item">Image card to claim for indexing if an image path exists and OCR has not started</param>
+    /// <param name="cancellationToken">Cancellation token for recognition and its pending publication</param>
     private async Task RecognizeImageAsync(ClipItem item, CancellationToken cancellationToken)
     {
         // OcrStatus is already set when the clip arrives from region recognition — that pass
         // has run, and repeating it would only overwrite the result with the same work.
         if (item.Type != ClipItemType.Image || item.OcrStatus != OcrStatus.None || item.ImagePath is null)
+        {
             return;
+        }
 
         // Claim the card before yielding so a duplicate, restore or backlog pass cannot
         // enqueue the same picture again. Manual region OCR may take over later.
@@ -745,15 +843,21 @@ public sealed partial class MainViewModel : ObservableObject
                 if (cancellationToken.IsCancellationRequested)
                 {
                     if (item.OcrGeneration == generation)
+                    {
                         item.OcrStatus = OcrStatus.None;
+                    }
                     return;
                 }
                 if (item.OcrGeneration != generation)
                 {
                     if (result.Outcome is OcrOutcome.Success or OcrOutcome.NoText)
+                    {
                         item.FullImageOcrText = recognized ?? string.Empty;
+                    }
                     if (archiveText && Items.Contains(item))
+                    {
                         AddRecognizedText(recognized);
+                    }
                     return;
                 }
                 if (!string.IsNullOrWhiteSpace(recognized))
@@ -791,7 +895,9 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 _archiveRecognizedText.Remove(item);
                 if (item.OcrGeneration == generation)
+                {
                     item.OcrStatus = OcrStatus.None;
+                }
             });
         }
         catch (Exception ex)
@@ -801,7 +907,9 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 _archiveRecognizedText.Remove(item);
                 if (item.OcrGeneration != generation || item.OcrStatus != OcrStatus.Running)
+                {
                     return;
+                }
                 item.OcrStatus = OcrStatus.Failed;
                 item.OcrError = ex.Message;
             });
@@ -812,6 +920,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// Recognizes images that predate always-on OCR (their OcrText is still null) so search
     /// covers them too. Keep the next card's status and membership check on the UI thread.
     /// </summary>
+    /// <param name="cancellationToken">Cancellation token for the remaining backlog and active recognition</param>
     private async Task OcrBacklogAsync(CancellationToken cancellationToken)
     {
         var backlog = Items
@@ -824,13 +933,18 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var item in backlog)
         {
             if (cancellationToken.IsCancellationRequested)
+            {
                 return;
+            }
             if (!item.IsInTrash && Items.Contains(item))
+            {
                 await RecognizeImageAsync(item, cancellationToken).ConfigureAwait(true);
+            }
         }
     }
 
     /// <summary>Restores a trashed clip or requests paste of a live clip without reordering it first.</summary>
+    /// <param name="item">Clip to activate from the panel, including restoring it if it is in trash</param>
     public void RequestPaste(ClipItem item)
     {
         // Activating a trashed clip from any path (click, Enter, quick slot) restores it —
@@ -847,12 +961,15 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Updates a successfully used clip and saves any resulting history changes.</summary>
+    /// <param name="item">Clip whose timestamp should advance after delivery succeeded</param>
     public void MarkUsed(ClipItem item)
     {
         var previousDay = item.CreatedAt.Date;
         item.CreatedAt = DateTime.Now;
         if (_settings.MoveRecentToTop)
+        {
             MoveToTop(item);
+        }
         if (previousDay != item.CreatedAt.Date)
         {
             // Pasting can change date eligibility even when the item stays in place.
@@ -863,6 +980,9 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Returns the clip or recognized text with plain-text conversion for the matching actions.</summary>
+    /// <param name="item">Clip providing its own text or recognized image text</param>
+    /// <param name="action">Requested action that determines whether to convert the text to plain text</param>
+    /// <returns>The original or converted text for the requested action, possibly null</returns>
     public string? TextForAction(ClipItem item, ClipAction action)
     {
         var raw = item.Text ?? item.OcrText;
@@ -872,6 +992,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Removes the clip from the queue or applies history deletion in the active space.</summary>
+    /// <param name="item">Card from the active page, or null when no card was supplied</param>
     [RelayCommand]
     private void Delete(ClipItem? item)
     {
@@ -905,6 +1026,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Removes the clip from the queue and moves it to trash or retires it permanently.</summary>
+    /// <param name="item">Card to remove from queue and either trash or retire according to its current state</param>
     private void DeleteCore(ClipItem item)
     {
         // Retention can permanently retire a named member while its clipboard write is pending.
@@ -939,6 +1061,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Returns a clip from trash to history and starts indexing if its image was never recognized.</summary>
+    /// <param name="item">Trashed card to restore if it still belongs to the trash list</param>
     [RelayCommand]
     private void Restore(ClipItem? item)
     {
@@ -958,14 +1081,20 @@ public sealed partial class MainViewModel : ObservableObject
         // The startup backlog only walks live history, so a picture that predates always-on
         // OCR and spent that time in the trash would never become searchable.
         if (item.Type == ClipItemType.Image && item.OcrText is null && item.ImagePath is not null)
+        {
             _ = RecognizeImageAsync(item, _cts.Token);
+        }
     }
 
     /// <summary>Updates the pinned state and reorders the live history accordingly.</summary>
+    /// <param name="item">Live card whose pinned state should be toggled</param>
     [RelayCommand]
     private void TogglePin(ClipItem? item)
     {
-        if (item is null || item.IsInTrash) return;
+        if (item is null || item.IsInTrash)
+        {
+            return;
+        }
         item.IsPinned = !item.IsPinned;
         MoveToTop(item);
         ScheduleSave();
@@ -973,14 +1102,19 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Starts title editing for the specified card.</summary>
+    /// <param name="item">Card whose title editor should open, if supplied</param>
     [RelayCommand]
     private void Rename(ClipItem? item) => item?.BeginEdit();
 
     /// <summary>Stages or unstages a live clip for sequential paste.</summary>
+    /// <param name="item">Live card to toggle in the main queue when no named queue is active</param>
     [RelayCommand]
     private void ToggleQueue(ClipItem? item)
     {
-        if (item is null || item.IsInTrash || IsNamedQueueSpace) return;
+        if (item is null || item.IsInTrash || IsNamedQueueSpace)
+        {
+            return;
+        }
         // The card toggle always stages into the default queue. Show that queue
         // on the next visit so an explicit addition is not hidden behind a named list.
         LeaveNamedQueue();
@@ -988,6 +1122,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Completes an already posted paste from the default queue, even after the tab changed.</summary>
+    /// <param name="item">Clip delivered from the main queue whose membership should be consumed</param>
     public void ConsumeFromQueue(ClipItem item)
     {
         if (!_queue.Remove(item))
@@ -997,6 +1132,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Switches the panel to the requested history, queue or trash space.</summary>
+    /// <param name="space">Requested space, or the current space to leave its named scope</param>
     [RelayCommand]
     private void SetSpace(PanelSpace space)
     {
@@ -1045,6 +1181,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Shows a transient message with an optional action (e.g. "Cleared 5 — Undo"),
     /// replacing whatever toast is currently showing.</summary>
+    /// <param name="message">Localized message to display</param>
+    /// <param name="actionText">Optional label for the toast action</param>
+    /// <param name="action">Optional callback for the toast action</param>
+    /// <param name="duration">Time until the toast is dismissed automatically</param>
     public void ShowToast(string message, string? actionText, Action? action, TimeSpan duration)
     {
         CancelToastTimer();
@@ -1059,6 +1199,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Dismisses a toast only if its own timer is still active after the delay.</summary>
+    /// <param name="duration">Time to keep this toast visible</param>
+    /// <param name="cancellationToken">Token canceled when this toast is replaced or dismissed</param>
     private async Task DismissToastAfterAsync(TimeSpan duration, CancellationToken cancellationToken)
     {
         try
@@ -1139,6 +1281,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Schedules retention on the panel dispatcher until shutdown cancels the timer.</summary>
+    /// <param name="cancellationToken">Lifetime token that ends the periodic retention loop</param>
     private async Task RetentionLoopAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
@@ -1151,17 +1294,29 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Moves a live clip to the front of its pinned or unpinned section.</summary>
+    /// <param name="item">Live card to reposition within its pinned or unpinned section</param>
+    /// <param name="delayed">Whether to calculate placement using the held capture timestamp</param>
     private void MoveToTop(ClipItem item, bool delayed = false)
     {
         var oldIndex = Items.IndexOf(item);
-        if (oldIndex < 0) return;
+        if (oldIndex < 0)
+        {
+            return;
+        }
         var newIndex = delayed ? DelayedCaptureIndex(item) : item.IsPinned ? 0 : FirstUnpinnedIndex();
-        if (oldIndex < newIndex) newIndex--;
+        if (oldIndex < newIndex)
+        {
+            newIndex--;
+        }
         if (oldIndex != newIndex)
+        {
             Items.Move(oldIndex, newIndex);
+        }
     }
 
     /// <summary>Merge a held capture into the recent prefix or appended suffix without reordering other cards.</summary>
+    /// <param name="item">Held capture whose timestamp and pinned state determine placement</param>
+    /// <returns>Insertion index that preserves the surrounding cards' order</returns>
     private int DelayedCaptureIndex(ClipItem item)
     {
         if (!_settings.MoveRecentToTop)
@@ -1184,12 +1339,15 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Returns the first insertion point after all currently pinned clips.</summary>
+    /// <returns>Index of the first unpinned clip, or the item count when the pinned section reaches the end</returns>
     private int FirstUnpinnedIndex()
     {
         for (var i = 0; i < Items.Count; i++)
         {
             if (!Items[i].IsPinned)
+            {
                 return i;
+            }
         }
         return Items.Count;
     }

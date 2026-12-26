@@ -9,6 +9,7 @@ namespace ClipboardPal.Tests;
 public sealed partial class SearchTests
 {
     /// <summary>Measures cold model searches against the same history at different snapshot densities.</summary>
+    /// <param name="scope">Snapshot case selecting full history, collection membership, or excluded sources</param>
     [Theory]
     [InlineData("history")]
     [InlineData("collection")]
@@ -24,7 +25,14 @@ public sealed partial class SearchTests
         const int historySize = 10_000;
         const int warmupCount = 8;
         const int sampleCount = 64;
-        var captureTime = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Local);
+        var captureTime = new DateTime(
+            year: 2026,
+            month: 1,
+            day: 1,
+            hour: 12,
+            minute: 0,
+            second: 0,
+            kind: DateTimeKind.Local);
         var clips = Enumerable.Range(0, historySize).Select(index => new ClipItem
         {
             Type = ClipItemType.Text,
@@ -46,14 +54,21 @@ public sealed partial class SearchTests
             _ => Array.Empty<Guid>()
         };
 
-        return WithSpaceSearchAsync(clips, settings, async (model, platform, token) =>
+        return WithSpaceSearchAsync(
+            items: clips,
+            settings: settings,
+            scenario: async (model, platform, token) =>
         {
             await PublishCurrentSearchAsync(model, platform, token);
             Assert.Equal(historySize, model.Items.Count);
             if (scope == "collection")
             {
                 var ids = members.Reverse().Select(clip => clip.Id).ToArray();
-                Assert.True(model.OpenCollection(new ClipList(Guid.NewGuid(), "Synthetic collection", ClipListKind.Collection, ids)));
+                Assert.True(model.OpenCollection(new ClipList(
+                    Id: Guid.NewGuid(),
+                    Name: "Synthetic collection",
+                    Kind: ClipListKind.Collection,
+                    ItemIds: ids)));
                 await PublishCurrentSearchAsync(model, platform, token);
             }
 
@@ -90,6 +105,7 @@ public sealed partial class SearchTests
             }
 
             await File.WriteAllLinesAsync(Path.Combine(directory, $"snapshot-{scope}.csv"), rows, token);
-        }, fixtureLimit: TimeSpan.FromSeconds(45));
+        },
+            fixtureLimit: TimeSpan.FromSeconds(45));
     }
 }

@@ -24,7 +24,9 @@ public sealed partial class PanelInteractionTests
             var store = new ClipListStore(path);
             var cards = SampleCards(4);
             var localization = new LocalizationService();
-            await WithPanelAsync(cards, async (window, model, _, platform, token) =>
+            await WithPanelAsync(
+                samples: cards,
+                test: async (window, model, _, platform, token) =>
             {
                 model.SelectIndex(2);
                 var selected = Assert.IsType<ClipItem>(model.SelectedClip);
@@ -78,7 +80,9 @@ public sealed partial class PanelInteractionTests
                 Assert.False(model.HasActiveCollection);
                 Assert.Equal(4, model.FilteredItems.Count);
                 Assert.Equal(localization["tip.delete"], model.DeleteTooltip);
-            }, localization: localization, collectionStore: store);
+            },
+                localization: localization,
+                collectionStore: store);
         }
         finally
         {
@@ -95,7 +99,11 @@ public sealed partial class PanelInteractionTests
         {
             var store = new ClipListStore(Path.Combine(folder.FullName, ClipListStore.FileName));
             var cards = SampleCards(3);
-            var list = new ClipList(Guid.NewGuid(), "Synthetic collection", ClipListKind.Collection, [cards[0].Id]);
+            var list = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Synthetic collection",
+                Kind: ClipListKind.Collection,
+                ItemIds: [cards[0].Id]);
             Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, list)).Status);
             await WithPanelAsync(cards, async (window, model, _, _, token) =>
             {
@@ -142,8 +150,16 @@ public sealed partial class PanelInteractionTests
             var first = model.Items[1];
             var second = model.Items[3];
             var third = model.Items[5];
-            var project = new ClipList(Guid.NewGuid(), "Project", ClipListKind.Collection, [second.Id, first.Id]);
-            var other = new ClipList(Guid.NewGuid(), "Other", ClipListKind.Collection, [third.Id]);
+            var project = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Project",
+                Kind: ClipListKind.Collection,
+                ItemIds: [second.Id, first.Id]);
+            var other = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Other",
+                Kind: ClipListKind.Collection,
+                ItemIds: [third.Id]);
             model.ToggleQueueCommand.Execute(first);
             model.Space = PanelSpace.Queue;
             model.SearchText = "001";
@@ -201,7 +217,11 @@ public sealed partial class PanelInteractionTests
             var store = new ClipListStore(Path.Combine(folder.FullName, ClipListStore.FileName));
             await WithPanelAsync(SampleCards(3), async (_, model, _, _, token) =>
             {
-                var old = new ClipList(Guid.NewGuid(), "Initial", ClipListKind.Collection, [model.Items[0].Id]);
+                var old = new ClipList(
+                    Id: Guid.NewGuid(),
+                    Name: "Initial",
+                    Kind: ClipListKind.Collection,
+                    ItemIds: [model.Items[0].Id]);
                 var newer = old with { Name = "Renamed", ItemIds = [model.Items[0].Id, model.Items[2].Id] };
                 Assert.Equal(ClipListStatus.Success, (await store.SaveAsync(null, old, token)).Status);
                 Assert.True(model.OpenCollection(old));
@@ -225,6 +245,9 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>A button closing a modal on key-down cannot turn a held Enter into a new paste in the owner.</summary>
+    /// <param name="button">Dialog control that closes the collection window on Enter</param>
+    /// <param name="modifiers">Modifiers applied to the synthetic Enter input</param>
+    /// <param name="physical">Main or numeric keypad Enter key used for the input</param>
     [Theory]
     [InlineData("CloseButton", RawInputModifiers.None, PhysicalKey.Enter)]
     [InlineData("OpenButton", RawInputModifiers.Shift, PhysicalKey.NumPadEnter)]
@@ -232,22 +255,38 @@ public sealed partial class PanelInteractionTests
         PhysicalKey physical)
     {
         var cards = SampleCards(2);
-        var store = new DelayedCollectionStore(new ClipList(Guid.NewGuid(), "Project", ClipListKind.Collection, [cards[0].Id]));
+        var store = new DelayedCollectionStore(new ClipList(
+            Id: Guid.NewGuid(),
+            Name: "Project",
+            Kind: ClipListKind.Collection,
+            ItemIds: [cards[0].Id]));
         await WithPanelAsync(cards, async (window, _, _, platform, token) =>
         {
             var showing = window.OpenClipCollectionsAsync();
             var dialog = Assert.IsType<ClipCollectionsWindow>(window.LibraryWindow);
             await WaitForCollectionControlAsync(dialog.FindControl<Button>("OpenButton")!, token);
             Assert.True(dialog.FindControl<Button>(button)!.Focus());
-            dialog.KeyPress(Key.Enter, modifiers, physical, null);
+            dialog.KeyPress(
+                key: Key.Enter,
+                modifiers: modifiers,
+                physicalKey: physical,
+                keySymbol: null);
             await showing.WaitAsync(token);
             await SettleLayoutAsync(window);
             Assert.True(SearchBox(window).IsFocused);
-            window.KeyPress(Key.Enter, modifiers, physical, null);
+            window.KeyPress(
+                key: Key.Enter,
+                modifiers: modifiers,
+                physicalKey: physical,
+                keySymbol: null);
             await SettleLayoutAsync(window);
             Assert.Empty(platform.CopiedText);
             Assert.Equal(0, platform.PasteCount);
-            window.KeyRelease(Key.Enter, modifiers, physical, null);
+            window.KeyRelease(
+                key: Key.Enter,
+                modifiers: modifiers,
+                physicalKey: physical,
+                keySymbol: null);
             Press(window, Key.Enter, physical);
             await platform.PasteCompleted.WaitAsync(token);
             Assert.Equal(1, platform.PasteCount);
@@ -256,6 +295,7 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>The palette's physical Enter cannot repeat inside a library or return as a new paste.</summary>
+    /// <param name="repeatTarget">Dialog control that receives the repeated Enter, or null to repeat in the owner after dismissal</param>
     [Theory]
     [InlineData("OpenButton")]
     [InlineData("CollectionsList")]
@@ -263,24 +303,44 @@ public sealed partial class PanelInteractionTests
     public async Task ClipCollectionPanelTransfersPaletteEnterAcrossBothWindows(string? repeatTarget)
     {
         var cards = SampleCards(2);
-        var store = new DelayedCollectionStore(new ClipList(Guid.NewGuid(), "Project", ClipListKind.Collection, [cards[0].Id]));
+        var store = new DelayedCollectionStore(new ClipList(
+            Id: Guid.NewGuid(),
+            Name: "Project",
+            Kind: ClipListKind.Collection,
+            ItemIds: [cards[0].Id]));
         await WithPanelAsync(cards, async (window, model, _, platform, token) =>
         {
-            Press(window, Key.K, PhysicalKey.K, RawInputModifiers.Control);
+            Press(
+                window: window,
+                key: Key.K,
+                physicalKey: PhysicalKey.K,
+                modifiers: RawInputModifiers.Control);
             window.KeyTextInput(model.Loc["clipList.title"]);
             var results = window.FindControl<ListBox>("PaletteResults")!;
             var command = results.Items.Cast<object>().ToList().FindIndex(entry =>
                 string.Equals(entry.ToString()?.Trim(), model.Loc["clipList.title"], StringComparison.Ordinal));
             Assert.True(command >= 0);
             results.SelectedIndex = command;
-            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyPress(
+                key: Key.Enter,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Enter,
+                keySymbol: null);
             var dialog = Assert.IsType<ClipCollectionsWindow>(window.LibraryWindow);
             await WaitForCollectionControlAsync(dialog.FindControl<Button>("OpenButton")!, token);
             if (repeatTarget is not null)
             {
                 Assert.True(dialog.FindControl<Control>(repeatTarget)!.Focus());
-                dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-                dialog.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                dialog.KeyPress(
+                    key: Key.Enter,
+                    modifiers: RawInputModifiers.None,
+                    physicalKey: PhysicalKey.Enter,
+                    keySymbol: null);
+                dialog.KeyRelease(
+                    key: Key.Enter,
+                    modifiers: RawInputModifiers.None,
+                    physicalKey: PhysicalKey.Enter,
+                    keySymbol: null);
                 Assert.True(dialog.IsVisible);
                 Assert.False(model.HasActiveCollection);
             }
@@ -309,7 +369,11 @@ public sealed partial class PanelInteractionTests
         SampleCards(2), async (_, model, _, _, token) =>
         {
             var item = model.Items[1];
-            var prior = new ClipList(Guid.NewGuid(), "Project", ClipListKind.Collection, [item.Id]);
+            var prior = new ClipList(
+                Id: Guid.NewGuid(),
+                Name: "Project",
+                Kind: ClipListKind.Collection,
+                ItemIds: [item.Id]);
             Assert.True(model.OpenCollection(prior));
             var delayed = new DelayedCollectionStore(prior);
             var removal = model.RemoveCollectionMemberAsync(item, delayed);
@@ -331,7 +395,11 @@ public sealed partial class PanelInteractionTests
     [Fact]
     public async Task ClipCollectionPanelDiscardsPasteTargetDuringDeferredClose()
     {
-        var delayed = new DelayedCollectionStore(new ClipList(Guid.NewGuid(), "Project", ClipListKind.Collection, []))
+        var delayed = new DelayedCollectionStore(new ClipList(
+            Id: Guid.NewGuid(),
+            Name: "Project",
+            Kind: ClipListKind.Collection,
+            ItemIds: []))
         {
             DelayRead = true
         };
@@ -363,6 +431,7 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Separates starting a file operation from committing it, without touching a profile.</summary>
+    /// <param name="initial">List definition returned before a replacement is committed</param>
     private sealed class DelayedCollectionStore(ClipList initial) : IClipListStore
     {
         private ClipList _list = initial;
@@ -372,6 +441,8 @@ public sealed partial class PanelInteractionTests
         internal bool DelayRead { get; init; }
 
         /// <summary>Optionally simulates an OS read that cannot be interrupted after dispatch.</summary>
+        /// <param name="cancellationToken">Caller token ignored by the simulated non-interruptible read</param>
+        /// <returns>The successful read and the current list definition</returns>
         public async Task<ClipListResult> LoadAsync(CancellationToken cancellationToken = default)
         {
             Reads++;
@@ -384,6 +455,10 @@ public sealed partial class PanelInteractionTests
         }
 
         /// <summary>Delays the membership commit until the test has attempted to read the library.</summary>
+        /// <param name="expected">List definition the caller observed before attempting the update</param>
+        /// <param name="replacement">List definition to publish once the held write is released</param>
+        /// <param name="cancellationToken">Cancellation token for the wait before committing</param>
+        /// <returns>The successful save and the replacement list definition</returns>
         public async Task<ClipListResult> SaveAsync(ClipList? expected, ClipList replacement,
             CancellationToken cancellationToken = default)
         {
@@ -395,6 +470,8 @@ public sealed partial class PanelInteractionTests
         }
 
         /// <summary>A membership action must never remove a whole definition.</summary>
+        /// <param name="expected">List definition supplied by an unexpected deletion</param>
+        /// <param name="cancellationToken">Cancellation token supplied by an unexpected deletion</param>
         public Task<ClipListResult> DeleteAsync(ClipList expected, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Unexpected list deletion.");
     }

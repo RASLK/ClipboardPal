@@ -93,6 +93,7 @@ public sealed partial class SearchTests
     }
 
     /// <summary>Clears text in every space at the next opening and retains filters only when requested.</summary>
+    /// <param name="rememberPosition">Whether reopening should retain the previous structured filters</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -217,6 +218,10 @@ public sealed partial class SearchTests
     }
 
     /// <summary>Runs a search scenario with a synthetic history in the shared isolated profile.</summary>
+    /// <param name="items">Synthetic clips stored before the model is loaded</param>
+    /// <param name="settings">Settings used to initialize the model</param>
+    /// <param name="scenario">Test callback receiving the loaded model, fake dispatcher and fixture cancellation token</param>
+    /// <param name="fixtureLimit">Optional fixture timeout replacing the five-second default</param>
     private static async Task WithSpaceSearchAsync(ClipItem[] items, AppSettings settings,
         Func<MainViewModel, DeferredSearchPlatform, CancellationToken, Task> scenario, TimeSpan? fixtureLimit = null)
     {
@@ -227,7 +232,11 @@ public sealed partial class SearchTests
         try
         {
             await store.SaveAsync(items);
-            await using var model = await LoadModelAsync(store, settings, platform, timeout.Token);
+            await using var model = await LoadModelAsync(
+                store: store,
+                settings: settings,
+                platform: platform,
+                cancellationToken: timeout.Token);
             await scenario(model, platform, timeout.Token);
         }
         finally
@@ -237,6 +246,9 @@ public sealed partial class SearchTests
     }
 
     /// <summary>Releases dispatcher callbacks until the current search settles.</summary>
+    /// <param name="model">Model whose current search must finish</param>
+    /// <param name="platform">Fake dispatcher holding pending publication callbacks</param>
+    /// <param name="token">Cancellation token bounding the wait for callbacks</param>
     private static async Task PublishCurrentSearchAsync(MainViewModel model, DeferredSearchPlatform platform,
         CancellationToken token)
     {

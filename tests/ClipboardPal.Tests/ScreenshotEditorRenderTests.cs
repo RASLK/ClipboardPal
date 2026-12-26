@@ -21,7 +21,12 @@ public sealed partial class ScreenshotEditorTests
             var text = new LocalizationService();
             text.SetLanguage(UiLanguage.Russian);
             var settings = new AppSettings { ReducePanelMotion = true, ScreenshotTiming = ScreenshotTiming.Frozen };
-            var editor = new ScreenshotOverlayWindow(null!, text, null!, settings, null!);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: text,
+                saveService: null!,
+                settings: settings,
+                feedback: null!);
             editor.ConfigureFrameBar();
             using var background = DrawEditorFixture();
             var preview = editor.GetControl<Image>("FrozenFrame");
@@ -59,6 +64,8 @@ public sealed partial class ScreenshotEditorTests
     }
 
     /// <summary>Checks that headless rendering includes the whole editor and optionally writes the requested fixture PNG.</summary>
+    /// <param name="window">Headless window containing the laid-out editor</param>
+    /// <param name="name">Goal name used in the optional fixture PNG filename</param>
     private static void RenderGoal(Window window, string name)
     {
         window.MouseMove(new Point(18, 730));
@@ -73,6 +80,7 @@ public sealed partial class ScreenshotEditorTests
     }
 
     /// <summary>Draws a fictitious release canvas for visual and mask checks.</summary>
+    /// <returns>Bitmap of the synthetic release canvas for use as the full editor image</returns>
     private static Bitmap DrawEditorFixture()
     {
         using var bitmap = new SKBitmap(1180, 750);
@@ -84,29 +92,154 @@ public sealed partial class ScreenshotEditorTests
         using var font = new SKFont(sans, 15);
         using var heading = new SKFont(bold, 32);
         using var subhead = new SKFont(bold, 17);
-        Box(84, 66, 1096, 685, 24, 0xFFF9FBFE);
-        Box(85, 67, 1095, 116, 22, 0xFF16233C);
-        Box(85, 94, 1095, 116, 0, 0xFF16233C);
-        Label("Northwind Studio", 117, 98, subhead, 0xFFEBF2FF);
-        Label("PROJECTS     /     DESIGN SYSTEM", 775, 98, font, 0xFFBACAE7);
-        Label("Release readiness", 200, 206, heading, 0xFF182A49);
-        Label("Review the outstanding work before the next release.", 200, 235, font, 0xFF596C88);
-        Box(200, 263, 610, 473, 14, 0xFFEAF1FF);
-        Box(627, 263, 977, 473, 14, 0xFFF0F4FA);
-        Label("Implementation", 223, 292, subhead, 0xFF182A49);
-        Box(223, 316, 581, 326, 5, 0xFFCED8EB);
-        Box(223, 316, 528, 326, 5, 0xFF5375DF);
-        Label("Editor   ·   Design approved", 223, 359, font, 0xFF314767);
-        Label("Formats   ·   Review in progress", 223, 393, font, 0xFF314767);
-        Label("Validation   ·   8 scenarios", 223, 427, font, 0xFF314767);
-        Label("Validation checklist", 654, 292, subhead, 0xFF182A49);
-        Box(655, 323, 663, 331, 4, 0xFF439E8C);
-        Box(655, 360, 663, 368, 4, 0xFF439E8C);
-        Box(655, 397, 663, 405, 4, 0xFF5579DD);
-        Label("Geometry and keyboard", 677, 333, font, 0xFF244364);
-        Label("Still export and OCR", 677, 370, font, 0xFF244364);
-        Label("Recording compatibility", 677, 407, font, 0xFF244364);
-        Label("ID   S-2026-07-14-EXAMPLE", 697, 445, font, 0xFF596C88);
+        Box(
+            left: 84,
+            top: 66,
+            right: 1096,
+            bottom: 685,
+            radius: 24,
+            color: 0xFFF9FBFE);
+        Box(
+            left: 85,
+            top: 67,
+            right: 1095,
+            bottom: 116,
+            radius: 22,
+            color: 0xFF16233C);
+        Box(
+            left: 85,
+            top: 94,
+            right: 1095,
+            bottom: 116,
+            radius: 0,
+            color: 0xFF16233C);
+        Label(
+            value: "Northwind Studio",
+            x: 117,
+            y: 98,
+            face: subhead,
+            color: 0xFFEBF2FF);
+        Label(
+            value: "PROJECTS     /     DESIGN SYSTEM",
+            x: 775,
+            y: 98,
+            face: font,
+            color: 0xFFBACAE7);
+        Label(
+            value: "Release readiness",
+            x: 200,
+            y: 206,
+            face: heading,
+            color: 0xFF182A49);
+        Label(
+            value: "Review the outstanding work before the next release.",
+            x: 200,
+            y: 235,
+            face: font,
+            color: 0xFF596C88);
+        Box(
+            left: 200,
+            top: 263,
+            right: 610,
+            bottom: 473,
+            radius: 14,
+            color: 0xFFEAF1FF);
+        Box(
+            left: 627,
+            top: 263,
+            right: 977,
+            bottom: 473,
+            radius: 14,
+            color: 0xFFF0F4FA);
+        Label(
+            value: "Implementation",
+            x: 223,
+            y: 292,
+            face: subhead,
+            color: 0xFF182A49);
+        Box(
+            left: 223,
+            top: 316,
+            right: 581,
+            bottom: 326,
+            radius: 5,
+            color: 0xFFCED8EB);
+        Box(
+            left: 223,
+            top: 316,
+            right: 528,
+            bottom: 326,
+            radius: 5,
+            color: 0xFF5375DF);
+        Label(
+            value: "Editor   ·   Design approved",
+            x: 223,
+            y: 359,
+            face: font,
+            color: 0xFF314767);
+        Label(
+            value: "Formats   ·   Review in progress",
+            x: 223,
+            y: 393,
+            face: font,
+            color: 0xFF314767);
+        Label(
+            value: "Validation   ·   8 scenarios",
+            x: 223,
+            y: 427,
+            face: font,
+            color: 0xFF314767);
+        Label(
+            value: "Validation checklist",
+            x: 654,
+            y: 292,
+            face: subhead,
+            color: 0xFF182A49);
+        Box(
+            left: 655,
+            top: 323,
+            right: 663,
+            bottom: 331,
+            radius: 4,
+            color: 0xFF439E8C);
+        Box(
+            left: 655,
+            top: 360,
+            right: 663,
+            bottom: 368,
+            radius: 4,
+            color: 0xFF439E8C);
+        Box(
+            left: 655,
+            top: 397,
+            right: 663,
+            bottom: 405,
+            radius: 4,
+            color: 0xFF5579DD);
+        Label(
+            value: "Geometry and keyboard",
+            x: 677,
+            y: 333,
+            face: font,
+            color: 0xFF244364);
+        Label(
+            value: "Still export and OCR",
+            x: 677,
+            y: 370,
+            face: font,
+            color: 0xFF244364);
+        Label(
+            value: "Recording compatibility",
+            x: 677,
+            y: 407,
+            face: font,
+            color: 0xFF244364);
+        Label(
+            value: "ID   S-2026-07-14-EXAMPLE",
+            x: 697,
+            y: 445,
+            face: font,
+            color: 0xFF596C88);
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         using var stream = png.AsStream();
         return new Bitmap(stream);
@@ -115,14 +248,28 @@ public sealed partial class ScreenshotEditorTests
         void Box(float left, float top, float right, float bottom, float radius, uint color)
         {
             paint.Color = new SKColor(color);
-            canvas.DrawRoundRect(new SKRect(left, top, right, bottom), radius, radius, paint);
+            canvas.DrawRoundRect(
+                rect: new SKRect(
+                    left: left,
+                    top: top,
+                    right: right,
+                    bottom: bottom),
+                rx: radius,
+                ry: radius,
+                paint: paint);
         }
 
         /// <summary>Places generated fixture text on the canvas.</summary>
         void Label(string value, float x, float y, SKFont face, uint color)
         {
             paint.Color = new SKColor(color);
-            canvas.DrawText(value, x, y, SKTextAlign.Left, face, paint);
+            canvas.DrawText(
+                text: value,
+                x: x,
+                y: y,
+                textAlign: SKTextAlign.Left,
+                font: face,
+                paint: paint);
         }
     }
 }

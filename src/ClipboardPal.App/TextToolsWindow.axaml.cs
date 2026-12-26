@@ -21,12 +21,23 @@ public partial class TextToolsWindow : Window
     private bool _busy;
 
     /// <summary>Builds a private editable draft from selected clip text in selection order.</summary>
+    /// <param name="parts">Original text parts in selection order</param>
+    /// <param name="l10n">Localization service for editor labels and status</param>
+    /// <param name="clipboard">Clipboard writer used after an explicit copy</param>
     public TextToolsWindow(string[] parts, ILocalizationService l10n, IClipboardWatcher clipboard)
-        : this(parts, l10n, clipboard, null)
+        : this(
+            parts: parts,
+            l10n: l10n,
+            clipboard: clipboard,
+            initialAction: null)
     {
     }
 
     /// <summary>Uses the palette's explicitly selected operation as the first undoable draft edit.</summary>
+    /// <param name="parts">Original text parts in selection order</param>
+    /// <param name="l10n">Localization service for editor labels and status</param>
+    /// <param name="clipboard">Clipboard writer used after an explicit copy</param>
+    /// <param name="initialAction">Optional transformation to apply when the editor opens</param>
     internal TextToolsWindow(string[] parts, ILocalizationService l10n, IClipboardWatcher clipboard, TextAction? initialAction)
     {
         _parts = parts;
@@ -67,10 +78,14 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Reveals the custom separator field when that option is selected.</summary>
+    /// <param name="sender">Separator picker whose selection changed</param>
+    /// <param name="e">Selection change notification</param>
     private void Separator_Changed(object? sender, SelectionChangedEventArgs e) =>
         CustomSeparator.IsVisible = SeparatorChoice.SelectedIndex == 3;
 
     /// <summary>Rebuilds the draft from the original clip parts with the chosen separator.</summary>
+    /// <param name="sender">Join button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private void Join_Click(object? sender, RoutedEventArgs e)
     {
         if (_busy)
@@ -90,6 +105,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Refreshes suggestions after typing settles and discards results for obsolete drafts.</summary>
+    /// <param name="sender">Draft editor whose text changed</param>
+    /// <param name="e">Text edit notification that invalidates earlier suggestions</param>
     private async void Draft_Changed(object? sender, TextChangedEventArgs e)
     {
         _detection?.Cancel();
@@ -130,6 +147,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Opens contextual choices and the full set of draft actions.</summary>
+    /// <param name="sender">Actions button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private void Actions_Click(object? sender, RoutedEventArgs e)
     {
         if (_busy)
@@ -163,6 +182,9 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Adds a submenu for related transformations.</summary>
+    /// <param name="menu">Menu receiving the new group</param>
+    /// <param name="name">Suffix of the group's localization key</param>
+    /// <param name="actions">Transformations offered in the submenu, in display order</param>
     private void AddActionGroup(MenuFlyout menu, string name, params TextAction[] actions)
     {
         var group = new MenuItem { Header = _l10n[$"tools.action.group.{name}"] };
@@ -174,6 +196,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Creates a menu action that evaluates the current draft when invoked.</summary>
+    /// <param name="action">Operation to run against the current draft when selected</param>
+    /// <returns>Menu item enabled for UUID generation or when the editor contains text</returns>
     private MenuItem CreateActionItem(TextAction action)
     {
         var item = new MenuItem
@@ -186,6 +210,9 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Creates an insertion item with a local callback.</summary>
+    /// <param name="label">Caption displayed for the insertion choice</param>
+    /// <param name="run">Operation invoked when the item is clicked</param>
+    /// <returns>Menu item wired to the insertion callback</returns>
     private static MenuItem CreateMenuItem(string label, Action run)
     {
         var item = new MenuItem { Header = label };
@@ -194,9 +221,13 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Returns the translated label for a typed operation.</summary>
+    /// <param name="action">Draft operation whose name is needed</param>
+    /// <returns>Caption for the operation in the current language</returns>
     private string ActionLabel(TextAction action) => _l10n[$"tools.action.{action}"];
 
     /// <summary>Applies the first contextual action on explicit click.</summary>
+    /// <param name="sender">Suggested action button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private async void SuggestedAction_Click(object? sender, RoutedEventArgs e)
     {
         if (_suggestions.Count > 0)
@@ -206,6 +237,7 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Runs a transformation against the captured draft and keeps the text on failure or cancellation.</summary>
+    /// <param name="action">Operation to insert generated text or transform the current draft</param>
     private async Task ApplyAsync(TextAction action)
     {
         if (_busy || _closed.IsCancellationRequested)
@@ -230,7 +262,12 @@ public partial class TextToolsWindow : Window
         {
             var (output, failure) = await Task.Run(() =>
             {
-                var applied = TextActions.TryApply(input, action, out var text, out var error, token);
+                var applied = TextActions.TryApply(
+                    input: input,
+                    action: action,
+                    output: out var text,
+                    failure: out var error,
+                    cancellationToken: token);
                 return (applied ? text : null, error);
             }, token);
             if (!token.IsCancellationRequested && ReferenceEquals(input, Editor.Text))
@@ -261,6 +298,7 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Inserts generated text at the draft selection and places the caret after the insertion.</summary>
+    /// <param name="value">Text to insert in place of the active draft selection</param>
     private void InsertAtSelection(string value)
     {
         if (_busy || _closed.IsCancellationRequested)
@@ -278,6 +316,7 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Records one tool change separately from Avalonia's keyboard-edit history.</summary>
+    /// <param name="text">Replacement text used as the new draft and as the undo comparison value</param>
     private void ReplaceDraft(string text)
     {
         var before = Editor.Text ?? string.Empty;
@@ -292,6 +331,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Restores the last tool input while the draft still contains that tool's result.</summary>
+    /// <param name="sender">Undo action button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private void UndoAction_Click(object? sender, RoutedEventArgs e)
     {
         if (_busy || _undo is not { } entry || !string.Equals(Editor.Text, entry.After, StringComparison.Ordinal))
@@ -308,6 +349,9 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Preserves the original transformation entry point used by the panel regression tests.</summary>
+    /// <param name="input">Complete input to transform</param>
+    /// <param name="operation">Legacy operation identifier used by panel regression tests</param>
+    /// <returns>Text produced by the selected transformation</returns>
     internal static string Transform(string input, string operation)
     {
         var action = operation switch
@@ -333,6 +377,7 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Applies the editing guard during asynchronous draft operations.</summary>
+    /// <param name="busy">Whether a draft operation should temporarily lock editing and command buttons</param>
     private void SetBusy(bool busy)
     {
         _busy = busy;
@@ -353,6 +398,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Publishes the draft on explicit copy and leaves the editor open for retry after failure.</summary>
+    /// <param name="sender">Copy button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private async void Copy_Click(object? sender, RoutedEventArgs e)
     {
         var text = Editor.Text;
@@ -382,6 +429,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Guards the text field's own copy and cut commands as well as the window button.</summary>
+    /// <param name="sender">Draft editor requesting a copy or cut</param>
+    /// <param name="e">Routed clipboard event that is marked handled when the selected text contains a NUL character</param>
     private void DraftClipboard_Storing(object? sender, RoutedEventArgs e)
     {
         if (!CanCopyDraftText(Editor.SelectedText))
@@ -391,6 +440,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Rejects embedded NUL at the clipboard boundary because Windows treats it as a terminator.</summary>
+    /// <param name="text">Draft text or selected substring proposed for clipboard storage</param>
+    /// <returns>Whether the text is free of embedded NUL characters</returns>
     private bool CanCopyDraftText(string? text)
     {
         if (text?.Contains('\0') != true)
@@ -403,6 +454,8 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Dismisses the draft when Escape reaches the editor window.</summary>
+    /// <param name="sender">Editor window receiving keyboard input</param>
+    /// <param name="e">Key event checked for Escape and marked handled on dismissal</param>
     private void Editor_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -413,5 +466,7 @@ public partial class TextToolsWindow : Window
     }
 
     /// <summary>Dismisses the draft and cancels pending work through the close handler.</summary>
+    /// <param name="sender">Close button raising the event</param>
+    /// <param name="e">Routed click notification</param>
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 }

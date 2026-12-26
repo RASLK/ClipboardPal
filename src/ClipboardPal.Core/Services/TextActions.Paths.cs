@@ -9,6 +9,12 @@ public static partial class TextActions
 
     private enum PathKind { Posix, Drive, Unc }
 
+    /// <summary>
+    /// Parsed path boundaries for text transformations that never access the file system
+    /// </summary>
+    /// <param name="Kind">Path syntax used to interpret separators</param>
+    /// <param name="RootLength">Length of the prefix to preserve when trimming a path</param>
+    /// <param name="Host">Server portion of a UNC path, otherwise null</param>
     private readonly record struct DraftPath(PathKind Kind, int RootLength, string? Host = null);
 
     /// <summary>Applies an operation to path text without opening a location or resolving it against the current directory.</summary>

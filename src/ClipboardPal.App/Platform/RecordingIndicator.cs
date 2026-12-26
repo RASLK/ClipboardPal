@@ -19,6 +19,17 @@ internal sealed class RecordingIndicator : IDisposable
     private MacOverlayPanel? _panel;
 
     /// <summary>Displays the countdown in free space or leaves the capture shortcut and tray available.</summary>
+    /// <param name="area">The captured region and display geometry used to position the controls</param>
+    /// <param name="seconds">The countdown duration in seconds when no session clock is supplied</param>
+    /// <param name="text">The localization service for the displayed controls</param>
+    /// <param name="stop">The action that finishes the capture and keeps its output</param>
+    /// <param name="discard">The action that cancels the capture</param>
+    /// <param name="burst">Whether to show still-burst controls</param>
+    /// <param name="preparing">Whether to show preparation status before capture</param>
+    /// <param name="format">The format name displayed by the countdown</param>
+    /// <param name="session">An optional live recording session supplying elapsed and paused state</param>
+    /// <param name="togglePause">An optional action that toggles the recording pause</param>
+    /// <returns>The active control host, or null when placement is unavailable</returns>
     internal static RecordingIndicator? Show(CaptureArea area, int seconds, ILocalizationService text,
         Action stop, Action discard, bool burst = false, bool preparing = false, string format = "WebP",
         RecordingSession? session = null, Action? togglePause = null)
@@ -29,8 +40,16 @@ internal sealed class RecordingIndicator : IDisposable
         }
 
         var (frame, layout) = placement;
-        var indicator = new RecordingIndicator(seconds, new RecordingCountdownView(seconds, text, stop, discard,
-            burst: burst, layout: layout, preparing: preparing, format: format, togglePause: togglePause), session);
+        var indicator = new RecordingIndicator(seconds, new RecordingCountdownView(
+            seconds: seconds,
+            text: text,
+            stop: stop,
+            discard: discard,
+            burst: burst,
+            layout: layout,
+            preparing: preparing,
+            format: format,
+            togglePause: togglePause), session);
         try
         {
             if (OperatingSystem.IsMacOS() && area.NativeRegion)
@@ -78,9 +97,15 @@ internal sealed class RecordingIndicator : IDisposable
     }
 
     /// <summary>Returns the frame selected by the same layout search used by the desktop host.</summary>
+    /// <param name="area">The display bounds, selected region and scale used in the search</param>
+    /// <returns>The proposed control frame in global coordinates, or null when no suitable slot exists</returns>
     internal static Rect? Place(CaptureArea area) => FindPlacement(area)?.Frame;
 
     /// <summary>Checks each corner in global coordinates, reducing the panel dimensions when space is tight.</summary>
+    /// <param name="area">The display bounds, selected region and scale used in the search</param>
+    /// <param name="preparing">Whether a preparation overlay may overlap the selection as a fallback</param>
+    /// <param name="canPause">Whether the layout must reserve space for a pause control</param>
+    /// <returns>The chosen global frame and layout, or null when no placement fits</returns>
     internal static (Rect Frame, RecordingCountdownLayout Layout)? FindPlacement(CaptureArea area, bool preparing = false,
         bool canPause = false)
     {
@@ -101,7 +126,11 @@ internal sealed class RecordingIndicator : IDisposable
             {
                 foreach (var x in new[] { screen.Right - margin - width, screen.X + margin })
                 {
-                    var frame = new Rect(x, y, width, height);
+                    var frame = new Rect(
+                        x: x,
+                        y: y,
+                        width: width,
+                        height: height);
                     if (!capture.Intersects(frame.Inflate(margin)))
                     {
                         return (frame, layout);
@@ -114,6 +143,9 @@ internal sealed class RecordingIndicator : IDisposable
     }
 
     /// <summary>Owns the refresh timer and reads the capture engine's timeline when sampling live video.</summary>
+    /// <param name="seconds">The fallback countdown duration in seconds</param>
+    /// <param name="view">The hosted countdown view to update</param>
+    /// <param name="session">The optional live session supplying elapsed and paused state</param>
     private RecordingIndicator(int seconds, RecordingCountdownView view, RecordingSession? session)
     {
         _duration = TimeSpan.FromSeconds(seconds);
@@ -123,6 +155,8 @@ internal sealed class RecordingIndicator : IDisposable
     }
 
     /// <summary>Uses the monotonic clock even when the dispatcher skips frames.</summary>
+    /// <param name="sender">The dispatcher timer that raised the tick</param>
+    /// <param name="e">The event data supplied by the dispatcher timer</param>
     private void Tick(object? sender, EventArgs e)
     {
         var state = _session?.Read();
@@ -136,6 +170,12 @@ internal sealed class RecordingIndicator : IDisposable
     }
 
     /// <summary>Lets Windows deliver the command's mouse click while the current application keeps activation.</summary>
+    /// <param name="window">The handle of the indicator window</param>
+    /// <param name="message">The native Windows message identifier</param>
+    /// <param name="wParam">The message's unused first native argument</param>
+    /// <param name="lParam">The message's unused second native argument</param>
+    /// <param name="handled">Set to true when the mouse activation message is consumed</param>
+    /// <returns>The Windows no-activation result for mouse activation, or zero for other messages</returns>
     private static nint HandleMouseActivation(nint window, uint message, nint wParam, nint lParam, ref bool handled)
     {
         const uint mouseActivate = 0x0021;

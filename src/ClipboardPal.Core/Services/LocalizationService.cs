@@ -11,6 +11,7 @@ public sealed class LocView : INotifyPropertyChanged
     private readonly ILocalizationService _l10n;
 
     /// <summary>Subscribes the binding indexer to application language changes.</summary>
+    /// <param name="l10n">Localization service whose language changes refresh the binding indexer</param>
     public LocView(ILocalizationService l10n)
     {
         _l10n = l10n;
@@ -87,6 +88,13 @@ public sealed partial class LocalizationService : ILocalizationService
     static partial void AddClipCollectionTranslations();
 
     /// <summary>Sets a resource key across the six concrete language dictionaries.</summary>
+    /// <param name="key">Resource identifier shared by all language dictionaries</param>
+    /// <param name="english">English text for the resource</param>
+    /// <param name="russian">Russian text for the resource</param>
+    /// <param name="german">German text for the resource</param>
+    /// <param name="french">French text for the resource</param>
+    /// <param name="chinese">Chinese text for the resource</param>
+    /// <param name="japanese">Japanese text for the resource</param>
     private static void Translate(string key, string english, string russian, string german,
         string french, string chinese, string japanese)
     {
@@ -106,6 +114,7 @@ public sealed partial class LocalizationService : ILocalizationService
         _map.TryGetValue(key, out var v) ? v : En.GetValueOrDefault(key, key);
 
     /// <summary>Switches the active dictionary and invalidates subscribed views immediately.</summary>
+    /// <param name="language">Language preference to apply immediately to subsequent lookups</param>
     public void SetLanguage(UiLanguage language)
     {
         _map = Resolve(language);
@@ -113,6 +122,8 @@ public sealed partial class LocalizationService : ILocalizationService
     }
 
     /// <summary>Falls back to English for unrecognized language values.</summary>
+    /// <param name="language">Requested language, including values without a dedicated dictionary</param>
+    /// <returns>Dictionary for the requested language, or English as fallback</returns>
     private static Dictionary<string, string> Resolve(UiLanguage language) => language switch
     {
         UiLanguage.Russian => Ru,
@@ -2006,6 +2017,9 @@ public sealed partial class LocalizationService : ILocalizationService
     });
 
     /// <summary>Copies the English baseline before applying language-specific overrides.</summary>
+    /// <param name="baseline">Default resources used for untranslated keys</param>
+    /// <param name="overlay">Locale-specific values that replace or extend the baseline</param>
+    /// <returns>Independent dictionary containing the baseline and all overrides</returns>
     private static Dictionary<string, string> Merge(
         Dictionary<string, string> baseline,
         Dictionary<string, string> overlay)

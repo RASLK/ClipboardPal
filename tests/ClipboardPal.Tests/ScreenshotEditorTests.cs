@@ -19,7 +19,11 @@ public sealed partial class ScreenshotEditorTests
 {
     private static readonly SKColor Background = new(32, 64, 96);
     private static readonly SKColor Ink = new(255, 59, 48);
-    private static readonly Rect Selection = new(20, 20, 280, 200);
+    private static readonly Rect Selection = new(
+        x: 20,
+        y: 20,
+        width: 280,
+        height: 200);
 
     /// <summary>Pressing an active drawing command again must keep drawing instead of silently moving the crop.</summary>
     [Fact]
@@ -41,6 +45,7 @@ public sealed partial class ScreenshotEditorTests
         });
 
     /// <summary>Scrubbing over tools does not disturb the toolbar. Dwelling shows one example outside the controls.</summary>
+    /// <param name="manualClock">Whether to advance the hover timer manually or let the editor schedule it</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -50,7 +55,12 @@ public sealed partial class ScreenshotEditorTests
         var session = HeadlessTestHost.For<ScreenshotEditorApplication>();
         await session.Dispatch<bool>(async () =>
         {
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, new AppSettings(), null!);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: new AppSettings(),
+                feedback: null!);
             using var clock = manualClock ? new HintClock() : null;
             if (clock is not null)
             {
@@ -153,6 +163,9 @@ public sealed partial class ScreenshotEditorTests
         public bool Pending => _callback is not null;
 
         /// <summary>Accepts one cancellable callback on the test dispatcher.</summary>
+        /// <param name="callback">Action invoked when the fixture reaches the due time</param>
+        /// <param name="delay">Initial delay before the callback becomes due</param>
+        /// <returns>A handle that clears the pending callback when disposed</returns>
         public IDisposable Schedule(Action callback, TimeSpan delay)
         {
             Assert.False(Pending);
@@ -162,6 +175,7 @@ public sealed partial class ScreenshotEditorTests
         }
 
         /// <summary>Runs a due callback synchronously without yielding the editor to the system scheduler.</summary>
+        /// <param name="milliseconds">Number of synthetic milliseconds to subtract from the pending delay</param>
         public void Advance(int milliseconds)
         {
             Assert.True(Pending);
@@ -186,7 +200,12 @@ public sealed partial class ScreenshotEditorTests
         var session = HeadlessTestHost.For<ScreenshotEditorApplication>();
         await session.Dispatch<bool>(async () =>
         {
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, new AppSettings(), null!);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: new AppSettings(),
+                feedback: null!);
             editor.ConfigureFrameBar();
             var window = new Window { Width = 1024, Height = 800, Content = editor };
             window.Show();
@@ -248,6 +267,8 @@ public sealed partial class ScreenshotEditorTests
     }
 
     /// <summary>Adding the ink row must not move tool buttons across the selection or out from under the pointer.</summary>
+    /// <param name="top">Logical vertical coordinate of the selection's upper edge</param>
+    /// <param name="bottom">Logical vertical coordinate of the selection's lower edge</param>
     [Theory]
     [InlineData(250, 580)]
     [InlineData(180, 510)]
@@ -256,7 +277,12 @@ public sealed partial class ScreenshotEditorTests
         var session = HeadlessTestHost.For<ScreenshotEditorApplication>();
         await session.Dispatch(() =>
         {
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, new AppSettings(), null!);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: new AppSettings(),
+                feedback: null!);
             editor.ConfigureFrameBar();
             var window = new Window { Width = 1280, Height = 760, Content = editor };
             window.Show();
@@ -285,6 +311,9 @@ public sealed partial class ScreenshotEditorTests
     }
 
     /// <summary>The camera housing excludes controls, never pixels, even after dragging the toolbar back to the top.</summary>
+    /// <param name="width">Logical width of the selected display in the fixture</param>
+    /// <param name="height">Logical height of the selected display in the fixture</param>
+    /// <param name="inset">Logical height reserved at the top for the camera housing</param>
     [Theory]
     [InlineData(1800, 1169, 38)]
     [InlineData(1280, 832, 32)]
@@ -296,7 +325,12 @@ public sealed partial class ScreenshotEditorTests
         await session.Dispatch<bool>(async () =>
         {
             var settings = new AppSettings { ReducePanelMotion = true };
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, settings, null!)
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: settings,
+                feedback: null!)
             {
                 SafeTopInset = inset
             };
@@ -332,7 +366,11 @@ public sealed partial class ScreenshotEditorTests
                 foreach (var (command, title) in new[] { ("RecordingOptions", "RecordingTitle"), ("ExportOptions", "ExportTitle") })
                 {
                     Click(window, editor, command == "RecordingOptions" ? "RecordingGoal" : "ScreenshotGoal");
-                    var bounds = await CheckMenuBoundsAsync(window, editor, command, title);
+                    var bounds = await CheckMenuBoundsAsync(
+                        window: window,
+                        editor: editor,
+                        command: command,
+                        title: title);
                     if (inset == 0)
                     {
                         continue;
@@ -345,7 +383,11 @@ public sealed partial class ScreenshotEditorTests
                     var targetY = Math.Min(bounds.Height + inset / 2d, height / 2d + inset / 4d);
                     var offset = new Vector(width / 2d - anchor.X, targetY - anchor.Y + button.Bounds.Height / 2);
                     Drag(window, grip, grip + offset);
-                    await CheckMenuBoundsAsync(window, editor, command, title);
+                    await CheckMenuBoundsAsync(
+                        window: window,
+                        editor: editor,
+                        command: command,
+                        title: title);
                 }
                 Assert.Equal(new Rect(window.ClientSize), selection.Bounds);
             }
@@ -358,6 +400,11 @@ public sealed partial class ScreenshotEditorTests
     }
 
     /// <summary>Check the actual popup including its padding and border, then return to the active editor.</summary>
+    /// <param name="window">Headless window defining the coordinate space for the popup bounds</param>
+    /// <param name="editor">Editor containing the toolbar button and popup heading</param>
+    /// <param name="command">Name of the button that opens the menu</param>
+    /// <param name="title">Name of the heading inside the opened menu</param>
+    /// <returns>Bounds of the flyout presenter in the headless window's coordinate space</returns>
     private static async Task<Rect> CheckMenuBoundsAsync(Window window, ScreenshotOverlayWindow editor, string command, string title)
     {
         Click(window, editor, command);
@@ -384,7 +431,12 @@ public sealed partial class ScreenshotEditorTests
                 var text = new LocalizationService();
                 text.SetLanguage(language);
                 var settings = new AppSettings { RecordingSeconds = 30, RecordGif = true, ReducePanelMotion = true };
-                var editor = new ScreenshotOverlayWindow(null!, text, null!, settings, null!);
+                var editor = new ScreenshotOverlayWindow(
+                    screenCapture: null!,
+                    l10n: text,
+                    saveService: null!,
+                    settings: settings,
+                    feedback: null!);
                 editor.ConfigureFrameBar();
                 var window = new Window { Width = 1024, Height = 720, Content = editor };
                 window.Show();
@@ -406,7 +458,11 @@ public sealed partial class ScreenshotEditorTests
                     Assert.Contains("30", editor.FindControl<TextBlock>("RecordTime")!.Text);
                     foreach (var width in new[] { 1024, 800, 784, 640, 606, 380, 320, 280 })
                     {
-                        await CaptureLayout.ResizeAsync(window, width, 720, timeout.Token);
+                        await CaptureLayout.ResizeAsync(
+                            window: window,
+                            width: width,
+                            height: 720,
+                            token: timeout.Token);
                         CheckButtons(window, editor, language, width, "ScreenshotGoal", "MarkupGoal", "TextGoal", "RecordingGoal",
                             "ShortcutFrame", "LiveFrame", "FreezeNow", "BurstButton");
                         Click(window, editor, "MarkupGoal");
@@ -431,6 +487,11 @@ public sealed partial class ScreenshotEditorTests
     }
 
     /// <summary>Checks the effective hit target and all visible labels after a goal or viewport change.</summary>
+    /// <param name="window">Headless window used to hit-test each button center</param>
+    /// <param name="editor">Editor that owns the controls named by the scenario</param>
+    /// <param name="language">Active localization reported in assertion messages</param>
+    /// <param name="width">Viewport width reported in assertion messages</param>
+    /// <param name="names">Button names to verify after layout</param>
     private static void CheckButtons(Window window, ScreenshotOverlayWindow editor, UiLanguage language, int width, params string[] names)
     {
         window.UpdateLayout();
@@ -465,7 +526,12 @@ public sealed partial class ScreenshotEditorTests
         var session = HeadlessTestHost.For<PanelInteractionTests.PanelApplication>();
         await session.Dispatch(() =>
         {
-            var editor = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, new AppSettings(), null!);
+            var editor = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: new AppSettings(),
+                feedback: null!);
             editor.ConfigureFrameBar();
             var window = new Window { Width = 1280, Height = 800, Content = editor };
             window.Show();
@@ -561,17 +627,32 @@ public sealed partial class ScreenshotEditorTests
             using var input = fixture.Encode(SKEncodedImageFormat.Png, 100);
             var layer = overlay.FindControl<Panel>("AnnotationLayer")!;
             var bytes = CaptureRenderer.BuildAnnotatedPngPreCropped(
-                input.ToArray(), layer, overlay.Bounds.Size, Selection);
+                png: input.ToArray(),
+                annotations: layer,
+                viewport: overlay.Bounds.Size,
+                selection: Selection);
             using var png = SKBitmap.Decode(bytes);
-            var marker = AtSelection(png, 145, 75, 2);
+            var marker = AtSelection(
+                png: png,
+                x: 145,
+                y: 75,
+                scale: 2);
             Assert.InRange(marker.Red, 114, 118);
             Assert.InRange(marker.Green, 115, 119);
             Assert.InRange(marker.Blue, 58, 62);
             for (var y = 161; y < 280; y++)
                 for (var x = 161; x < 330; x++)
                     Assert.Equal(SKColors.Black, png.GetPixel(x, y));
-            Assert.Equal(Background, AtSelection(png, 99, 130, 2));
-            Assert.Equal(Background, AtSelection(png, 186, 130, 2));
+            Assert.Equal(Background, AtSelection(
+                png: png,
+                x: 99,
+                y: 130,
+                scale: 2));
+            Assert.Equal(Background, AtSelection(
+                png: png,
+                x: 186,
+                y: 130,
+                scale: 2));
         });
 
     /// <summary>
@@ -593,7 +674,11 @@ public sealed partial class ScreenshotEditorTests
             Assert.False(redo.IsEnabled);
             var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             undo.Focus();
-            window.KeyPress(Key.Y, primary, PhysicalKey.Z, null);
+            window.KeyPress(
+                key: Key.Y,
+                modifiers: primary,
+                physicalKey: PhysicalKey.Z,
+                keySymbol: null);
             Assert.False(redo.IsEnabled);
             using var annotated = ExportDesktop(overlay);
             Assert.Equal(SKColors.Black, AtSelection(annotated, 178, 80));
@@ -606,14 +691,22 @@ public sealed partial class ScreenshotEditorTests
             Assert.Equal(Ink, AtSelection(onlyArrow, 178, 80));
 
             undo.Focus();
-            window.KeyPress(Key.Z, primary, PhysicalKey.Z, null);
+            window.KeyPress(
+                key: Key.Z,
+                modifiers: primary,
+                physicalKey: PhysicalKey.Z,
+                keySymbol: null);
             Assert.False(undo.IsEnabled);
             using var empty = ExportDesktop(overlay);
             Assert.Equal(Background, AtSelection(empty, 126, 80));
             Assert.Equal(Background, AtSelection(empty, 178, 80));
 
             redo.Focus();
-            window.KeyPress(Key.Z, primary | RawInputModifiers.Shift, PhysicalKey.Z, null);
+            window.KeyPress(
+                key: Key.Z,
+                modifiers: primary | RawInputModifiers.Shift,
+                physicalKey: PhysicalKey.Z,
+                keySymbol: null);
             using var arrowAgain = ExportDesktop(overlay);
             Assert.Equal(Ink, AtSelection(arrowAgain, 178, 80));
             Click(window, overlay, "RedoButton");
@@ -789,7 +882,12 @@ public sealed partial class ScreenshotEditorTests
         var session = HeadlessTestHost.For<ScreenshotEditorApplication>();
         await session.Dispatch(() =>
         {
-            var overlay = new ScreenshotOverlayWindow(null!, new LocalizationService(), null!, new AppSettings(), null!);
+            var overlay = new ScreenshotOverlayWindow(
+                screenCapture: null!,
+                l10n: new LocalizationService(),
+                saveService: null!,
+                settings: new AppSettings(),
+                feedback: null!);
             var window = new Window { Width = width, Height = height, Content = overlay };
             window.Show();
             try
@@ -808,6 +906,7 @@ public sealed partial class ScreenshotEditorTests
     /// Renders the current annotation layer over a synthetic desktop and returns the decoded crop for pixel checks
     /// </summary>
     /// <param name="overlay">Editor whose annotation layer should be exported</param>
+    /// <returns>Decoded bitmap of the selected desktop region with the current annotations applied</returns>
     private static SKBitmap ExportDesktop(ScreenshotOverlayWindow overlay)
     {
         overlay.UpdateLayout();
@@ -816,8 +915,17 @@ public sealed partial class ScreenshotEditorTests
         using var fixture = new SKBitmap(540, 350);
         fixture.Erase(Background);
         using var input = fixture.Encode(SKEncodedImageFormat.Png, 100);
-        var output = CaptureRenderer.BuildAnnotatedPngFullScreen(input.ToArray(), picture, Selection,
-            default, 1, new PixelRect(0, 0, fixture.Width, fixture.Height));
+        var output = CaptureRenderer.BuildAnnotatedPngFullScreen(
+            png: input.ToArray(),
+            annotations: picture,
+            selection: Selection,
+            surfaceOrigin: default,
+            scaling: 1,
+            captureBounds: new PixelRect(
+                x: 0,
+                y: 0,
+                width: fixture.Width,
+                height: fixture.Height));
         return SKBitmap.Decode(output!);
     }
 
@@ -828,6 +936,7 @@ public sealed partial class ScreenshotEditorTests
     /// <param name="x">Logical horizontal viewport coordinate</param>
     /// <param name="y">Logical vertical viewport coordinate</param>
     /// <param name="scale">PNG pixels per viewport unit</param>
+    /// <returns>Pixel color at the corresponding location within the crop</returns>
     private static SKColor AtSelection(SKBitmap png, int x, int y, int scale = 1) =>
         png.GetPixel((x - (int)Selection.X) * scale, (y - (int)Selection.Y) * scale);
 
@@ -858,6 +967,7 @@ public sealed partial class ScreenshotEditorTests
     /// </summary>
     /// <param name="window">Window defining the target coordinate space</param>
     /// <param name="control">Laid-out control to measure</param>
+    /// <returns>Point at the control's center expressed relative to the headless window</returns>
     private static Point Center(Window window, Control control) =>
         control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
 

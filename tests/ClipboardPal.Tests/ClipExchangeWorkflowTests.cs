@@ -13,6 +13,7 @@ namespace ClipboardPal.Tests;
 public sealed partial class PanelInteractionTests
 {
     /// <summary>Exchanges a selected card between independent histories without exporting any adjacent metadata.</summary>
+    /// <param name="channel">File, direct peer, or WebDAV route exercised by both panels</param>
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -41,7 +42,12 @@ public sealed partial class PanelInteractionTests
                 {
                     Assert.False(window.IsPanelOnScreen);
                     Assert.Equal(text, dialog.GetControl<TextBlock>("PreviewText").Text);
-                    ConfigureShare(dialog, channel, server, password, path);
+                    ConfigureShare(
+                        dialog: dialog,
+                        channel: channel,
+                        server: server,
+                        password: password,
+                        path: path);
                     ClickExchange(dialog);
                     if (channel == 1)
                     {
@@ -91,7 +97,12 @@ public sealed partial class PanelInteractionTests
                 var dialog = Assert.IsType<ClipExchangeWindow>(window.ExchangeWindow);
                 try
                 {
-                    ConfigureShare(dialog, channel, server, password, path);
+                    ConfigureShare(
+                        dialog: dialog,
+                        channel: channel,
+                        server: server,
+                        password: password,
+                        path: path);
                     dialog.AskPassword = (_, _, _, _) => Task.FromResult<string?>(Guid.NewGuid().ToString());
                     ClickExchange(dialog);
                     await dialog.Pending.WaitAsync(token);
@@ -105,8 +116,16 @@ public sealed partial class PanelInteractionTests
                     Assert.Empty(model.Items);
                     Assert.Equal(channel == 0 ? 0 : 1, server.Reads);
                     Assert.Empty(platform.CopiedText);
-                    dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-                    dialog.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    dialog.KeyPress(
+                        key: Key.Enter,
+                        modifiers: RawInputModifiers.None,
+                        physicalKey: PhysicalKey.Enter,
+                        keySymbol: null);
+                    dialog.KeyRelease(
+                        key: Key.Enter,
+                        modifiers: RawInputModifiers.None,
+                        physicalKey: PhysicalKey.Enter,
+                        keySymbol: null);
                     Assert.Empty(model.Items);
 
                     ClickExchange(dialog);
@@ -151,7 +170,12 @@ public sealed partial class PanelInteractionTests
             {
                 var server = new SampleShare();
                 var password = Guid.NewGuid().ToString();
-                ConfigureShare(dialog, 2, server, password, "");
+                ConfigureShare(
+                    dialog: dialog,
+                    channel: 2,
+                    server: server,
+                    password: password,
+                    path: "");
                 var prompts = 0;
                 var requests = 0;
                 dialog.AskPassword = (_, _, _, _) =>
@@ -216,7 +240,12 @@ public sealed partial class PanelInteractionTests
             var dialog = Assert.IsType<ClipExchangeWindow>(window.ExchangeWindow);
             var accepted = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var attempts = 0;
-            ConfigureShare(dialog, 2, new SampleShare(), Guid.NewGuid().ToString(), "");
+            ConfigureShare(
+                dialog: dialog,
+                channel: 2,
+                server: new SampleShare(),
+                password: Guid.NewGuid().ToString(),
+                path: "");
             dialog.Server = new WebDavExchange(() => new ExchangeHandler(async (request, ct) =>
             {
                 attempts++;
@@ -258,9 +287,18 @@ public sealed partial class PanelInteractionTests
                 var password = Guid.NewGuid().ToString();
                 var server = new SampleShare
                 {
-                    Payload = ClipExchange.Pack("expired", password, DateTimeOffset.UtcNow.AddDays(-8), token)
+                    Payload = ClipExchange.Pack(
+                        text: "expired",
+                        password: password,
+                        now: DateTimeOffset.UtcNow.AddDays(-8),
+                        token: token)
                 };
-                ConfigureShare(dialog, 1, server, password, "");
+                ConfigureShare(
+                    dialog: dialog,
+                    channel: 1,
+                    server: server,
+                    password: password,
+                    path: "");
                 var route = dialog.GetControl<ComboBox>("Route");
                 var preview = dialog.GetControl<TextBlock>("PreviewText");
                 ClickExchange(dialog);
@@ -268,14 +306,23 @@ public sealed partial class PanelInteractionTests
                 Assert.Equal(model.Loc["exchange.expired"], dialog.GetControl<TextBlock>("Status").Text);
                 Assert.True(route.IsEffectivelyVisible);
                 Assert.Null(preview.Text);
-                server.Payload = ClipExchange.Pack("fresh", password, DateTimeOffset.UtcNow, token);
+                server.Payload = ClipExchange.Pack(
+                    text: "fresh",
+                    password: password,
+                    now: DateTimeOffset.UtcNow,
+                    token: token);
                 dialog.AskPassword = (_, _, _, _) => Task.FromResult<string?>(null);
                 ClickExchange(dialog);
                 await dialog.Pending.WaitAsync(token);
                 Assert.False(route.IsEffectivelyVisible);
                 ClickExchange(dialog, "ChangeSource");
                 Assert.True(route.IsEffectivelyVisible);
-                ConfigureShare(dialog, 1, server, password, "");
+                ConfigureShare(
+                    dialog: dialog,
+                    channel: 1,
+                    server: server,
+                    password: password,
+                    path: "");
                 ClickExchange(dialog);
                 await dialog.Pending.WaitAsync(token);
                 Assert.Equal("fresh", preview.Text);
@@ -349,6 +396,11 @@ public sealed partial class PanelInteractionTests
         });
 
     /// <summary>Replaces only external UI, device addressing and transport at the window boundary.</summary>
+    /// <param name="dialog">Exchange window whose external dependencies and route are configured</param>
+    /// <param name="channel">Index of the file, direct, or WebDAV route</param>
+    /// <param name="server">Synthetic peer and WebDAV endpoint shared by the test panels</param>
+    /// <param name="password">Value returned by the password prompt double</param>
+    /// <param name="path">Path returned by the file picker double</param>
     private static void ConfigureShare(ClipExchangeWindow dialog, int channel, SampleShare server,
         string password, string path)
     {
@@ -378,6 +430,8 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Raises only an action currently displayed to the user.</summary>
+    /// <param name="dialog">Exchange window hosting the visible action</param>
+    /// <param name="name">Name of the button to invoke</param>
     private static void ClickExchange(ClipExchangeWindow dialog, string name = "ProceedButton")
     {
         var button = dialog.GetControl<Button>(name);
@@ -393,6 +447,9 @@ public sealed partial class PanelInteractionTests
         public int Reads { get; set; }
 
         /// <summary>Uses the remote object code to check exact request routing on both devices.</summary>
+        /// <param name="request">Upload or download request carrying the object code in its URI</param>
+        /// <param name="token">Cancellation token used when reading the upload body</param>
+        /// <returns>The creation status for an upload or the stored bytes for a download</returns>
         public async Task<HttpResponseMessage> RespondAsync(HttpRequestMessage request, CancellationToken token)
         {
             var code = Path.GetFileNameWithoutExtension(request.RequestUri!.LocalPath);

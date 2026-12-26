@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
     public string QueueTabHint => IsNamedQueueSpace ? $"{QueueTitle}\n{_l10n["namedQueue.leave"]}" : _l10n["tip.queue.tab"];
 
     /// <summary>Projects once for the current queue revision, including across search snapshot batches.</summary>
+    /// <returns>The main queue or the current named queue projected in membership order with configured source exclusions</returns>
     private IReadOnlyList<ClipItem> QueueItems()
     {
         if (NamedQueue is not { } list)
@@ -49,6 +50,8 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Opens the selected definition with its own search inputs and preserves the other panel spaces.</summary>
+    /// <param name="list">Named queue definition selected from the library</param>
+    /// <returns>Whether the definition was accepted and the named queue opened</returns>
     public bool OpenNamedQueue(ClipList list)
     {
         if (_searchStopped || _searchSuspended || list.Kind != ClipListKind.Queue || list.Id == Guid.Empty)
@@ -79,6 +82,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Reconciles committed library edits, including deletion and recovery from a conflicting save.</summary>
+    /// <param name="lists">Latest committed definitions to reconcile with the selected queue</param>
     public void RefreshNamedQueue(IReadOnlyList<ClipList> lists)
     {
         ForgetRemovedWorkspaces(PanelSpace.Queue, lists);
@@ -111,20 +115,30 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Changes list identity independently of PanelSpace, cancelling any superseded search.</summary>
+    /// <param name="next">Named definition to activate or null for the main queue</param>
+    /// <param name="resetQuery">Whether to load the destination workspace's saved query and filters</param>
     private void SetQueue(ClipList? next, bool resetQuery)
     {
         InvalidateFieldContext();
         var previousId = NamedQueueId;
         var outgoing = IsQueueSpace ? _searchInputs :
             _searchBySpace.GetValueOrDefault(PanelSpace.Queue, SpaceSearchInputs.Empty);
-        var inputs = resetQuery ? SearchForWorkspace(PanelSpace.Queue, previousId, next?.Id, outgoing) : outgoing;
+        var inputs = resetQuery ? SearchForWorkspace(
+            space: PanelSpace.Queue,
+            previous: previousId,
+            next: next?.Id,
+            outgoing: outgoing) : outgoing;
         NamedQueue = next;
         _namedQueueItems = null;
         _namedQueueStale = false;
         if (IsQueueSpace)
         {
             CancelOutgoingSearch();
-            ApplySearchInputs(inputs, refresh: true, clearOldResults: true, immediate: true);
+            ApplySearchInputs(
+                inputs: inputs,
+                refresh: true,
+                clearOldResults: true,
+                immediate: true);
         }
         else if (resetQuery)
         {
@@ -160,11 +174,19 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Moves only visible slots in the current revision. A superseded or hidden result cannot move.</summary>
+    /// <param name="item">Visible clip to reposition</param>
+    /// <param name="destinationIndex">Target index in the filtered result list</param>
+    /// <param name="store">Store for the conditional queue update</param>
+    /// <returns>Whether the reordered definition was saved</returns>
     public Task<bool> MoveNamedQueueAsync(ClipItem item, int destinationIndex, IClipListStore store)
     {
         var index = QueueResultIndex(item);
         if (!IsNamedQueueSpace || NamedQueue is not { } current || index < 0 ||
-            NamedQueueOrder.Move(current, FilteredItems, index, destinationIndex) is not { } next)
+            NamedQueueOrder.Move(
+                queue: current,
+                visibleItems: FilteredItems,
+                sourceIndex: index,
+                destinationIndex: destinationIndex) is not { } next)
         {
             return Task.FromResult(false);
         }
@@ -172,6 +194,9 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Removes a visible membership without affecting history or the original queue.</summary>
+    /// <param name="item">Visible clip whose membership should be removed</param>
+    /// <param name="store">Store for the conditional queue update</param>
+    /// <returns>Whether the removal was accepted and saved</returns>
     public Task<bool> RemoveNamedQueueMemberAsync(ClipItem item, IClipListStore store) =>
         IsNamedQueueSpace && NamedQueue is { } current && QueueResultIndex(item) >= 0
             ? ConsumeNamedQueueAsync(current, item, store)
@@ -181,6 +206,10 @@ public sealed partial class MainViewModel
     /// Commits against the definition captured before dispatch. Posting may already have hidden
     /// the panel or changed the visible space. Never resolve a different queue from the UI here.
     /// </summary>
+    /// <param name="original">Queue definition captured before the paste was dispatched</param>
+    /// <param name="item">Clip whose ID should be removed from that definition</param>
+    /// <param name="store">Store for the conditional queue update</param>
+    /// <returns>Whether the removal from the captured queue was saved</returns>
     public Task<bool> ConsumeNamedQueueAsync(ClipList original, ClipItem item, IClipListStore store)
     {
         if (original.Kind != ClipListKind.Queue || !original.ItemIds.Contains(item.Id))
@@ -192,6 +221,10 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Serializes direct changes with collection edits and the next library read.</summary>
+    /// <param name="original">Expected queue revision before the edit</param>
+    /// <param name="next">Replacement definition with the new member order</param>
+    /// <param name="store">Store that writes the replacement if the revision still matches</param>
+    /// <returns>Whether the edit was allowed and the store confirmed the save</returns>
     private Task<bool> SaveNamedQueueAsync(ClipList original, ClipList next, IClipListStore store)
     {
         if (_searchStopped || _cts.IsCancellationRequested ||
@@ -199,10 +232,19 @@ public sealed partial class MainViewModel
         {
             return Task.FromResult(false);
         }
-        return TrackMembershipAsync(PersistNamedQueueAsync(original, next, store, _activeMembershipChange));
+        return TrackMembershipAsync(PersistNamedQueueAsync(
+            original: original,
+            next: next,
+            store: store,
+            previous: _activeMembershipChange));
     }
 
     /// <summary>Preserves the newer disk revision on conflict. Never replay a paste to retry its queue write.</summary>
+    /// <param name="original">Expected queue revision before the edit</param>
+    /// <param name="next">Replacement definition to save</param>
+    /// <param name="store">Store that compares and replaces the queue definition</param>
+    /// <param name="previous">Optional membership operation to finish before writing</param>
+    /// <returns>Whether the store confirmed the replacement</returns>
     private async Task<bool> PersistNamedQueueAsync(ClipList original, ClipList next, IClipListStore store,
         Task? previous)
     {

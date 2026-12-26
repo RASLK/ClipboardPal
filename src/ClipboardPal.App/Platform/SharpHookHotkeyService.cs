@@ -36,6 +36,11 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     private volatile EnterReceipt _enter = new(0, 0);
 
     // Publish the key and modifier set together. The native callback must never combine two revisions.
+    /// <summary>
+    /// Publishes the configured chord and its native key as one snapshot for the hook callback
+    /// </summary>
+    /// <param name="Spec">The configured shortcut, including its modifier set</param>
+    /// <param name="Code">The resolved native primary key</param>
     private sealed record Shortcut(HotkeySpec Spec, KeyCode Code);
     private volatile Shortcut? _panelShortcut;
     private volatile Shortcut? _screenshotShortcut;
@@ -56,7 +61,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
         set
         {
             if (value != PanelVisible)
+            {
                 Interlocked.Increment(ref _panelSession);
+            }
         }
     }
 
@@ -105,6 +112,7 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     }
 
     /// <summary>Reserves exact function-key chords without taking the configured panel or still-capture shortcut.</summary>
+    /// <returns>The pause, discard and stop bindings, or null while the hook is inactive</returns>
     internal RecordingKeyboardBindings? CreateRecordingKeyboardBindings()
     {
         if (!IsInstalled)
@@ -118,13 +126,24 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
         var available = candidates.Where(key => !UsesRecordingChord(panel, key) && !UsesRecordingChord(capture, key)).ToArray();
         if (capture is not null && (panel is null || !AreEquivalent(panel.Spec, capture.Spec)))
         {
-            return new RecordingKeyboardBindings(available[0], available[1], null, capture.Spec.ToString());
+            return new RecordingKeyboardBindings(
+                Pause: available[0],
+                Discard: available[1],
+                AlternateStop: null,
+                StopLabel: capture.Spec.ToString());
         }
 
-        return new RecordingKeyboardBindings(available[0], available[1], available[2], RecordingKeyboardBindings.Label(available[2]));
+        return new RecordingKeyboardBindings(
+            Pause: available[0],
+            Discard: available[1],
+            AlternateStop: available[2],
+            StopLabel: RecordingKeyboardBindings.Label(available[2]));
     }
 
     /// <summary>Matches the function-key chord while excluding plain input and system screenshot modifiers.</summary>
+    /// <param name="shortcut">The configured shortcut to compare, if any</param>
+    /// <param name="key">The function-key candidate for a recording command</param>
+    /// <returns>True when the shortcut uses the same primary key with Ctrl and Shift only</returns>
     private static bool UsesRecordingChord(Shortcut? shortcut, KeyCode key) =>
         shortcut is { Spec: { Ctrl: true, Shift: true, Alt: false, Meta: false } } && shortcut.Code == key;
 
@@ -135,7 +154,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
         {
             var mask = _mask;
             if (mask.HasShift() || mask.HasCtrl() || mask.HasAlt() || mask.HasMeta())
+            {
                 return true;
+            }
             lock (_downGate)
                 return _down.Any(IsModifier);
         }
@@ -213,6 +234,8 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     public void EndCapture() => _capture = null;
 
     /// <summary>Uses the same native key mapping for diagnostics, editing and dispatch.</summary>
+    /// <param name="shortcut">The configured chord to resolve</param>
+    /// <returns>True when the configured chord resolves to a supported native key with modifiers</returns>
     public bool SupportsShortcut(HotkeySpec shortcut) => ResolveShortcut(shortcut) is not null;
     /// <summary>
     /// Refreshes visible quick-slot availability from the latest modifier and panel state
@@ -269,13 +292,17 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     private void OnMousePressed(object? sender, MouseHookEventArgs e)
     {
         if (e.IsEventSimulated)
+        {
             return;
+        }
 
         Interlocked.Increment(ref _pointerPressSequence);
         Interlocked.Increment(ref _inputSequence);
         _quickModeSession = 0;
         if (e.Data.Button is not SharpHook.Native.MouseButton.Button1)
+        {
             return;
+        }
 
         Volatile.Write(ref _pointerX, e.Data.X);
         Volatile.Write(ref _pointerY, e.Data.Y);
@@ -291,7 +318,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     private void OnKeyPressed(object? sender, KeyboardHookEventArgs e)
     {
         if (e.IsEventSimulated)
+        {
             return;
+        }
 
         var key = e.Data.KeyCode;
         bool firstPress;
@@ -323,7 +352,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
 
         UpdateChord();
         if (!firstPress)
+        {
             return;
+        }
 
         if (key == KeyCode.VcEscape && !AnyModifierDown)
         {
@@ -340,7 +371,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
                 _dispatcher.Post(() =>
                 {
                     if (ReferenceEquals(ScreenshotEscapeHandler, escapeHandler))
+                    {
                         escapeHandler();
+                    }
                 });
                 return;
             }
@@ -402,7 +435,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
         }
 
         if (!IsModifier(key))
+        {
             _quickModeSession = 0;
+        }
     }
 
     /// <summary>
@@ -413,7 +448,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     private void OnKeyReleased(object? sender, KeyboardHookEventArgs e)
     {
         if (e.IsEventSimulated)
+        {
             return;
+        }
 
         bool allUp;
         lock (_downGate)
@@ -424,7 +461,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
 
         var mask = e.RawEvent.Mask;
         if (allUp)
+        {
             mask = ModifierMask.None;
+        }
 
         _mask = mask;
         e.SuppressEvent = _suppressed.Remove(e.Data.KeyCode);
@@ -432,7 +471,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
 
         var session = Volatile.Read(ref _panelSession);
         if (_quickModeSession == 0 || !IsVisible(session))
+        {
             return;
+        }
 
         if (_quickModeSession != session || !_settings.QuickModeEnabled)
         {
@@ -443,7 +484,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
         var hk = _settings.Hotkey;
         if ((hk.Meta && mask.HasMeta()) || (hk.Shift && mask.HasShift()) ||
             (hk.Ctrl && mask.HasCtrl()) || (hk.Alt && mask.HasAlt()))
+        {
             return;
+        }
 
         _quickModeSession = 0;
         PostForPanel(session, () => QuickModeCommit?.Invoke(), requireCurrentInput: true);
@@ -460,6 +503,8 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     }
 
     /// <summary>Delivers a recorded command only while its original keyboard owner is registered.</summary>
+    /// <param name="owner">The original recording session that owns the command</param>
+    /// <param name="command">The command to execute if the session still owns the hook</param>
     private void PostRecordingCommand(RecordingKeyboardSession owner, RecordingKeyboardCommand command)
     {
         _dispatcher.Post(() =>
@@ -486,7 +531,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
             if (Volatile.Read(ref _panelSession) == session &&
                 Interlocked.Read(ref _pointerPressSequence) == pointerSequence &&
                 (!requireCurrentInput || InputSequence == inputSequence))
+            {
                 action();
+            }
         });
     }
 
@@ -497,7 +544,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     private void HandleCapture(KeyCode key)
     {
         if (key == KeyCode.VcUndefined || IsModifier(key))
+        {
             return;
+        }
 
         // Esc always cancels capture and restores the previous hotkey (null callback arg).
         if (key == KeyCode.VcEscape)
@@ -515,10 +564,14 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
             KeyName = FromKeyCode(key)
         };
         if (!spec.HasModifier)
+        {
             return;
+        }
 
         if (spec.Meta)
+        {
             NeutralizeMetaIfNeeded();
+        }
         CompleteCapture(spec);
     }
 
@@ -531,7 +584,9 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
         var callback = _capture;
         _capture = null;
         if (callback is null)
+        {
             return;
+        }
         _dispatcher.Post(() => callback(spec));
     }
 
@@ -620,6 +675,8 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     }
 
     /// <summary>Observes chord replacement only while the native listener is owned by this service.</summary>
+    /// <param name="sender">The publisher of the settings change notification</param>
+    /// <param name="args">The notification identifying the changed setting</param>
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(AppSettings.Hotkey) or nameof(AppSettings.ScreenshotHotkey))
@@ -636,6 +693,8 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     }
 
     /// <summary>Normalizes saved digit aliases and leaves malformed or unsupported chords inactive.</summary>
+    /// <param name="spec">The configured key name and modifier set</param>
+    /// <returns>The configured chord paired with a native key, or null when the chord is invalid</returns>
     private static Shortcut? ResolveShortcut(HotkeySpec spec)
     {
         var name = spec.KeyName;
@@ -660,9 +719,13 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     {
         var s = key.ToString();
         if (s.StartsWith("Vc", StringComparison.Ordinal) && s.Length == 3 && char.IsLetter(s[2]))
+        {
             return s[2].ToString();
+        }
         if (s.StartsWith("Vc", StringComparison.Ordinal) && s.Length == 3 && char.IsDigit(s[2]))
+        {
             return "D" + s[2];
+        }
         return s.StartsWith("Vc", StringComparison.Ordinal) ? s[2..] : s;
     }
 
@@ -673,7 +736,10 @@ public sealed class SharpHookHotkeyService : IGlobalHotkeyService, IPointerTrack
     {
         // Only Windows needs a neutral key to suppress its Start menu. On X11 our
         // synthetic F24 comes back as real input and cancels the very slot being used.
-        if (!OperatingSystem.IsWindows() || !IsMetaDown()) return;
+        if (!OperatingSystem.IsWindows() || !IsMetaDown())
+        {
+            return;
+        }
         try
         {
             var sim = new EventSimulator();

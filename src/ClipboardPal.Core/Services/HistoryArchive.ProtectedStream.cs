@@ -29,6 +29,11 @@ public static partial class HistoryArchive
         private bool _finished;
 
         /// <summary>Owns the AES-GCM instance and stream buffers. The caller owns the underlying file.</summary>
+        /// <param name="file">Underlying file kept open and owned by the caller</param>
+        /// <param name="header">Complete protected envelope header, including the salt</param>
+        /// <param name="cipher">AES-GCM instance whose ownership passes to the adapter</param>
+        /// <param name="writing">True for an encrypting writer and false for a decrypting reader</param>
+        /// <param name="plaintextLength">Plaintext length computed from framing when reading, unused when writing</param>
         private ProtectedArchiveStream(FileStream file, byte[] header, AesGcm cipher, bool writing, long plaintextLength)
         {
             _file = file;
@@ -50,6 +55,10 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Starts a protected envelope using a fresh per-archive salt.</summary>
+        /// <param name="file">New underlying file that receives the header and encrypted frames</param>
+        /// <param name="password">Password used to derive the archive key</param>
+        /// <param name="token">Cancellation token for key derivation checks and writing the header</param>
+        /// <returns>Encrypting stream ready for the first plaintext block</returns>
         public static async Task<ProtectedArchiveStream> OpenWriteAsync(FileStream file, string password, CancellationToken token)
         {
             var header = new byte[ProtectedHeaderSize];
@@ -59,7 +68,12 @@ public static partial class HistoryArchive
             try
             {
                 await file.WriteAsync(header, token).ConfigureAwait(false);
-                return new ProtectedArchiveStream(file, header, cipher, writing: true, plaintextLength: 0);
+                return new ProtectedArchiveStream(
+                    file: file,
+                    header: header,
+                    cipher: cipher,
+                    writing: true,
+                    plaintextLength: 0);
             }
             catch
             {
@@ -69,6 +83,11 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Validates framing and derives the plaintext length without reading or allocating a full archive.</summary>
+        /// <param name="file">Underlying file positioned after the protected header prefix</param>
+        /// <param name="prefix">Format and version bytes already read from the file</param>
+        /// <param name="password">Password used to derive the archive key</param>
+        /// <param name="token">Cancellation token for reading the salt and checking cancellation around key derivation</param>
+        /// <returns>Decrypting stream that authenticates each frame as it is read</returns>
         public static async Task<ProtectedArchiveStream> OpenReadAsync(FileStream file, byte[] prefix, string password,
             CancellationToken token)
         {
@@ -91,7 +110,12 @@ public static partial class HistoryArchive
             var cipher = PasswordProtection.CreateCipher(password, header, token);
             try
             {
-                return new ProtectedArchiveStream(file, header, cipher, writing: false, plaintextLength);
+                return new ProtectedArchiveStream(
+                    file: file,
+                    header: header,
+                    cipher: cipher,
+                    writing: false,
+                    plaintextLength: plaintextLength);
             }
             catch
             {
@@ -101,6 +125,8 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Writes full authenticated blocks while buffering at most one partial block.</summary>
+        /// <param name="buffer">Plaintext to append to the current block or split across full blocks</param>
+        /// <param name="cancellationToken">Cancellation token for writing completed blocks</param>
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -127,6 +153,9 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Returns bytes only from an authenticated block.</summary>
+        /// <param name="buffer">Destination memory for plaintext from the current authenticated block</param>
+        /// <param name="cancellationToken">Cancellation token for reading and authenticating the next block</param>
+        /// <returns>Number of bytes copied, or zero when the destination is empty or no plaintext remains</returns>
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -153,9 +182,11 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Writes the authenticated final frame before the staging file is flushed and published.</summary>
+        /// <param name="token">Cancellation token for writing the mandatory final frame</param>
         public ValueTask CompleteWriteAsync(CancellationToken token) => WriteFrameAsync(final: true, token);
 
         /// <summary>Checks the terminal tag even when the last plaintext block ended on a frame boundary.</summary>
+        /// <param name="token">Cancellation token for reading the final tag when it has not already been checked</param>
         public async ValueTask CompleteReadAsync(CancellationToken token)
         {
             if (_position != Length)
@@ -173,6 +204,8 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Writes an authenticated frame at the current block index.</summary>
+        /// <param name="final">True for the terminal frame, including an empty one at a block boundary</param>
+        /// <param name="token">Cancellation token for sealing and writing the frame</param>
         private async ValueTask WriteFrameAsync(bool final, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -181,19 +214,31 @@ public static partial class HistoryArchive
             SetFrameContext((_position - _bufferedBytes) / ProtectionBlockSize, final);
             var ciphertext = _frame.AsSpan(0, _bufferedBytes);
             var tag = _frame.AsSpan(_bufferedBytes, PasswordProtection.TagSize);
-            _cipher.Encrypt(_nonce, _plaintext.AsSpan(0, _bufferedBytes), ciphertext, tag, _associatedData);
+            _cipher.Encrypt(
+                nonce: _nonce,
+                plaintext: _plaintext.AsSpan(0, _bufferedBytes),
+                ciphertext: ciphertext,
+                tag: tag,
+                associatedData: _associatedData);
             await _file.WriteAsync(_frame.AsMemory(0, _bufferedBytes + PasswordProtection.TagSize), token).ConfigureAwait(false);
             _bufferedBytes = 0;
             _finished = final;
         }
 
         /// <summary>Verifies the tag, record order and final marker before exposing the decrypted bytes.</summary>
+        /// <param name="length">Frame payload size in bytes, excluding the tag</param>
+        /// <param name="final">True when the frame is expected to carry the authenticated final marker</param>
+        /// <param name="token">Cancellation token for reading the frame and checking cancellation after authentication</param>
         private async ValueTask ReadFrameAsync(int length, bool final, CancellationToken token)
         {
             await _file.ReadExactlyAsync(_frame.AsMemory(0, length + PasswordProtection.TagSize), token).ConfigureAwait(false);
             SetFrameContext(_position / ProtectionBlockSize, final);
-            _cipher.Decrypt(_nonce, _frame.AsSpan(0, length), _frame.AsSpan(length, PasswordProtection.TagSize),
-                _plaintext.AsSpan(0, length), _associatedData);
+            _cipher.Decrypt(
+                nonce: _nonce,
+                ciphertext: _frame.AsSpan(0, length),
+                tag: _frame.AsSpan(length, PasswordProtection.TagSize),
+                plaintext: _plaintext.AsSpan(0, length),
+                associatedData: _associatedData);
             token.ThrowIfCancellationRequested();
             _readOffset = 0;
             _bufferedBytes = length;
@@ -201,6 +246,8 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Authenticates the fixed envelope header and the final flag with the frame's indexed nonce.</summary>
+        /// <param name="frameIndex">Zero-based frame index encoded in the nonce</param>
+        /// <param name="final">Final-frame flag recorded with the authenticated header</param>
         private void SetFrameContext(long frameIndex, bool final)
         {
             BinaryPrimitives.WriteInt64BigEndian(_nonce.AsSpan(4), frameIndex);
@@ -208,6 +255,7 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Clears plaintext and releases the key without writing pending data.</summary>
+        /// <param name="disposing">True when disposing the cipher and clearing the managed plaintext buffer</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -219,15 +267,24 @@ public static partial class HistoryArchive
         }
 
         /// <summary>Synchronous writes are not supported by this archive adapter.</summary>
+        /// <param name="buffer">Source array from the synchronous stream contract</param>
+        /// <param name="offset">Starting byte index in the source array</param>
+        /// <param name="count">Number of bytes requested by the caller</param>
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
         /// <summary>Synchronous reads are not supported by this archive adapter.</summary>
+        /// <param name="buffer">Destination array from the synchronous stream contract</param>
+        /// <param name="offset">Starting byte index in the destination array</param>
+        /// <param name="count">Maximum number of bytes requested by the caller</param>
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
         /// <summary>Each archive is processed in forward order.</summary>
+        /// <param name="offset">Relative byte displacement from the synchronous stream contract</param>
+        /// <param name="origin">Reference point for the requested displacement</param>
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
         /// <summary>The archive length is determined by the framed data.</summary>
+        /// <param name="value">Requested stream length in bytes</param>
         public override void SetLength(long value) => throw new NotSupportedException();
 
         /// <summary>The caller flushes the file after explicitly completing the final frame.</summary>

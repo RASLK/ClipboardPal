@@ -8,6 +8,7 @@ public sealed partial class MainViewModel
     internal Action<SearchTiming>? SearchTimingObserver { get; set; }
 
     /// <summary>Records elapsed durations and aggregate runtime counters for an opted-in search.</summary>
+    /// <param name="observe">Callback that receives the aggregate sample after publication</param>
     internal sealed class SearchTiming(Action<SearchTiming> observe)
     {
         private long _delayStart;
@@ -44,6 +45,7 @@ public sealed partial class MainViewModel
         public long PublishedAt { get; private set; }
 
         /// <summary>Records the requested typing delay and starts measuring actual timer wait.</summary>
+        /// <param name="requested">Requested typing debounce interval before worker startup</param>
         internal void BeginDelay(TimeSpan requested)
         {
             RequestedDelayMs = Math.Max(0, requested.TotalMilliseconds);
@@ -129,6 +131,9 @@ public sealed partial class MainViewModel
         }
 
         /// <summary>Converts Stopwatch timestamps to milliseconds.</summary>
+        /// <param name="start">Starting Stopwatch timestamp</param>
+        /// <param name="end">Ending Stopwatch timestamp</param>
+        /// <returns>Elapsed milliseconds between the timestamps</returns>
         private static double Elapsed(long start, long end) => Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
     }
 }

@@ -20,6 +20,7 @@ public sealed class HotEdgeService : IHotEdgeService
     public event Action? EdgeTriggered;
 
     /// <summary>Links a queued corner trigger to the panel session visible when the dwell completed.</summary>
+    /// <param name="readGeneration">A callback that reads the current panel activation generation</param>
     internal void TrackPanelSession(Func<long> readGeneration) => Volatile.Write(ref _readPanelGeneration, readGeneration);
 
     /// <summary>
@@ -52,7 +53,9 @@ public sealed class HotEdgeService : IHotEdgeService
             }
 
             if (!TryGetCursor(out var x, out var y))
+            {
                 continue;
+            }
 
             var onCorner = IsOnConfiguredCorner(x, y, _settings.HotEdgeCorner);
             if (!onCorner)
@@ -72,6 +75,7 @@ public sealed class HotEdgeService : IHotEdgeService
     }
 
     /// <summary>Delivers the corner event on the UI thread if the original panel session still owns it.</summary>
+    /// <param name="cancellationToken">Cancellation that invalidates a queued activation when the service stops</param>
     internal void QueueActivation(CancellationToken cancellationToken)
     {
         var readGeneration = Volatile.Read(ref _readPanelGeneration);
@@ -95,7 +99,9 @@ public sealed class HotEdgeService : IHotEdgeService
     private bool TryGetCursor(out int x, out int y)
     {
         if (_pointer.TryGetPosition(out x, out y))
+        {
             return true;
+        }
 
         if (OperatingSystem.IsWindows() && GetCursorPos(out var p))
         {
@@ -124,7 +130,11 @@ public sealed class HotEdgeService : IHotEdgeService
             if (screens is { Length: > 0 })
             {
                 return screens.Any(screen => PanelPlacement.IsHotCorner(
-                    new PixelRect(screen.X, screen.Y, screen.Width, screen.Height), point, corner));
+                    new PixelRect(
+                        x: screen.X,
+                        y: screen.Y,
+                        width: screen.Width,
+                        height: screen.Height), point, corner));
             }
         }
         catch
@@ -133,7 +143,11 @@ public sealed class HotEdgeService : IHotEdgeService
         }
 
         return OperatingSystem.IsWindows() && PanelPlacement.IsHotCorner(
-            new PixelRect(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)),
+            new PixelRect(
+                x: GetSystemMetrics(76),
+                y: GetSystemMetrics(77),
+                width: GetSystemMetrics(78),
+                height: GetSystemMetrics(79)),
             point, corner);
     }
 

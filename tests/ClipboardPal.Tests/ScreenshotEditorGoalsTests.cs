@@ -25,7 +25,11 @@ public sealed partial class ScreenshotEditorTests
             Click(window, editor, "PencilButton");
             window.MouseDown(new Point(120, 110), MouseButton.Left);
             window.MouseMove(new Point(170, 120), RawInputModifiers.LeftMouseButton);
-            window.KeyPress(Key.D3, RawInputModifiers.Alt, PhysicalKey.Digit3, null);
+            window.KeyPress(
+                key: Key.D3,
+                modifiers: RawInputModifiers.Alt,
+                physicalKey: PhysicalKey.Digit3,
+                keySymbol: null);
             window.MouseUp(new Point(174, 123), MouseButton.Left);
             Assert.Contains("active", editor.GetControl<Button>("TextGoal").Classes);
             Assert.True(editor.GetControl<Button>("ReviewRegionsButton").IsEffectivelyVisible);
@@ -98,22 +102,41 @@ public sealed partial class ScreenshotEditorTests
             window.MouseDown(new Point(281, 120), MouseButton.Left);
             window.MouseMove(new Point(260, 120), RawInputModifiers.LeftMouseButton);
             Assert.NotEqual(committed, mask.Offset);
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            window.KeyPress(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Escape,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Escape,
+                keySymbol: null);
             window.MouseUp(new Point(260, 120), MouseButton.Left);
             Assert.Equal(committed, mask.Offset);
             Assert.Equal(Selection, editor.GetControl<Rectangle>("Marquee").Bounds);
             editor.Focus();
-            window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+            window.KeyPress(
+                key: Key.Left,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.ArrowLeft,
+                keySymbol: null);
             Assert.Equal(committed - new Vector(1, 0), mask.Offset);
-            window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            window.KeyPress(
+                key: Key.Right,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.ArrowRight,
+                keySymbol: null);
             Assert.Equal(committed, mask.Offset);
             using var source = new SKBitmap(561, 401);
             source.Erase(Background);
             using var input = source.Encode(SKEncodedImageFormat.Png, 100);
             window.UpdateLayout();
-            using var output = SKBitmap.Decode(CaptureRenderer.BuildAnnotatedPngPreCropped(input.ToArray(), layer,
-                editor.Bounds.Size, Selection));
+            using var output = SKBitmap.Decode(CaptureRenderer.BuildAnnotatedPngPreCropped(
+                png: input.ToArray(),
+                annotations: layer,
+                viewport: editor.Bounds.Size,
+                selection: Selection));
             Assert.Equal(SKColors.Black, output.GetPixel(output.Width - 1, 201));
             Assert.Equal(Background, output.GetPixel(output.Width - 1, 110));
         });

@@ -48,6 +48,7 @@ public sealed class OnnxOcrEngine : IOcrEngine
     /// the engine as unavailable when the models were somewhere else — which is how Windows ended
     /// up with no working engine at all.
     /// </summary>
+    /// <returns>Candidate model roots in lookup order, including application bundle resources</returns>
     private static IEnumerable<string> CandidateDirectories()
     {
         yield return Path.Combine(AppContext.BaseDirectory, ModelFolder);
@@ -58,7 +59,9 @@ public sealed class OnnxOcrEngine : IOcrEngine
 
             // macOS bundle layout: Contents/MacOS/ClipboardPal → Contents/Resources/OcrModels
             if (Path.GetDirectoryName(exeDir) is { Length: > 0 } contents)
+            {
                 yield return Path.Combine(contents, "Resources", ModelFolder);
+            }
         }
     }
 
@@ -116,16 +119,28 @@ public sealed class OnnxOcrEngine : IOcrEngine
             // dotnet ClipboardPal.dll and other managed hosts need the assembly argument.
             // A published single-file app always relaunches its own executable.
             if (Assembly.GetEntryAssembly() != typeof(Program).Assembly)
+            {
                 start.FileName = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "ClipboardPal.exe" : "ClipboardPal");
+            }
             else if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
                 start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ClipboardPal.dll"));
+            }
             start.ArgumentList.Add(WorkerArgument);
 
-            var run = await OcrProcess.RunAsync(start, path, TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+            var run = await OcrProcess.RunAsync(
+                startInfo: start,
+                input: path,
+                timeout: TimeSpan.FromSeconds(30),
+                cancellationToken: token).ConfigureAwait(false);
             if (run.TimedOut)
+            {
                 return OcrEngineResult.Failed(OcrErrorKeys.Timeout);
+            }
             if (run.ExitCode != 0)
+            {
                 return OcrEngineResult.Failed(OcrErrorKeys.Failed);
+            }
             return JsonSerializer.Deserialize(run.StdOut, OcrWorkerJson.Default.OcrEngineResult)
                 ?? OcrEngineResult.Failed(OcrErrorKeys.Failed);
         }
@@ -163,7 +178,9 @@ public sealed class OnnxOcrEngine : IOcrEngine
     private static OcrEngineResult RecognizeInWorker(string path)
     {
         if (FindModelDirectory() is not { } modelDir)
+        {
             return OcrEngineResult.Unavailable(OcrErrorKeys.ModelsMissing);
+        }
 
         QuietenOnnxLogging();
         using var options = new SessionOptions
@@ -173,22 +190,28 @@ public sealed class OnnxOcrEngine : IOcrEngine
         };
         using var ocr = new RapidOcr();
         ocr.InitModels(
-            Path.Combine(modelDir, "det.onnx"),
-            Path.Combine(modelDir, "cls.onnx"),
-            Path.Combine(modelDir, "rec.onnx"),
-            Path.Combine(modelDir, "keys.txt"),
-            options);
+            detPath: Path.Combine(modelDir, "det.onnx"),
+            clsPath: Path.Combine(modelDir, "cls.onnx"),
+            recPath: Path.Combine(modelDir, "rec.onnx"),
+            keysPath: Path.Combine(modelDir, "keys.txt"),
+            op: options);
         if (path.Length == 0)
+        {
             return OcrEngineResult.NoText(); // Readiness probe only.
+        }
 
         using var raw = SKBitmap.Decode(path);
         if (raw is null)
+        {
             return OcrEngineResult.Failed("could not decode the image");
+        }
         using var converted = raw.ColorType == SKColorType.Bgra8888 ? null : raw.Copy(SKColorType.Bgra8888);
         var detected = ocr.Detect(converted ?? raw, RapidOcrOptions.Default);
         var text = (detected.StrRes ?? string.Empty).Trim();
         if (text.Length == 0)
+        {
             return OcrEngineResult.NoText();
+        }
 
         var confidence = detected.TextBlocks is { Length: > 0 } blocks
             ? (float?)blocks.Average(b => b.BoxScore)

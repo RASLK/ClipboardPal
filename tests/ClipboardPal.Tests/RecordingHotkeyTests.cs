@@ -53,6 +53,7 @@ public sealed class RecordingHotkeyTests
     }
 
     /// <summary>Preserves configured shortcuts and keeps held or queued input out of a successor.</summary>
+    /// <param name="sameShortcut">Whether panel activation and screenshot capture share the same configured shortcut</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -93,6 +94,10 @@ public sealed class RecordingHotkeyTests
     }
 
     /// <summary>Checks suppression at both ends of a physical key press.</summary>
+    /// <param name="native">Synthetic native hook that receives both key events</param>
+    /// <param name="key">Physical key sent in the press and release</param>
+    /// <param name="mask">Modifiers held during the press</param>
+    /// <returns>Whether the hook suppressed the press and the matching release</returns>
     private static bool Press(PasteHotkeyTests.NativeHook native, KeyCode key, ModifierMask mask)
     {
         bool pressed = native.Key(EventType.KeyPressed, key, mask);
@@ -105,12 +110,15 @@ public sealed class RecordingHotkeyTests
         private readonly ConcurrentQueue<Action> _queued = new();
 
         /// <summary>Queues a hook callback for explicit execution by the test.</summary>
+        /// <param name="action">Callback queued until the fixture explicitly drains its dispatcher</param>
         public void Post(Action action) => _queued.Enqueue(action);
 
         /// <summary>Reports dispatcher ownership for the test caller.</summary>
+        /// <returns>Always <see langword="true"/> for this synthetic dispatcher</returns>
         public bool CheckAccess() => true;
 
         /// <summary>Rejects synchronous dispatch, which the recording hook never uses.</summary>
+        /// <param name="action">Callback passed to the unsupported synchronous route</param>
         public Task InvokeAsync(Action action) => throw new NotSupportedException();
 
         /// <summary>Runs all recorded UI callbacks in delivery order.</summary>
