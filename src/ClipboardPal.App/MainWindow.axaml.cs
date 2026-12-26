@@ -1686,6 +1686,13 @@ public partial class MainWindow : Window
     /// selection can silently scroll off either edge of the strip.</summary>
     private void ScrollSelectedIntoView()
     {
+        // Moving an item before the realized range invalidates Avalonia's start coordinate.
+        // ScrollIntoView can arrange with that stale coordinate while waiting for a viewport
+        // change. Finish the pending measure first, then resolve selection against the new list.
+        if (ClipsList.ItemsPanelRoot is { IsMeasureValid: false })
+        {
+            UpdateLayout();
+        }
         var index = _viewModel.SelectedIndex();
         if (index < 0)
         {

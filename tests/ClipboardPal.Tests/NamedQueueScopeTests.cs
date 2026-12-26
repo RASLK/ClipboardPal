@@ -165,9 +165,8 @@ public sealed partial class PanelInteractionTests
     {
         var session = HeadlessTestHost.For<PanelApplication>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await session.Dispatch<bool>(async () =>
+        await DispatchPanelScenarioAsync(session, timeout, async () =>
         {
-            using var history = new TestHistory();
             using var releaseWrite = new ManualResetEventSlim();
             var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cards = SampleCards(3);
@@ -230,6 +229,6 @@ public sealed partial class PanelInteractionTests
                     yield return card;
                 }
             }
-        }, CancellationToken.None);
+        });
     }
 }

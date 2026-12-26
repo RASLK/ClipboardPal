@@ -116,7 +116,7 @@ public partial class MainWindow
         }
 
         _viewModel.SelectIndex(position);
-        ClipsList.ScrollIntoView(position);
+        ScrollSelectedIntoView();
     }
 
     /// <summary>

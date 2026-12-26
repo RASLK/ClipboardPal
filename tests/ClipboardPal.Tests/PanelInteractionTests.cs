@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Controls;
@@ -677,10 +678,8 @@ public sealed partial class PanelInteractionTests
         localization ??= new LocalizationService();
         var session = HeadlessTestHost.For<PanelApplication>();
         using var timeout = new CancellationTokenSource(budget ?? TimeSpan.FromSeconds(10));
-        // Cancel the test operations but keep dispatching their continuations through window and model cleanup.
-        await session.Dispatch<bool>(async () =>
+        await DispatchPanelScenarioAsync(session, timeout, async () =>
         {
-            using var history = new TestHistory();
             var store = new HistoryStore();
             await store.SaveAsync(samples, timeout.Token);
 
@@ -744,6 +743,39 @@ public sealed partial class PanelInteractionTests
             }
 
             return true;
+        });
+    }
+
+    /// <summary>Drains fixture-owned writes before restoring the profile, including when a posted UI operation fails.</summary>
+    /// <param name="session">Assembly dispatcher configured for the panel application</param>
+    /// <param name="timeout">Scenario cancellation source used by outstanding UI waits</param>
+    /// <param name="scenario">Operation that owns the window and asynchronously disposes its model</param>
+    private static async Task DispatchPanelScenarioAsync(HeadlessTestHost session, CancellationTokenSource timeout,
+        Func<Task<bool>> scenario)
+    {
+        using var history = new TestHistory();
+        await session.Dispatch<bool>(async () =>
+        {
+            // Let the test callback reach its asynchronous finally blocks before propagating a dispatcher fault.
+            ExceptionDispatchInfo? failure = null;
+            void OnFailure(object? sender, DispatcherUnhandledExceptionEventArgs args)
+            {
+                args.Handled = true;
+                failure ??= ExceptionDispatchInfo.Capture(args.Exception);
+                timeout.Cancel();
+            }
+
+            var dispatcher = Dispatcher.UIThread;
+            dispatcher.UnhandledException += OnFailure;
+            try
+            {
+                return await scenario();
+            }
+            finally
+            {
+                dispatcher.UnhandledException -= OnFailure;
+                failure?.Throw();
+            }
         }, CancellationToken.None);
     }
 
