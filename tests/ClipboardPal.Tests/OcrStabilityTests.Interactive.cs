@@ -36,7 +36,13 @@ public sealed partial class OcrStabilityTests
             using (var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true })
             {
                 canvas.Clear(SKColors.White);
-                canvas.DrawText("SCREEN TEST 4826", 40, 86, SKTextAlign.Left, font, paint);
+                canvas.DrawText(
+                    text: "SCREEN TEST 4826",
+                    x: 40,
+                    y: 86,
+                    textAlign: SKTextAlign.Left,
+                    font: font,
+                    paint: paint);
                 using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
                 await File.WriteAllBytesAsync(image, png.ToArray());
             }
@@ -118,6 +124,8 @@ public sealed partial class OcrStabilityTests
     /// <summary>
     /// A blank or failed fallback cannot suppress a later multilingual result or run twice.
     /// </summary>
+    /// <param name="empty">Whether the local model returns a blank instead of an unavailable status</param>
+    /// <param name="readable">Whether the preferred worker ultimately returns text</param>
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
@@ -207,6 +215,7 @@ public sealed partial class OcrStabilityTests
     }
 
     /// <summary>Both processes must receive cancellation before the interactive slot is released.</summary>
+    /// <param name="shutdown">Whether to stop the service or cancel only the caller</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -273,8 +282,17 @@ public sealed partial class OcrStabilityTests
     }
 
     /// <summary>Builds a two-worker interactive service with the production deadlines on a controlled clock.</summary>
+    /// <param name="clock">Clock controlling admission, worker time and the overall budget</param>
+    /// <param name="preferred">Worker admitted immediately</param>
+    /// <param name="fallback">Worker allowed to overlap a slow preferred attempt</param>
+    /// <returns>A service owned by the test and disposed after all workers drain</returns>
     private static PlatformOcrService InteractivePair(TimeProvider clock, IOcrEngine preferred, IOcrEngine fallback) =>
-        new(new LocalizationService(), [preferred, fallback], TimeSpan.FromSeconds(30), clock, TimeSpan.FromSeconds(2));
+        new(
+            l10n: new LocalizationService(),
+            engines: [preferred, fallback],
+            timeout: TimeSpan.FromSeconds(30),
+            clock: clock,
+            interactiveFallbackDelay: TimeSpan.FromSeconds(2));
 
     private sealed class BundledOcrFactAttribute : FactAttribute
     {

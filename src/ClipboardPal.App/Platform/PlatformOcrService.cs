@@ -60,14 +60,19 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
 
     /// <summary>The engine chain in priority order. Public so the <c>--ocr-doctor</c> report can
     /// exercise each backend individually instead of only the one that happens to answer first.</summary>
+    /// <returns>Supported backends in order of preference for this process</returns>
     public static IOcrEngine[] CreateEngines()
     {
         var engines = new List<IOcrEngine>();
         if (OperatingSystem.IsMacOS())
+        {
             engines.Add(new AppleVisionOcrEngine());
+        }
         engines.Add(new OnnxOcrEngine());
         if (OperatingSystem.IsWindows())
+        {
             engines.Add(new WindowsMediaOcrEngine());
+        }
 
         return engines.Where(static e => e.IsSupported).ToArray();
     }
@@ -115,7 +120,9 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
+        {
             return OcrResult.Failed($"Image file not found: {imagePath}");
+        }
 
         var shutdown = _shutdown.Token;
         using var owner = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdown);
@@ -162,7 +169,12 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
                     _interactiveFallbackDelay is { } delay && limit is { } share && delay < share)
                 {
                     (result, completedFallback) = await TryInteractivePairAsync(
-                        imagePath, start, elapsed + share, delay, cancellationToken, deadline.Token).ConfigureAwait(false);
+                        path: imagePath,
+                        start: start,
+                        cutoff: elapsed + share,
+                        delay: delay,
+                        caller: cancellationToken,
+                        deadline: deadline.Token).ConfigureAwait(false);
                     // A timely blank is still meaningful if the other worker used the rest of the budget.
                     if (IsBlank(result))
                     {
@@ -175,7 +187,12 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
                 }
                 else
                 {
-                    result = await TryEngineAsync(engine, imagePath, start, elapsed + limit, deadline.Token)
+                    result = await TryEngineAsync(
+                        engine: engine,
+                        path: imagePath,
+                        start: start,
+                        cutoff: elapsed + limit,
+                        deadline: deadline.Token)
                         .ConfigureAwait(false);
                 }
                 ThrowIfCancelled(cancellationToken, shutdown, deadline.Token);
@@ -203,7 +220,9 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
             }
 
             if (noText is not null)
+            {
                 return noText;
+            }
             return problems.Count == 0
                 ? OcrResult.Unavailable(Localize(OcrErrorKeys.Unavailable))
                 : OcrResult.Failed(string.Join("; ", problems));
@@ -215,13 +234,18 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
         finally
         {
             if (acquired)
+            {
                 gate.Release();
+            }
         }
     }
 
     /// <summary>
     /// Checks the original sources as CancelAsync can signal them before linked callbacks run.
     /// </summary>
+    /// <param name="caller">Original request cancellation</param>
+    /// <param name="shutdown">Service shutdown cancellation</param>
+    /// <param name="deadline">Shared time budget and linked cancellation</param>
     private static void ThrowIfCancelled(CancellationToken caller, CancellationToken shutdown, CancellationToken deadline)
     {
         caller.ThrowIfCancellationRequested();
@@ -252,7 +276,12 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
         CancellationToken caller, CancellationToken deadline)
     {
         using var pair = CancellationTokenSource.CreateLinkedTokenSource(deadline);
-        var first = TryEngineAsync(_engines[0], path, start, cutoff, pair.Token);
+        var first = TryEngineAsync(
+            engine: _engines[0],
+            path: path,
+            start: start,
+            cutoff: cutoff,
+            deadline: pair.Token);
         try
         {
             return (await first.WaitAsync(delay, _clock).ConfigureAwait(false), null);
@@ -268,7 +297,12 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
             return (await first.ConfigureAwait(false), null);
         }
 
-        var second = TryEngineAsync(_engines[1], path, start, null, pair.Token);
+        var second = TryEngineAsync(
+            engine: _engines[1],
+            path: path,
+            start: start,
+            cutoff: null,
+            deadline: pair.Token);
         var ready = await Task.WhenAny(first, second).ConfigureAwait(false);
         if (ready.IsCompletedSuccessfully)
         {
@@ -405,7 +439,9 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
     private string Localize(string? tokenOrMessage)
     {
         if (string.IsNullOrWhiteSpace(tokenOrMessage))
+        {
             return _l10n[OcrErrorKeys.Failed];
+        }
 
         var localized = _l10n[tokenOrMessage];
         return localized == tokenOrMessage ? tokenOrMessage : localized;
