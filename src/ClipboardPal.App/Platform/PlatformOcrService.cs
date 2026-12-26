@@ -19,6 +19,7 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
     private Task? _stopping;
     private readonly TimeSpan _timeout;
     private readonly TimeProvider _clock;
+    private readonly TimeSpan? _interactiveFallbackDelay;
 
     private readonly IOcrEngine[] _engines;
     private readonly ILocalizationService _l10n;
@@ -29,7 +30,15 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
     /// </summary>
     /// <param name="l10n">The localization service for engine error messages</param>
     public PlatformOcrService(ILocalizationService l10n)
-        : this(l10n, CreateEngines(), TimeSpan.FromSeconds(30)) { }
+        : this(l10n, CreateEngines(), TimeSpan.FromSeconds(30))
+    {
+        // On Apple Silicon the system can spend the entire first share compiling a Vision model.
+        // Keep its accurate, multilingual request alive while the local model tries the same crop.
+        if (OperatingSystem.IsMacOS() && _engines is [AppleVisionOcrEngine, OnnxOcrEngine])
+        {
+            _interactiveFallbackDelay = TimeSpan.FromSeconds(2);
+        }
+    }
 
     /// <summary>
     /// Creates a service with a specified priority chain and timing budget
@@ -38,13 +47,15 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
     /// <param name="engines">The engines in attempt order</param>
     /// <param name="timeout">The total recognition budget</param>
     /// <param name="clock">Monotonic clock for measuring and cancelling the same operation</param>
+    /// <param name="interactiveFallbackDelay">Optional head start for the preferred engine in a two-engine chain</param>
     internal PlatformOcrService(ILocalizationService l10n, IOcrEngine[] engines, TimeSpan timeout,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, TimeSpan? interactiveFallbackDelay = null)
     {
         _l10n = l10n;
         _engines = engines;
         _timeout = timeout;
         _clock = clock ?? TimeProvider.System;
+        _interactiveFallbackDelay = interactiveFallbackDelay;
     }
 
     /// <summary>The engine chain in priority order. Public so the <c>--ocr-doctor</c> report can
@@ -128,6 +139,7 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
                 acquired = true;
             }
             var problems = new List<string>();
+            OcrEngineResult? completedFallback = null;
 
             for (int i = 0; i < _engines.Length; i++)
             {
@@ -141,18 +153,37 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
                 // Reserve half of what is left, including time spent waiting for the slot.
                 TimeSpan? limit = i < _engines.Length - 1 ? remaining / 2 : null;
                 var engine = _engines[i];
-                var result = await TryEngineAsync(engine, imagePath, limit, deadline.Token)
-                    .ConfigureAwait(false);
+                OcrEngineResult result;
+                if (completedFallback is not null)
+                {
+                    result = completedFallback;
+                }
+                else if (gate == _interactive && i == 0 && _engines.Length == 2 &&
+                    _interactiveFallbackDelay is { } delay && limit is { } share && delay < share)
+                {
+                    (result, completedFallback) = await TryInteractivePairAsync(
+                        imagePath, start, elapsed + share, delay, cancellationToken, deadline.Token).ConfigureAwait(false);
+                    // A timely blank is still meaningful if the other worker used the rest of the budget.
+                    if (IsBlank(result))
+                    {
+                        noText = OcrResult.NoText(engine.Name);
+                    }
+                    else if (completedFallback is not null && IsBlank(completedFallback))
+                    {
+                        noText = OcrResult.NoText(_engines[1].Name);
+                    }
+                }
+                else
+                {
+                    result = await TryEngineAsync(engine, imagePath, start, elapsed + limit, deadline.Token)
+                        .ConfigureAwait(false);
+                }
                 ThrowIfCancelled(cancellationToken, shutdown, deadline.Token);
                 // A busy timer queue can deliver cancellation after the result arrives.
                 var finished = _clock.GetElapsedTime(start);
                 if (finished >= _timeout)
                 {
                     return noText ?? OcrResult.Failed(Localize(OcrErrorKeys.Timeout));
-                }
-                if (limit is { } share && finished - elapsed >= share)
-                {
-                    result = OcrEngineResult.Failed(OcrErrorKeys.Timeout);
                 }
                 switch (result.Outcome)
                 {
@@ -198,18 +229,78 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
         deadline.ThrowIfCancellationRequested();
     }
 
+    /// <summary>Recognizes an actual empty read, including a backend that returned only whitespace.</summary>
+    /// <param name="result">Completed attempt after enforcing its deadline</param>
+    /// <returns>Whether a later failure may safely preserve the empty result</returns>
+    private static bool IsBlank(OcrEngineResult result) =>
+        result.Outcome == OcrEngineOutcome.NoText ||
+        result.Outcome == OcrEngineOutcome.Success && string.IsNullOrWhiteSpace(result.Text);
+
+    /// <summary>
+    /// Starts at most one fallback after a slow interactive request. A blank image or engine fault
+    /// cannot suppress a later text result. Drain both workers before returning the slot to the queue.
+    /// </summary>
+    /// <param name="path">Image shared by the two isolated workers</param>
+    /// <param name="start">Monotonic start of the entire request, including admission</param>
+    /// <param name="cutoff">Elapsed time from request start at which the preferred result becomes stale</param>
+    /// <param name="delay">Time to wait before starting the second process</param>
+    /// <param name="caller">Original token checked before another process can be admitted</param>
+    /// <param name="deadline">Shared caller, shutdown and total budget cancellation</param>
+    /// <returns>Results in priority order, with a missing second result if only one worker started</returns>
+    private async Task<(OcrEngineResult First, OcrEngineResult? Second)> TryInteractivePairAsync(
+        string path, long start, TimeSpan cutoff, TimeSpan delay,
+        CancellationToken caller, CancellationToken deadline)
+    {
+        using var pair = CancellationTokenSource.CreateLinkedTokenSource(deadline);
+        var first = TryEngineAsync(_engines[0], path, start, cutoff, pair.Token);
+        try
+        {
+            return (await first.WaitAsync(delay, _clock).ConfigureAwait(false), null);
+        }
+        catch (TimeoutException)
+        {
+            // WaitAsync only ends the head start. The preferred engine still owns its full share.
+        }
+        if (first.IsCompleted || caller.IsCancellationRequested || _shutdown.IsCancellationRequested ||
+            deadline.IsCancellationRequested || _clock.GetElapsedTime(start) >= _timeout)
+        {
+            pair.Cancel();
+            return (await first.ConfigureAwait(false), null);
+        }
+
+        var second = TryEngineAsync(_engines[1], path, start, null, pair.Token);
+        var ready = await Task.WhenAny(first, second).ConfigureAwait(false);
+        if (ready.IsCompletedSuccessfully)
+        {
+            var result = await ready.ConfigureAwait(false);
+            if (result.Outcome == OcrEngineOutcome.Success && !string.IsNullOrWhiteSpace(result.Text))
+            {
+                pair.Cancel();
+            }
+        }
+        await Task.WhenAll(first, second).ConfigureAwait(false);
+        return (await first.ConfigureAwait(false), await second.ConfigureAwait(false));
+    }
+
     /// <summary>
     /// Bounds an engine attempt and preserves budget for a following engine when present
     /// </summary>
     /// <param name="engine">The backend to call</param>
     /// <param name="path">The image path supplied to the backend</param>
-    /// <param name="limit">The current attempt's share, or null for the final engine</param>
-    /// <param name="deadline">Cancellation for the whole recognition operation</param>
+    /// <param name="start">Monotonic start of this request, including any interactive wait</param>
+    /// <param name="cutoff">Elapsed time from request start reserved for this attempt, or null for the final engine</param>
+    /// <param name="deadline">Shared cancellation, including a successful peer in interactive mode</param>
     /// <returns>The backend result, with its own timeout or exception mapped to failure</returns>
     private async Task<OcrEngineResult> TryEngineAsync(
-        IOcrEngine engine, string path, TimeSpan? limit, CancellationToken deadline)
+        IOcrEngine engine, string path, long start, TimeSpan? cutoff, CancellationToken deadline)
     {
-        using var timer = limit is { } duration ? new CancellationTokenSource(duration, _clock) : null;
+        var expires = cutoff ?? _timeout;
+        var remaining = expires - _clock.GetElapsedTime(start);
+        if (remaining <= TimeSpan.Zero)
+        {
+            return OcrEngineResult.Failed(OcrErrorKeys.Timeout);
+        }
+        using var timer = cutoff.HasValue ? new CancellationTokenSource(remaining, _clock) : null;
         using var attempt = timer is null ? null : CancellationTokenSource.CreateLinkedTokenSource(deadline, timer.Token);
         var token = attempt?.Token ?? deadline;
         try
@@ -217,10 +308,16 @@ public sealed class PlatformOcrService : IOcrService, IAsyncDisposable
             token.ThrowIfCancellationRequested();
             var result = await engine.RecognizeAsync(path, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            // Check before a potentially slow peer cleanup. Delayed timers must not admit stale text.
+            if (_clock.GetElapsedTime(start) >= expires)
+            {
+                return OcrEngineResult.Failed(OcrErrorKeys.Timeout);
+            }
             return result;
         }
-        catch (OperationCanceledException) when (!deadline.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            // Both workers must settle before the caller checks the original cancellation sources.
             return OcrEngineResult.Failed(OcrErrorKeys.Timeout);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

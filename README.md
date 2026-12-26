@@ -141,7 +141,7 @@ screenshot of a receipt is findable by the amount printed on it.
 
 ![Recognition settings](./docs/screenshots/settings-recognition.png)
 
-Two engines are available and **Check engines** reports what this machine can actually use:
+**Check engines** checks which backends are available. To test recognition itself, pass a sample image to the command below.
 
 | OS | Engine order |
 | --- | --- |
@@ -151,8 +151,12 @@ Two engines are available and **Check engines** reports what this machine can ac
 | Windows x86 | Windows.Media.Ocr with an installed OCR language pack |
 | Linux | bundled PP-OCRv5 |
 
-The bundled PP-OCRv5 model reads Latin and Cyrillic, ships inside the executable, and runs
-offline — nothing is installed and nothing is downloaded. Something not working? Ask the app:
+On Apple Silicon with both engines available, interactive OCR gives Apple Vision two seconds
+to read the selection on its own. If it is still busy, PP-OCRv5 starts on the same image.
+The first usable text wins. If both answers are ready, Vision takes priority.
+A blank or failed fallback leaves Vision running within its budget.
+PP-OCRv5 reads Latin and Cyrillic offline. For other scripts, check the result against the image.
+Indexing and the diagnostic command run engines sequentially.
 
 ```bash
 ClipboardPal --ocr-doctor              # which engines are ready
