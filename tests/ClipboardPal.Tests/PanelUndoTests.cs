@@ -11,6 +11,7 @@ namespace ClipboardPal.Tests;
 public sealed partial class PanelInteractionTests
 {
     /// <summary>Uses the delete icon and the localized undo button at the narrow dock width, with no keyboard help.</summary>
+    /// <param name="language">Interface language used to verify the delete tooltip and undo button</param>
     [Theory]
     [InlineData(UiLanguage.English)]
     [InlineData(UiLanguage.Russian)]
@@ -24,7 +25,11 @@ public sealed partial class PanelInteractionTests
         loc.SetLanguage(language);
         await WithPanelAsync(SampleCards(3), async (window, model, settings, platform, token) =>
         {
-            await CaptureLayout.ResizeAsync(window, 360, 420, token);
+            await CaptureLayout.ResizeAsync(
+                window: window,
+                width: 360,
+                height: 420,
+                token: token);
             var original = model.Items.ToArray();
             var card = CardAt(window, 0);
             var delete = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
@@ -81,7 +86,11 @@ public sealed partial class PanelInteractionTests
         {
             settings.SkipTrash = false;
             settings.PanelViewMode = mode;
-            await CaptureLayout.ResizeAsync(window, width, height, token);
+            await CaptureLayout.ResizeAsync(
+                window: window,
+                width: width,
+                height: height,
+                token: token);
             await SettleCapturedPanelAsync(window, token);
             var index = mode == PanelViewMode.Cards && width > 1000 ? 2 : 0;
             var clipsArea = window.GetControl<Grid>("ClipsArea");
@@ -118,6 +127,7 @@ public sealed partial class PanelInteractionTests
         });
 
     /// <summary>Empty navigation accepts undo once. A query being edited owns the same keys.</summary>
+    /// <param name="modifiers">Control or Meta modifier used for the undo shortcut</param>
     [Theory]
     [InlineData(RawInputModifiers.Control)]
     [InlineData(RawInputModifiers.Meta)]
@@ -128,7 +138,11 @@ public sealed partial class PanelInteractionTests
             var first = model.Items[0];
             model.DeleteCommand.Execute(first);
             Assert.True(SearchBox(window).IsFocused);
-            Press(window, Key.Z, PhysicalKey.Z, modifiers);
+            Press(
+                window: window,
+                key: Key.Z,
+                physicalKey: PhysicalKey.Z,
+                modifiers: modifiers);
             Assert.Empty(model.TrashItems);
             Assert.Same(first, model.Items[0]);
             Assert.False(model.HasToast);
@@ -137,7 +151,11 @@ public sealed partial class PanelInteractionTests
             window.KeyTextInput("synthetic 001");
             await model.AwaitSearchAsync(token);
             Assert.Single(model.FilteredItems);
-            Press(window, Key.Z, PhysicalKey.Z, modifiers);
+            Press(
+                window: window,
+                key: Key.Z,
+                physicalKey: PhysicalKey.Z,
+                modifiers: modifiers);
             await SettleLayoutAsync(window);
             Assert.Same(first, Assert.Single(model.TrashItems));
             Assert.True(model.HasToast);
@@ -198,7 +216,11 @@ public sealed partial class PanelInteractionTests
             RelativeTimeConverter.Localize = key => loc[key];
             await WithPanelAsync(samples, async (window, model, settings, _, token) =>
             {
-                await CaptureLayout.ResizeAsync(window, 1100, 296, token);
+                await CaptureLayout.ResizeAsync(
+                    window: window,
+                    width: 1100,
+                    height: 296,
+                    token: token);
                 settings.SkipTrash = false;
                 model.DeleteCommand.Execute(model.Items[3]);
                 await SettleCapturedPanelAsync(window, token);
@@ -235,6 +257,8 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>Routes pointer input to the arranged button in its own top level, including nested card controls.</summary>
+    /// <param name="owner">Top-level window that hosts the button and receives synthetic pointer input</param>
+    /// <param name="button">Arranged button whose action area is clicked</param>
     private static void ClickPanelButton(Window owner, Button button)
     {
         var point = ActionCenter(owner, button);

@@ -34,6 +34,8 @@ public partial class SettingsWindow : Window
     internal event Action? DiagnosticsRequested;
 
     /// <summary>The localized title measures first. Only show the decorative stack if it fits in the remaining space.</summary>
+    /// <param name="sender">Section deck whose artwork space is being measured</param>
+    /// <param name="args">Updated deck size used to decide whether artwork fits</param>
     private void SectionDeck_SizeChanged(object? sender, SizeChangedEventArgs args)
     {
         if (sender is ContentControl deck)
@@ -43,10 +45,14 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Wrap whole options before the translated names become too narrow to scan.</summary>
+    /// <param name="sender">Palette layout whose size changed</param>
+    /// <param name="args">Updated width used to choose the number of theme columns</param>
     private void PaletteSizeChanged(object? sender, SizeChangedEventArgs args) =>
         ThemeChoices.Columns = args.NewSize.Width switch { < 345 => 2, < 460 => 3, < 670 => 4, _ => 6 };
 
     /// <summary>Fits the capture pairs into one or two columns when the viewport changes.</summary>
+    /// <param name="sender">Capture grid whose arrangement may need to change</param>
+    /// <param name="args">Updated grid width</param>
     private void CaptureColumnsChanged(object? sender, SizeChangedEventArgs args)
     {
         if (sender is Grid grid)
@@ -56,6 +62,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Lets a single search result span the row and keeps long labels usable in compact mode.</summary>
+    /// <param name="grid">Grid that holds two related capture settings</param>
+    /// <param name="width">Available grid width in device-independent units</param>
     private static void UpdateCaptureColumns(Grid grid, double width)
     {
         var second = grid.Children[1];
@@ -77,6 +85,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Plays the success presentation inside settings without writing a file or touching the clipboard.</summary>
+    /// <param name="sender">Control that requests a preview of the success effect</param>
+    /// <param name="args">Routed click notification</param>
     private void PreviewEffect_Click(object? sender, RoutedEventArgs args)
     {
         if (PreviewFeedback.Content is null)
@@ -89,6 +99,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Clears the completed preview if it still belongs to this window.</summary>
+    /// <param name="view">Feedback view that completed its presentation</param>
     private void CompletePreview(FeedbackFlashView view)
     {
         if (ReferenceEquals(PreviewFeedback.Content, view))
@@ -98,15 +109,21 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Requests the local diagnostics window from the application.</summary>
+    /// <param name="sender">Control that requests application diagnostics</param>
+    /// <param name="e">Routed click notification</param>
     private void Diagnostics_Click(object? sender, RoutedEventArgs e) => DiagnosticsRequested?.Invoke();
 
     /// <summary>Connects all settings pages to the shared editor, including pages outside the selected tab.</summary>
+    /// <param name="vm">View model shared by the settings pages and their confirmation dialogs</param>
     public SettingsWindow(SettingsViewModel vm)
         : this(vm, token => HistoryStorageUsage.MeasureAsync(AppDataPaths.Root, token))
     {
     }
 
     /// <summary>Connects the editor and its on-demand storage measurement to this window's lifetime.</summary>
+    /// <param name="vm">View model shared by the settings pages and their confirmation dialogs</param>
+    /// <param name="measureStorage">Asynchronous measurement used for the on-demand storage readout</param>
+    /// <param name="storageMeasurementTimeout">Maximum time to wait for a storage measurement, or null to use the default</param>
     internal SettingsWindow(SettingsViewModel vm, Func<CancellationToken, Task<HistoryStorageUsage>> measureStorage,
         TimeSpan? storageMeasurementTimeout = null)
     {
@@ -138,7 +155,9 @@ public partial class SettingsWindow : Window
         AddHandler(PointerPressedEvent, Window_PointerPressed, RoutingStrategies.Tunnel);
 
         if (ExcludePickButton.Flyout is Flyout flyout)
+        {
             flyout.Opening += (_, _) => _vm.RefreshSourceAppChoices();
+        }
 
         Closed += async (_, _) =>
         {
@@ -161,6 +180,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Restarts the section accent only when the selected category changes.</summary>
+    /// <param name="sender">Tab control whose category selection changed</param>
+    /// <param name="e">Added and removed selections checked before playing the accent</param>
     private void SettingsTabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (e.Source is not TabControl tabs || !ReferenceEquals(sender, tabs))
@@ -177,6 +198,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Discards the current entrance so enabling motion again starts from a settled state.</summary>
+    /// <param name="sender">Settings model that raised the change notification</param>
+    /// <param name="e">Changed setting checked for reduced panel motion</param>
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(AppSettings.ReducePanelMotion) && _vm.Settings.ReducePanelMotion)
@@ -186,10 +209,14 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Updates search results as the user types.</summary>
+    /// <param name="sender">Settings search field that raised the change notification</param>
+    /// <param name="e">Text-change notification for the settings query</param>
     private void SettingsSearch_TextChanged(object? sender, TextChangedEventArgs e) =>
         ApplySettingsFilter(SettingsSearchBox.Text);
 
     /// <summary>Clears the query and returns focus to the search field.</summary>
+    /// <param name="sender">Control that clears the settings query</param>
+    /// <param name="e">Routed click notification</param>
     private void SettingsSearchClear_Click(object? sender, RoutedEventArgs e)
     {
         SettingsSearchBox.Text = string.Empty;
@@ -197,6 +224,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Matches localized settings across categories and restores the original category on clear.</summary>
+    /// <param name="query">Search text split into words, or null to show all settings</param>
     private void ApplySettingsFilter(string? query)
     {
         var terms = query?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
@@ -236,6 +264,9 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Finds matching settings and displays the heading and description for each matching group.</summary>
+    /// <param name="tab">Settings category whose sections are being filtered</param>
+    /// <param name="terms">Query words that a setting must match</param>
+    /// <returns>True if at least one settings section is visible in the category</returns>
     private static bool FilterTab(TabItem tab, string[] terms)
     {
         if (tab.Content is not ScrollViewer { Content: Panel page })
@@ -287,6 +318,10 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Filters independent controls and keeps related labels and inputs visible as a unit.</summary>
+    /// <param name="card">Section card containing one group or multiple independently searchable rows</param>
+    /// <param name="context">Localized category, heading and introductory text shared by the rows</param>
+    /// <param name="terms">Query words that the card or row must match</param>
+    /// <returns>True if the card or at least one of its rows matches</returns>
     private static bool FilterCard(Border card, string context, string[] terms)
     {
         var pair = card.Child is Grid grid && grid.Classes.Contains("capture-pair") ? grid : null;
@@ -311,11 +346,16 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Matches every search word with case- and accent-insensitive comparison.</summary>
+    /// <param name="haystack">Combined localized setting labels and context searched for the query</param>
+    /// <param name="terms">Words to find in the supplied text</param>
+    /// <returns>True if every term appears, including when the query has no terms</returns>
     private static bool Matches(string haystack, string[] terms) =>
         terms.All(term => CultureInfo.CurrentCulture.CompareInfo.IndexOf(
             haystack, term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
 
     /// <summary>Reads labels and choices, including the items of closed combo boxes and detached pages.</summary>
+    /// <param name="control">Settings control whose searchable text is needed</param>
+    /// <returns>Concatenated text from the control and its declared content</returns>
     private static string CollectText(Control control)
     {
         var text = new StringBuilder();
@@ -324,6 +364,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Walks declared settings content without depending on visual template realization.</summary>
+    /// <param name="node">Current control or text value in the declared settings content</param>
+    /// <param name="text">Buffer that accumulates searchable text</param>
     private static void CollectText(object? node, StringBuilder text)
     {
         switch (node)
@@ -360,6 +402,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Reapplies an active query and updates dropdown summaries after localized labels refresh.</summary>
+    /// <param name="sender">Localization binding that published the change</param>
+    /// <param name="e">Notification that the settings labels should be refreshed</param>
     private void OnLocalizationChanged(object? sender, PropertyChangedEventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
@@ -374,6 +418,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Updates window feedback for shortcut capture and the save destination.</summary>
+    /// <param name="sender">Settings view model that published the change</param>
+    /// <param name="e">Property change checked for the destination or shortcut capture state</param>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SettingsViewModel.ScreenshotFolderLabel))
@@ -408,13 +454,17 @@ public partial class SettingsWindow : Window
         foreach (var combo in this.GetVisualDescendants().OfType<ComboBox>())
         {
             var selected = combo.SelectedIndex;
-            if (selected < 0) continue;
+            if (selected < 0)
+            {
+                continue;
+            }
             combo.SelectedIndex = -1;
             combo.SelectedIndex = selected;
         }
     }
 
     /// <summary>Fits the settings window to the primary screen work area in device-independent units.</summary>
+    /// <param name="e">Notification that the window has opened</param>
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
@@ -432,10 +482,14 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Cancels active shortcut capture on Escape before the focused control handles it.</summary>
+    /// <param name="sender">Settings window receiving the tunneled input event</param>
+    /// <param name="e">Key event checked for Escape during shortcut capture</param>
     private void Window_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape)
+        {
             return;
+        }
 
         if (_vm.IsCapturingHotkey)
         {
@@ -452,6 +506,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Cancels shortcut capture when the pointer leaves the active shortcut field.</summary>
+    /// <param name="sender">Settings window receiving the tunneled input event</param>
+    /// <param name="e">Pointer press whose origin determines whether capture is cancelled</param>
     private void Window_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (_vm.IsCapturingHotkey && e.Source is Visual hotkeySource && !IsWithin(HotkeyBox, hotkeySource))
@@ -468,22 +524,32 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Starts capturing a replacement panel shortcut when its field receives focus.</summary>
+    /// <param name="sender">Panel shortcut field receiving focus</param>
+    /// <param name="e">Focus notification for the panel shortcut field</param>
     private void HotkeyBox_GotFocus(object? sender, GotFocusEventArgs e) =>
         _vm.BeginHotkeyCaptureCommand.Execute(null);
 
     /// <summary>Ends panel shortcut capture when its field loses focus.</summary>
+    /// <param name="sender">Panel shortcut field losing focus</param>
+    /// <param name="e">Focus-loss notification for the panel shortcut field</param>
     private void HotkeyBox_LostFocus(object? sender, RoutedEventArgs e) =>
         _vm.CancelHotkeyCaptureCommand.Execute(null);
 
     /// <summary>Starts capturing a replacement screenshot shortcut when its field receives focus.</summary>
+    /// <param name="sender">Screenshot shortcut field receiving focus</param>
+    /// <param name="e">Focus notification for the screenshot shortcut field</param>
     private void ScreenshotHotkeyBox_GotFocus(object? sender, GotFocusEventArgs e) =>
         _vm.BeginScreenshotHotkeyCaptureCommand.Execute(null);
 
     /// <summary>Ends screenshot shortcut capture when its field loses focus.</summary>
+    /// <param name="sender">Screenshot shortcut field losing focus</param>
+    /// <param name="e">Focus-loss notification for the screenshot shortcut field</param>
     private void ScreenshotHotkeyBox_LostFocus(object? sender, RoutedEventArgs e) =>
         _vm.CancelScreenshotHotkeyCaptureCommand.Execute(null);
 
     /// <summary>Applies the selected app exclusions and dismisses the picker.</summary>
+    /// <param name="sender">Control that commits the selected app exclusions</param>
+    /// <param name="e">Routed click notification</param>
     private void ExcludePickDone_Click(object? sender, RoutedEventArgs e)
     {
         _vm.AddSelectedSourceAppsCommand.Execute(null);
@@ -491,6 +557,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Stores an explicit local folder for direct saves while preserving the previous choice on cancellation or failure.</summary>
+    /// <param name="sender">Button disabled while the native folder picker is open</param>
+    /// <param name="e">Routed click notification</param>
     private async void ChooseScreenshotFolder_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button button)
@@ -547,12 +615,17 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Show the exact counts from the pending request and dismiss when the settings owner closes.</summary>
+    /// <param name="preview">Pending history-clear request with the counts to display</param>
+    /// <returns>True only when the user confirms clearing history in an open settings window</returns>
     private Task<bool> ConfirmHistoryClearAsync(HistoryClearPreview preview) =>
         IsVisible && !_storageClosed
             ? new HistoryClearWindow(preview, _vm.Loc).ShowDialog<bool>(this)
             : Task.FromResult(false);
 
     /// <summary>Confirm other settings actions such as restoring defaults or a recovery copy.</summary>
+    /// <param name="message">Message describing the pending settings action</param>
+    /// <param name="confirmText">Localized label for the confirmation button</param>
+    /// <returns>True if the user confirms, otherwise false</returns>
     private Task<bool> ShowConfirmDialogAsync(string message, string confirmText)
     {
         var tcs = new TaskCompletionSource<bool>();
@@ -595,10 +668,14 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Opens the macOS Accessibility permission pane.</summary>
+    /// <param name="sender">Control that opens the macOS Accessibility pane</param>
+    /// <param name="e">Routed click notification</param>
     private void OpenAccessibilitySettings_Click(object? sender, RoutedEventArgs e) =>
         OpenMacPrivacyPane("Privacy_Accessibility");
 
     /// <summary>Opens the macOS Screen Recording permission pane.</summary>
+    /// <param name="sender">Control that opens the macOS Screen Recording pane</param>
+    /// <param name="e">Routed click notification</param>
     private void OpenScreenRecordingSettings_Click(object? sender, RoutedEventArgs e) =>
         OpenMacPrivacyPane("Privacy_ScreenCapture");
 
@@ -606,10 +683,13 @@ public partial class SettingsWindow : Window
     /// The permission toggles below only record what the user has granted — this is the one
     /// button that actually does something, handing off to the real macOS settings pane.
     /// </summary>
+    /// <param name="pane">Privacy pane identifier appended to the macOS settings URL</param>
     private static void OpenMacPrivacyPane(string pane)
     {
         if (!OperatingSystem.IsMacOS())
+        {
             return;
+        }
 
         try
         {
@@ -627,12 +707,17 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Checks whether an input event originated inside the specified visual.</summary>
+    /// <param name="ancestor">Visual that should contain the event source</param>
+    /// <param name="node">Event source to trace through its visual parents</param>
+    /// <returns>True if the source is the specified visual or belongs to its visual subtree</returns>
     private static bool IsWithin(Visual ancestor, Visual? node)
     {
         for (var v = node; v is not null; v = v.GetVisualParent())
         {
             if (ReferenceEquals(v, ancestor))
+            {
                 return true;
+            }
         }
 
         return false;

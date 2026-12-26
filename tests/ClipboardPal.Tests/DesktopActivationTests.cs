@@ -26,8 +26,13 @@ public sealed class DesktopActivationTests
         var calls = new List<string>();
         // Record only the action chosen by the real command dispatcher.
         ActivationReply Send(DesktopCommand command, DesktopState state, bool stopping = false) =>
-            DesktopLaunch.Dispatch(command, state, stopping, () => calls.Add("panel"),
-                () => calls.Add("settings"), () => calls.Add("capture"));
+            DesktopLaunch.Dispatch(
+                command: command,
+                state: state,
+                stopping: stopping,
+                showPanel: () => calls.Add("panel"),
+                showSettings: () => calls.Add("settings"),
+                startCapture: () => calls.Add("capture"));
 
         foreach (var command in new[] { DesktopCommand.Panel, DesktopCommand.Settings, DesktopCommand.Screenshot })
         {
@@ -149,8 +154,11 @@ public sealed class DesktopActivationTests
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         foreach (var (command, offset) in new[] { (1, -1), (255, 2000), (0, 2000), (3, 90000) })
         {
-            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await using var pipe = new NamedPipeClientStream(
+                serverName: ".",
+                pipeName: name,
+                direction: PipeDirection.InOut,
+                options: PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             await pipe.ConnectAsync(limit.Token);
             var buffer = new byte[9];
             buffer[0] = (byte)command;
@@ -204,7 +212,11 @@ public sealed class DesktopActivationTests
         var absent = await ReadStatusAsync(root);
         Assert.Equal(1, absent.ExitCode);
         Assert.Equal("ClipboardPal is not running.", absent.Output);
-        using var owner = new Mutex(false, $"ClipboardPal.{key}", DesktopLaunch.OwnerOptions, out var created);
+        using var owner = new Mutex(
+            initiallyOwned: false,
+            name: $"ClipboardPal.{key}",
+            options: DesktopLaunch.OwnerOptions,
+            createdNew: out var created);
         Assert.True(created);
         await using var server = new DesktopActivation(DesktopLaunch.PipeName(key), (command, _) =>
             Task.FromResult(command.Command == DesktopCommand.Status
@@ -219,6 +231,8 @@ public sealed class DesktopActivationTests
     }
 
     /// <summary>Run only the console status probe. Drain both streams without reporting arbitrary output.</summary>
+    /// <param name="root">Isolated profile path passed to the status process</param>
+    /// <returns>Status process exit code and trimmed standard output</returns>
     private static async Task<(int ExitCode, string Output)> ReadStatusAsync(string root)
     {
         var start = new ProcessStartInfo("dotnet")
@@ -271,6 +285,7 @@ public sealed class DesktopActivationTests
     }
 
     /// <summary>Use the same bounded name as the app without reading or creating a user profile.</summary>
+    /// <returns>Pipe name derived from a unique synthetic profile identity</returns>
     private static string NewEndpoint() =>
         DesktopLaunch.PipeName(DesktopLaunch.ProfileKey(Guid.NewGuid().ToString("N")));
 }

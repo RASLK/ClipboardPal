@@ -22,6 +22,7 @@ namespace ClipboardPal.Tests;
 public sealed class SettingsInteractionTests
 {
     /// <summary>Checks format exclusivity, disabled saved choices and quality hints without launching any codec.</summary>
+    /// <param name="configured">Whether the fixture exposes a configured MP4 executable</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -97,7 +98,12 @@ public sealed class SettingsInteractionTests
                 var original = await File.ReadAllBytesAsync(path, token);
                 Assert.False(Assert.IsType<AppSettings>(JsonSerializer.Deserialize(original, AppJson.SettingsType)).RecordGif);
 
-                var editor = new ScreenshotOverlayWindow(null!, text, null!, service.Settings, null!);
+                var editor = new ScreenshotOverlayWindow(
+                    screenCapture: null!,
+                    l10n: text,
+                    saveService: null!,
+                    settings: service.Settings,
+                    feedback: null!);
                 editor.FindControl<RadioButton>("RecordGif")!.IsChecked = true;
                 await SettleAsync(window);
                 Assert.True(Assert.IsType<SettingsViewModel>(window.DataContext).RecordGif);
@@ -113,7 +119,12 @@ public sealed class SettingsInteractionTests
                 await using var reloaded = new SettingsService(path);
                 Assert.False(reloaded.IsReadOnly);
                 Assert.True(reloaded.Settings.RecordGif);
-                var next = new ScreenshotOverlayWindow(null!, text, null!, reloaded.Settings, null!);
+                var next = new ScreenshotOverlayWindow(
+                    screenCapture: null!,
+                    l10n: text,
+                    saveService: null!,
+                    settings: reloaded.Settings,
+                    feedback: null!);
                 Assert.True(next.FindControl<RadioButton>("RecordGif")!.IsChecked);
                 Assert.Contains("GIF", next.FindControl<TextBlock>("RecordTime")!.Text);
             }, isolatedSettingsPath: path);
@@ -316,8 +327,16 @@ public sealed class SettingsInteractionTests
 
             var toggled = toggle.IsChecked != true;
             Assert.True(toggle.Focus());
-            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
-            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyPress(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
             Assert.Equal(toggled, toggle.IsChecked);
 
             combo.IsDropDownOpen = true;
@@ -482,15 +501,31 @@ public sealed class SettingsInteractionTests
             Assert.False(scene.IsHitTestVisible);
             var button = window.FindControl<Button>("EffectPreviewButton")!;
             Assert.True(button.Focus());
-            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
-            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyPress(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
             await SettleAsync(window);
             var preview = window.FindControl<ContentControl>("PreviewFeedback")!;
             var flash = Assert.IsType<FeedbackFlashView>(preview.Content);
             Assert.Contains("winter", flash.Classes);
             Assert.Contains("success", flash.Classes);
-            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
-            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyPress(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
             await SettleAsync(window);
             Assert.Same(flash, preview.Content);
             clock.Advance(TimeSpan.FromMilliseconds(70));
@@ -498,16 +533,32 @@ public sealed class SettingsInteractionTests
             var peer = ControlAutomationPeer.CreatePeerForElement(motion);
             Assert.Equal(localization["panel.reduced"], peer.GetName());
             Assert.True(motion.Focus());
-            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
-            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyPress(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
             await SettleAsync(window);
             Assert.True(settings.Settings.ReducePanelMotion);
             Assert.False(scene.IsPlaying);
             Assert.False(header.IsPlaying);
             Assert.Same(flash, preview.Content);
             Assert.Equal(1, flash.GetControl<Border>("StatusCard").Opacity);
-            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
-            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyPress(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
+            window.KeyRelease(
+                key: Key.Space,
+                modifiers: RawInputModifiers.None,
+                physicalKey: PhysicalKey.Space,
+                keySymbol: null);
             await SettleAsync(window);
             Assert.False(settings.Settings.ReducePanelMotion);
             Assert.True(scene.IsPlaying);
@@ -843,7 +894,14 @@ public sealed class SettingsInteractionTests
                     }
                 };
                 // These scenarios only use profile settings. History commands are outside the fixture.
-                var model = new SettingsViewModel(settings, null!, platform, platform, localization, platform, platform);
+                var model = new SettingsViewModel(
+                    settingsService: settings,
+                    main: null!,
+                    autostart: platform,
+                    hotkeys: platform,
+                    l10n: localization,
+                    updates: platform,
+                    ocr: platform);
                 var window = new SettingsWindow(model);
                 try
                 {
@@ -877,18 +935,29 @@ public sealed class SettingsInteractionTests
     }
 
     /// <summary>Selects a radio option using the real keyboard input handler and waits for binding to settle.</summary>
+    /// <param name="window">Settings window hosting the option and receiving synthetic keyboard input</param>
+    /// <param name="name">Control name of the radio option to select</param>
     private static async Task SelectRadioAsync(SettingsWindow window, string name)
     {
         await SettleAsync(window);
         var radio = window.FindControl<RadioButton>(name)!;
         Assert.True(radio.Focus());
-        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
-        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+        window.KeyPress(
+            key: Key.Space,
+            modifiers: RawInputModifiers.None,
+            physicalKey: PhysicalKey.Space,
+            keySymbol: null);
+        window.KeyRelease(
+            key: Key.Space,
+            modifiers: RawInputModifiers.None,
+            physicalKey: PhysicalKey.Space,
+            keySymbol: null);
         await SettleAsync(window);
         Assert.True(radio.IsChecked);
     }
 
     /// <summary>Waits for the dispatcher to deliver bindings and updates the headless layout.</summary>
+    /// <param name="window">Headless window whose controls need updated layout</param>
     private static async Task SettleAsync(Window window) =>
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
@@ -909,12 +978,17 @@ public sealed class SettingsInteractionTests
         public event Action<int, int>? MousePressed { add { } remove { } }
 
         /// <summary>Records the login-start value without touching the host.</summary>
+        /// <param name="enabled">Login-start preference to record in the fixture</param>
         public void SetEnabled(bool enabled) => IsEnabled = enabled;
 
         /// <summary>Compares fixture shortcuts without initializing a native keyboard hook.</summary>
+        /// <param name="first">Shortcut to compare with the second binding</param>
+        /// <param name="second">Shortcut to compare with the first binding</param>
+        /// <returns>True if the two shortcut specifications are equal</returns>
         public bool AreEquivalent(HotkeySpec first, HotkeySpec second) => first == second;
 
         /// <summary>Rejects native keyboard capture in the headless fixture.</summary>
+        /// <param name="onCaptured">Callback supplied for a captured shortcut</param>
         public void BeginCapture(Action<HotkeySpec?> onCaptured) => throw new NotSupportedException();
 
         /// <summary>Leaves keyboard state untouched because the fixture has no native capture.</summary>
@@ -927,19 +1001,28 @@ public sealed class SettingsInteractionTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
         /// <summary>Rejects update requests in the headless fixture.</summary>
+        /// <param name="cancellationToken">Cancellation token supplied for the update check</param>
         public Task<UpdateCheck> CheckAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         /// <summary>Rejects release installation in the headless fixture.</summary>
+        /// <param name="update">Update selected for installation</param>
+        /// <param name="progress">Optional observer of installation progress</param>
+        /// <param name="cancellationToken">Cancellation token supplied for the requested installation</param>
         public Task InstallAsync(UpdateCheck update, IProgress<int>? progress, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         /// <summary>Rejects opening the release page from the headless fixture.</summary>
+        /// <param name="update">Release whose page was requested</param>
         public void OpenReleasePage(UpdateCheck update) => throw new NotSupportedException();
 
         /// <summary>Rejects starting an OCR backend from the headless fixture.</summary>
+        /// <param name="path">Image path supplied for recognition</param>
+        /// <param name="cancellationToken">Cancellation token supplied for recognition</param>
         public Task<OcrResult> RecognizeAsync(string path, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         /// <summary>Emulates a late successful completion after a pending probe was asked to stop.</summary>
+        /// <param name="cancellationToken">Cancellation token whose signal releases the late-success fixture</param>
+        /// <returns>A ready synthetic OCR engine reported after cancellation</returns>
         public async Task<IReadOnlyList<OcrEngineStatus>> ProbeAsync(CancellationToken cancellationToken)
         {
             var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

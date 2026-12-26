@@ -27,6 +27,7 @@ internal sealed class HeadlessAnimationClock : TimeProvider
     }
 
     /// <summary>Supplies the same clock to styled keyframes and transitions below the given test root.</summary>
+    /// <param name="root">Root whose styled animations and descendants should inherit this test clock</param>
     public void Attach(Animatable root)
     {
         // Avalonia 11.3's animation clock is internal. The inherited property avoids replacing the
@@ -37,6 +38,7 @@ internal sealed class HeadlessAnimationClock : TimeProvider
     }
 
     /// <summary>Starts any new animations at the current time, then advances them by the requested duration.</summary>
+    /// <param name="duration">Time to add to the fixture clock after starting any newly scheduled animations</param>
     public void Advance(TimeSpan duration)
     {
         _pulse(_elapsed);

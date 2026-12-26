@@ -60,6 +60,7 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Starts the presentation clock when the success card is first attached.</summary>
+    /// <param name="e">Notification that the view has joined its visual tree</param>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -80,6 +81,7 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Stops the clock and lets owners release the view when it is detached early.</summary>
+    /// <param name="e">Notification that the view has left its visual tree</param>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Complete();
@@ -108,6 +110,8 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Updates the motion and schedules the next frame or the end of the stationary hold.</summary>
+    /// <param name="sender">Source of the frame update, such as the dispatcher timer</param>
+    /// <param name="e">Notification for the frame update</param>
     private void Advance(object? sender, EventArgs e)
     {
         var elapsed = ElapsedMilliseconds;
@@ -127,6 +131,7 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Draws a success frame in place, keeping the caption and card layout stable.</summary>
+    /// <param name="elapsedMilliseconds">Milliseconds since the presentation started</param>
     internal void RenderSuccessFrame(double elapsedMilliseconds)
     {
         // Reduced motion starts fully visible. The same opacity tail avoids a flash on a late preference change.
@@ -138,6 +143,8 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Eases both endpoints to avoid a speed change where the card settles or disappears.</summary>
+    /// <param name="progress">Normalized animation progress, clamped to the unit interval</param>
+    /// <returns>Smoothed progress in the unit interval</returns>
     private static double Ease(double progress)
     {
         var t = Math.Clamp(progress, 0, 1);
@@ -159,6 +166,8 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Selects the visual treatment after Avalonia resolves the inherited theme.</summary>
+    /// <param name="sender">View whose effective theme is being applied</param>
+    /// <param name="e">Notification that the effective theme has changed</param>
     private void ThemeChanged(object? sender, EventArgs e)
     {
         var theme = ActualThemeVariant;
@@ -184,6 +193,8 @@ internal partial class FeedbackFlashView : UserControl
     }
 
     /// <summary>Settles immediately when motion is reduced and leaves this presentation still.</summary>
+    /// <param name="sender">Application object that publishes the motion setting</param>
+    /// <param name="e">Changed property checked for reduced motion</param>
     private void MotionChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == App.ReduceMotionProperty && _app?.ReduceMotion == true && _timer.IsEnabled)
