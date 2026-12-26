@@ -27,6 +27,7 @@ public sealed class ClipThumbnail : Image
     }
 
     /// <summary>Starts loading the current card when its visual is realized.</summary>
+    /// <param name="e">Attachment to the card host</param>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -34,6 +35,7 @@ public sealed class ClipThumbnail : Image
     }
 
     /// <summary>Cancels pending work and releases the displayed thumbnail when the visual leaves the tree.</summary>
+    /// <param name="e">Detachment from the card host</param>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Load(null);
@@ -41,6 +43,7 @@ public sealed class ClipThumbnail : Image
     }
 
     /// <summary>Restarts the request when a realized card is recycled for a different file.</summary>
+    /// <param name="change">Property update that may replace the thumbnail source</param>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -51,6 +54,7 @@ public sealed class ClipThumbnail : Image
     }
 
     /// <summary>Releases the previous image and publishes only the current request on the UI thread.</summary>
+    /// <param name="path">Image file, or null to release the previous thumbnail</param>
     private async void Load(string? path)
     {
         _pending?.Cancel();
@@ -118,9 +122,13 @@ public sealed class ClipThumbnail : Image
 }
 
 /// <summary>LRU by decoded pixel cost. The cache and each displayed card own independent references.</summary>
+/// <param name="budget">Maximum retained cost of decoded cache entries in bytes</param>
 internal sealed class ThumbnailCache(long budget)
 {
     /// <summary>Holds the bitmap and pixel cost until its cache and display references are released.</summary>
+    /// <param name="path">Source path used for eviction</param>
+    /// <param name="writeTime">Last write time observed before decoding</param>
+    /// <param name="image">Bitmap transferred to the entry</param>
     internal sealed class Entry(string path, DateTime writeTime, Bitmap image)
     {
         private int _owners = 1;
@@ -131,6 +139,7 @@ internal sealed class ThumbnailCache(long budget)
         public long Size { get; } = 4L * image.PixelSize.Width * image.PixelSize.Height;
 
         /// <summary>Acquires a card reference while the caller still owns the cache reference.</summary>
+        /// <returns>A reference the consumer must release on cancellation or detachment</returns>
         public Lease Acquire()
         {
             Interlocked.Increment(ref _owners);
@@ -148,6 +157,7 @@ internal sealed class ThumbnailCache(long budget)
     }
 
     /// <summary>Keeps one card's bitmap available independently of eviction from the cache.</summary>
+    /// <param name="entry">Entry whose reference count was incremented for this consumer</param>
     internal sealed class Lease(Entry entry) : IDisposable
     {
         private Entry? _entry = entry;
@@ -163,6 +173,9 @@ internal sealed class ThumbnailCache(long budget)
     private long _bytes;
 
     /// <summary>Gets a disposable reference to the current file's thumbnail, decoding on a cache miss.</summary>
+    /// <param name="path">Source path used for decoding and cache lookup</param>
+    /// <param name="cancellationToken">Cancels work when the source changes</param>
+    /// <returns>A reference owned by the caller, or null for an unsupported image</returns>
     public Lease? Get(string path, CancellationToken cancellationToken = default)
     {
         var timestamp = File.GetLastWriteTimeUtc(path);
@@ -218,6 +231,7 @@ internal sealed class ThumbnailCache(long budget)
     }
 
     /// <summary>Removes an entry from the LRU and releases the cache's reference.</summary>
+    /// <param name="node">Cache node to unlink from both indexes</param>
     private void Remove(LinkedListNode<Entry> node)
     {
         _byPath.Remove(node.Value.Path);
