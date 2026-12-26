@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:ClipboardPal"
+             x:Class="ClipboardPal.FeedbackFlashView"
+             IsHitTestVisible="False">
+  <UserControl.Styles>
+    <Style Selector="Path#Glyph">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="StrokeThickness" Value="2.3" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.light Border#StatusCard">
+      <Setter Property="Background" Value="#FCFCFA" />
+      <Setter Property="BorderBrush" Value="#CDD6D2" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dark Border#StatusCard">
+      <Setter Property="Background" Value="#202329" />
+      <Setter Property="BorderBrush" Value="#454C5A" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.winter Border#StatusCard">
+      <Setter Property="Background" Value="#182A38" />
+      <Setter Property="BorderBrush" Value="#3D5566" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dusk Border#StatusCard">
+      <Setter Property="Background" Value="#322934" />
+      <Setter Property="BorderBrush" Value="#5E4E5B" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.light TextBlock#CaptionText">
+      <Setter Property="Foreground" Value="#20312F" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dark TextBlock#CaptionText,
+                     local|FeedbackFlashView.winter TextBlock#CaptionText,
+                     local|FeedbackFlashView.dusk TextBlock#CaptionText">
+      <Setter Property="Foreground" Value="#F3F0F1" />
+    </Style>
+
+    <Style Selector="local|FeedbackFlashView.light.success Border#GlyphSeat">
+      <Setter Property="Background" Value="#E7F1ED" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dark.success Border#GlyphSeat">
+      <Setter Property="Background" Value="#303B50" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.winter.success Border#GlyphSeat">
+      <Setter Property="Background" Value="#294452" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dusk.success Border#GlyphSeat">
+      <Setter Property="Background" Value="#4C3940" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.light.success Path#Glyph">
+      <Setter Property="Data" Value="M4,14 L10,20 L24,6" />
+      <Setter Property="Stroke" Value="#126A62" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dark.success Path#Glyph">
+      <Setter Property="Data" Value="M2,13 L8,19 L20,7 M12,19 L14,21 L28,7" />
+      <Setter Property="Stroke" Value="#A4BEFC" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.winter.success Path#Glyph">
+      <Setter Property="Data" Value="M16,2 L16,30 M3.9,9 L28.1,23 M3.9,23 L28.1,9
+        M12.6,3.8 L16,6.5 L19.4,3.8 M12.6,28.2 L16,25.5 L19.4,28.2
+        M24.5,6.95 L24.2,11.25 L27.9,12.85 M27.9,19.15 L24.2,20.75 L24.5,25.05
+        M7.5,25.05 L7.8,20.75 L4.1,19.15 M4.1,12.85 L7.8,11.25 L7.5,6.95" />
+      <Setter Property="Stroke" Value="#ABD9EF" />
+      <Setter Property="StrokeThickness" Value="1.7" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.dusk.success Path#Glyph">
+      <Setter Property="Data" Value="M14,2 Q16,12 26,14 Q16,16 14,26 Q12,16 2,14 Q12,12 14,2 Z" />
+      <Setter Property="Fill" Value="#E4BAAB" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.failure Path#Glyph">
+      <Setter Property="Data" Value="M3,3 L21,21 M21,3 L3,21" />
+      <Setter Property="Stroke" Value="#F0A5AD" />
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.pending Path#Glyph">
+      <Setter Property="Data" Value="M24,12 A12,12 0 1 1 0,12 A12,12 0 1 1 24,12 M12,6 L12,12 L16,15" />
+      <Setter Property="Stroke" Value="#C4CDDE" />
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.light.failure Path#Glyph">
+      <Setter Property="Stroke" Value="#A5314C" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.light.pending Path#Glyph">
+      <Setter Property="Stroke" Value="#464F61" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.collection Border#StatusCard">
+      <Setter Property="Background" Value="{DynamicResource FeedbackCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FeedbackBorderBrush}" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.collection TextBlock#CaptionText">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.collection.success Border#GlyphSeat">
+      <Setter Property="Background" Value="{DynamicResource FeedbackSeatBrush}" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.collection.success Path#Glyph">
+      <Setter Property="Stroke" Value="{DynamicResource FeedbackGlyphBrush}" />
+      <Setter Property="StrokeThickness" Value="1.85" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.collection.failure Path#Glyph">
+      <Setter Property="Stroke" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="local|FeedbackFlashView.collection.pending Path#Glyph">
+      <Setter Property="Stroke" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+
+  </UserControl.Styles>
+
+  <Border x:Name="StatusCard" HorizontalAlignment="Center" VerticalAlignment="Center"
+          BorderThickness="1" CornerRadius="16" Padding="8" BoxShadow="0 3 10 0 #38000000">
+    <StackPanel Spacing="7">
+      <Border x:Name="GlyphSeat" Width="44" Height="44" CornerRadius="22" HorizontalAlignment="Center">
+        <Path x:Name="Glyph" Stretch="Uniform"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              StrokeLineCap="Round" StrokeJoin="Round" />
+      </Border>
+      <TextBlock x:Name="CaptionText" IsVisible="False" FontSize="12" Margin="4,0"
+                 MaxWidth="220" MaxLines="4" TextAlignment="Center" TextWrapping="Wrap" />
+    </StackPanel>
+  </Border>
+</UserControl>

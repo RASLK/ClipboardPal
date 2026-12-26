@@ -1,0 +1,51 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:services="using:ClipboardPal.Core.Services"
+        x:Class="ClipboardPal.TextComparisonWindow"
+        Width="790" Height="490" MinWidth="490" MinHeight="340"
+        Background="{DynamicResource WindowBrush}" WindowStartupLocation="CenterScreen"
+        KeyDown="Window_KeyDown">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10" Margin="18">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="Header" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"
+                 Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+      <ComboBox Grid.Column="1" x:Name="ModeChoice" SelectionChanged="Mode_Changed"/>
+    </Grid>
+    <TextBlock Grid.Row="1" x:Name="ModeHint" TextWrapping="Wrap" FontSize="12"
+               Foreground="{DynamicResource TextMutedBrush}"/>
+    <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="12">
+      <TextBlock x:Name="FirstHeader" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}"/>
+      <TextBlock Grid.Column="1" x:Name="SecondHeader" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+    </Grid>
+    <ListBox Grid.Row="3" x:Name="Differences" Background="{DynamicResource SectionBrush}"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="services:TextDifference">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,2">
+            <StackPanel Spacing="3" IsVisible="{Binding FirstLocation, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <TextBlock Text="{Binding FirstLocation}" TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource ErrorBrush}" FontSize="12"/>
+              <TextBlock Text="{Binding FirstValue}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="3" IsVisible="{Binding SecondLocation, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <TextBlock Text="{Binding SecondLocation}" TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource AccentBrush}" FontSize="12"/>
+              <TextBlock Text="{Binding SecondValue}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="Status" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"
+                 Foreground="{DynamicResource TextMutedBrush}"/>
+      <Button Grid.Column="1" x:Name="RunButton" Click="Run_Click" IsVisible="False"/>
+      <Button Grid.Column="2" x:Name="CloseButton" Click="Close_Click"/>
+    </Grid>
+  </Grid>
+</Window>

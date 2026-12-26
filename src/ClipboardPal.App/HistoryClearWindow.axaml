@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClipboardPal"
+        x:Class="ClipboardPal.HistoryClearWindow"
+        Width="504" Height="510" MinWidth="300" MinHeight="230"
+        Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" CanMinimize="False" CanMaximize="False">
+  <Window.Styles>
+    <Style Selector="Button.clear-action">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="MinWidth" Value="88" />
+      <Setter Property="MaxWidth" Value="224" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Button.dismiss-clear">
+      <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Button.dismiss-clear:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Button.dismiss-clear:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#B42A32" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.danger:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#96242B" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="TextBlock.count-label">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.count-value">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.included-count">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="*,Auto" KeyboardNavigation.TabNavigation="Cycle">
+    <ScrollViewer x:Name="PreviewScroll" Focusable="True"
+                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="20,18,20,16" Spacing="14">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource SectionBrush}"
+                  BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" VerticalAlignment="Top">
+            <local:ThemeGlyph Role="Delete" Width="21" Height="21" Foreground="{DynamicResource ErrorBrush}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Grid.Column="1" x:Name="Heading" FontSize="23" FontWeight="SemiBold"
+                     VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
+
+        <TextBlock x:Name="Consequence" TextWrapping="Wrap" />
+
+        <Border Background="{DynamicResource SectionBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+          <StackPanel>
+            <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                    BorderThickness="0,0,0,1" Padding="14,9">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock x:Name="TotalLabel" Classes="count-label" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="1" x:Name="TotalValue" Classes="count-value" FontSize="29" />
+              </Grid>
+            </Border>
+            <StackPanel x:Name="DetailedCounts" Margin="14,10,14,12" Spacing="4">
+              <Grid x:Name="FullHistoryCounts" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                    ColumnSpacing="12" RowSpacing="4">
+                <TextBlock x:Name="ActiveLabel" Classes="count-label" />
+                <TextBlock Grid.Column="1" x:Name="ActiveValue" Classes="count-value" />
+                <TextBlock Grid.Row="1" x:Name="TrashLabel" Classes="count-label" />
+                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="TrashValue" Classes="count-value" />
+                <TextBlock Grid.Row="2" x:Name="UnavailableLabel" Classes="count-label" />
+                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="UnavailableValue" Classes="count-value" />
+                <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" Margin="0,4" Background="{DynamicResource FieldBorderBrush}" />
+                <TextBlock Grid.Row="4" x:Name="PinnedLabel" Classes="count-label included-count" />
+                <TextBlock Grid.Row="4" Grid.Column="1" x:Name="PinnedValue" Classes="count-value included-count" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock x:Name="QueuedLabel" Classes="count-label included-count" />
+                <TextBlock Grid.Column="1" x:Name="QueuedValue" Classes="count-value included-count" />
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="Retained" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="0,1,0,0" Padding="20,12,20,16">
+      <StackPanel Spacing="8">
+        <TextBlock x:Name="ClearStatus" TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}"
+                   IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+        <WrapPanel ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+          <Button x:Name="CancelButton" Classes="clear-action dismiss-clear" IsCancel="True" Click="Cancel_Click">
+            <TextBlock x:Name="CancelLabel" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
+          <Button x:Name="ConfirmButton" Classes="clear-action danger" Click="Confirm_Click">
+            <TextBlock x:Name="ConfirmLabel" TextWrapping="Wrap" TextAlignment="Center" FontWeight="SemiBold" />
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

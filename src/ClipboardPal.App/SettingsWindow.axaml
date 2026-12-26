@@ -2,587 +2,1628 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ClipboardPal.Core.ViewModels"
         xmlns:m="using:ClipboardPal.Core.Models"
+        xmlns:local="using:ClipboardPal"
+        xmlns:a="using:ClipboardPal.Core.Abstractions"
         x:Class="ClipboardPal.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="{Binding Loc[settings.window]}"
-        Width="720" Height="680"
-        MinWidth="560" MinHeight="480"
+        Width="908" Height="716"
+        Classes.reduced="{Binding Settings.ReducePanelMotion}"
+        MinWidth="580" MinHeight="440"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBrush}">
 
-  <DockPanel Margin="16">
-    <TextBlock DockPanel.Dock="Top" Text="{Binding Loc[settings.title]}" FontSize="20" FontWeight="SemiBold"
-               Foreground="{DynamicResource TextBrush}" Margin="0,0,0,10" />
+  <Window.Resources>
+    <!-- The front card carries the category symbol. Only the two sheets behind it move. -->
+    <ControlTheme x:Key="SectionDeck" TargetType="ContentControl">
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="ClipToBounds" Value="True" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Canvas Name="Deck" Width="96" Height="38" HorizontalAlignment="Right">
+            <Border Name="BackSheet" Canvas.Left="5" Canvas.Top="7" Width="36" Height="24">
+              <Border Background="{DynamicResource SectionBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                      BorderThickness="1" CornerRadius="5" RenderTransform="rotate(-9deg)">
+                <Path Data="M0,0H17 M0,5H12 M0,10H14" Stroke="{DynamicResource TextMutedBrush}"
+                      StrokeLineCap="Round" StrokeThickness="1.5" Margin="6,6" />
+              </Border>
+            </Border>
+            <Border Name="MiddleSheet" Canvas.Left="28" Canvas.Top="6" Width="38" Height="26">
+              <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                      BorderThickness="1" CornerRadius="5" RenderTransform="rotate(-4deg)" ClipToBounds="True">
+                <Canvas>
+                  <Ellipse Width="5" Height="5" Canvas.Left="6" Canvas.Top="5" Fill="{DynamicResource ThemeDetailBrush}" />
+                  <Path Data="M0,21L8,13 13,18 20,9 34,23" Stroke="{DynamicResource AccentBrush}"
+                        StrokeJoin="Round" StrokeThickness="1.5" />
+                </Canvas>
+              </Border>
+            </Border>
+            <Border Canvas.Left="52" Canvas.Top="4" Width="42" Height="30" CornerRadius="7"
+                    BorderThickness="1" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource CardSelectedBrush}">
+              <ContentPresenter Content="{TemplateBinding Content}" Foreground="{DynamicResource AccentBrush}"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+            </Border>
+          </Canvas>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Window.Resources>
 
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
-      <StackPanel Spacing="10" MaxWidth="640">
-
-        <!-- Language -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.language]}" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="6">
-            <TextBlock Classes="row-title" Text="{Binding Loc[row.language]}" />
-            <TextBlock Classes="row-hint" Text="{Binding Loc[hint.language]}" />
-            <ComboBox SelectedIndex="{Binding Settings.Language, Converter={StaticResource EnumInt}, ConverterParameter=UiLanguage}">
-              <ComboBoxItem Content="English" />
-              <ComboBoxItem Content="Русский" />
-              <ComboBoxItem Content="Deutsch" />
-              <ComboBoxItem Content="Français" />
-              <ComboBoxItem Content="中文" />
-              <ComboBoxItem Content="日本語" />
-            </ComboBox>
-          </StackPanel>
-        </Border>
-
-        <!-- Enable -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.enable]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Margin="0,0,8,0">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.monitor]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.monitor]}" />
-            </StackPanel>
-            <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ClipboardMonitoringEnabled}" />
-          </Grid>
-        </Border>
-
-        <!-- General -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.general]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.autostart]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.LaunchAtLogin}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.topmost]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.KeepWindowOnTop}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.tray]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ShowTrayIcon}" />
-            </Grid>
-
-            <StackPanel Spacing="6">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.dock]}" />
-              <WrapPanel>
-                <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
-                             ToolTip.Tip="{Binding Loc[dock.left]}"
-                             IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Left}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Viewbox Width="18" Height="18">
-                      <Canvas Width="16" Height="16">
-                        <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
-                              Data="M2,2 H14 V14 H2 Z" />
-                        <Path Fill="{DynamicResource AccentBrush}" Data="M2,2 H5.2 V14 H2 Z" />
-                      </Canvas>
-                    </Viewbox>
-                    <TextBlock Text="{Binding Loc[dock.left]}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </RadioButton>
-                <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
-                             ToolTip.Tip="{Binding Loc[dock.right]}"
-                             IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Right}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Viewbox Width="18" Height="18">
-                      <Canvas Width="16" Height="16">
-                        <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
-                              Data="M2,2 H14 V14 H2 Z" />
-                        <Path Fill="{DynamicResource AccentBrush}" Data="M10.8,2 H14 V14 H10.8 Z" />
-                      </Canvas>
-                    </Viewbox>
-                    <TextBlock Text="{Binding Loc[dock.right]}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </RadioButton>
-                <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
-                             ToolTip.Tip="{Binding Loc[dock.top]}"
-                             IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Top}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Viewbox Width="18" Height="18">
-                      <Canvas Width="16" Height="16">
-                        <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
-                              Data="M2,2 H14 V14 H2 Z" />
-                        <Path Fill="{DynamicResource AccentBrush}" Data="M2,2 H14 V5.2 H2 Z" />
-                      </Canvas>
-                    </Viewbox>
-                    <TextBlock Text="{Binding Loc[dock.top]}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </RadioButton>
-                <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
-                             ToolTip.Tip="{Binding Loc[dock.bottom]}"
-                             IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Bottom}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Viewbox Width="18" Height="18">
-                      <Canvas Width="16" Height="16">
-                        <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
-                              Data="M2,2 H14 V14 H2 Z" />
-                        <Path Fill="{DynamicResource AccentBrush}" Data="M2,10.8 H14 V14 H2 Z" />
-                      </Canvas>
-                    </Viewbox>
-                    <TextBlock Text="{Binding Loc[dock.bottom]}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </RadioButton>
-              </WrapPanel>
-            </StackPanel>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.confirm.quit]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ConfirmBeforeQuit}" />
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.hide.outside]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HidePopupOnOutsideClick}" />
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.updates]}" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Classes="accent" Content="{Binding Loc[btn.install]}"
-                      Command="{Binding InstallUpdateCommand}"
-                      IsVisible="{Binding UpdateAvailable}"
-                      Padding="12,6" Margin="0,0,8,0" />
-              <Button Grid.Column="2" Content="{Binding Loc[btn.check]}" Command="{Binding CheckUpdatesCommand}"
-                      Padding="12,6" />
-              <TextBlock Grid.Row="1" Grid.ColumnSpan="3"
-                         Text="{Binding UpdateStatus}" Foreground="{DynamicResource TextMutedBrush}"
-                         FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
-                         IsVisible="{Binding UpdateStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            </Grid>
-
-            <StackPanel Spacing="4">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.hotkey]}" />
-              <TextBox x:Name="HotkeyBox"
-                       Text="{Binding HotkeyDisplay}" IsReadOnly="True"
-                       Focusable="True"
-                       MinWidth="180" MaxWidth="320" HorizontalAlignment="Stretch"
-                       GotFocus="HotkeyBox_GotFocus" LostFocus="HotkeyBox_LostFocus" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hotkey]}" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- Copy & Paste -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.copypaste]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.sound]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.PlaySoundOnCopy}" />
-            </Grid>
-            <StackPanel IsVisible="{Binding Settings.PlaySoundOnCopy}" Spacing="6">
-              <TextBlock Classes="row-hint" Text="{Binding Loc[row.sound.kind]}" />
-              <ComboBox SelectedIndex="{Binding Settings.CopySound, Converter={StaticResource EnumInt}, ConverterParameter=CopySoundKind}">
-                <ComboBoxItem Content="{Binding Loc[sound.default]}" />
-                <ComboBoxItem Content="{Binding Loc[sound.soft]}" />
-                <ComboBoxItem Content="{Binding Loc[sound.click]}" />
-                <ComboBoxItem Content="{Binding Loc[sound.pop]}" />
-              </ComboBox>
-            </StackPanel>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.tray.anim]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.AnimateTrayOnCopy}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.hide.after.copy]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HidePopupAfterCopy}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.hide.after.paste]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HidePopupAfterPaste}" />
-            </Grid>
-
-            <StackPanel Spacing="6">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.doubleclick]}" />
-                <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.DoubleClickEnabled}" />
-              </Grid>
-              <ComboBox IsEnabled="{Binding Settings.DoubleClickEnabled}"
-                        SelectedIndex="{Binding Settings.DoubleClickAction, Converter={StaticResource EnumInt}, ConverterParameter=ClipAction}">
-                <ComboBoxItem Content="{Binding Loc[action.copy]}" />
-                <ComboBoxItem Content="{Binding Loc[action.copy.plain]}" />
-                <ComboBoxItem Content="{Binding Loc[action.paste]}" />
-                <ComboBoxItem Content="{Binding Loc[action.paste.plain]}" />
-              </ComboBox>
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.quickslots]}" />
-                <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.QuickSlotsEnabled}" />
-              </Grid>
-              <ComboBox IsEnabled="{Binding Settings.QuickSlotsEnabled}"
-                        SelectedIndex="{Binding Settings.QuickSlotAction, Converter={StaticResource EnumInt}, ConverterParameter=ClipAction}">
-                <ComboBoxItem Content="{Binding Loc[action.copy]}" />
-                <ComboBoxItem Content="{Binding Loc[action.copy.plain]}" />
-                <ComboBoxItem Content="{Binding Loc[action.paste]}" />
-                <ComboBoxItem Content="{Binding Loc[action.paste.plain]}" />
-              </ComboBox>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- Appearance -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.appearance]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <StackPanel Spacing="6">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.theme]}" />
-              <WrapPanel>
-                <RadioButton Content="{Binding Loc[theme.dark]}" GroupName="Theme" Margin="0,0,12,4"
-                             IsChecked="{Binding Settings.Theme, Converter={StaticResource EnumMatch}, ConverterParameter=Dark}" />
-                <RadioButton Content="{Binding Loc[theme.light]}" GroupName="Theme" Margin="0,0,12,4"
-                             IsChecked="{Binding Settings.Theme, Converter={StaticResource EnumMatch}, ConverterParameter=Light}" />
-                <RadioButton Content="{Binding Loc[theme.system]}" GroupName="Theme" Margin="0,0,12,4"
-                             IsChecked="{Binding Settings.Theme, Converter={StaticResource EnumMatch}, ConverterParameter=System}" />
-              </WrapPanel>
-            </StackPanel>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.select.last]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.select.last]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SelectLastOnOpen}" />
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.move.recent]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.move.recent]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.MoveRecentToTop}" />
-            </Grid>
-
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.card.menu]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.card.menu]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ShowClipMenuButtons}" />
-            </Grid>
-
-            <StackPanel Spacing="4">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.page.size]}" />
-              <Grid ColumnDefinitions="*,Auto">
-                <Slider Minimum="20" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
-                        Value="{Binding Settings.MainWindowPageSize}" />
-                <TextBlock Grid.Column="1" Text="{Binding Settings.MainWindowPageSize}"
-                           VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
-                           Foreground="{DynamicResource TextMutedBrush}" />
-              </Grid>
-            </StackPanel>
-
-            <StackPanel Spacing="4">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.popup.limit]}" />
-              <Grid ColumnDefinitions="*,Auto">
-                <Slider Minimum="20" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
-                        Value="{Binding Settings.PopupItemLimit}" />
-                <TextBlock Grid.Column="1" Text="{Binding Settings.PopupItemLimit}"
-                           VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
-                           Foreground="{DynamicResource TextMutedBrush}" />
-              </Grid>
-            </StackPanel>
-
-            <StackPanel Spacing="4">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.preview.len]}" />
-              <Grid ColumnDefinitions="*,Auto">
-                <Slider Minimum="20" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
-                        Value="{Binding Settings.PreviewLength}" />
-                <TextBlock Grid.Column="1" Text="{Binding Settings.PreviewLength}"
-                           VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
-                           Foreground="{DynamicResource TextMutedBrush}" />
-              </Grid>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- Hot edge -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.hotedge]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.hotedge]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hotedge]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HotEdgeEnabled}" />
-            </Grid>
-            <StackPanel Spacing="8" IsEnabled="{Binding Settings.HotEdgeEnabled}">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.hotedge.corner]}" />
-              <UniformGrid Columns="2" Width="96" HorizontalAlignment="Left">
-                <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
-                             HorizontalContentAlignment="Center"
-                             ToolTip.Tip="Top-left"
-                             IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=TopLeft}">
-                  <Viewbox Width="22" Height="22">
-                    <Canvas Width="16" Height="16">
-                      <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
-                            StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
-                            Data="M3,11 V3 H11" />
-                    </Canvas>
-                  </Viewbox>
-                </RadioButton>
-                <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
-                             HorizontalContentAlignment="Center"
-                             ToolTip.Tip="Top-right"
-                             IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=TopRight}">
-                  <Viewbox Width="22" Height="22">
-                    <Canvas Width="16" Height="16">
-                      <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
-                            StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
-                            Data="M13,11 V3 H5" />
-                    </Canvas>
-                  </Viewbox>
-                </RadioButton>
-                <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
-                             HorizontalContentAlignment="Center"
-                             ToolTip.Tip="Bottom-left"
-                             IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=BottomLeft}">
-                  <Viewbox Width="22" Height="22">
-                    <Canvas Width="16" Height="16">
-                      <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
-                            StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
-                            Data="M3,5 V13 H11" />
-                    </Canvas>
-                  </Viewbox>
-                </RadioButton>
-                <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
-                             HorizontalContentAlignment="Center"
-                             ToolTip.Tip="Bottom-right"
-                             IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=BottomRight}">
-                  <Viewbox Width="22" Height="22">
-                    <Canvas Width="16" Height="16">
-                      <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
-                            StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
-                            Data="M13,5 V13 H5" />
-                    </Canvas>
-                  </Viewbox>
-                </RadioButton>
-              </UniformGrid>
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.hotedge.delay]}" />
-              <Grid ColumnDefinitions="*,Auto">
-                <Slider Minimum="0.05" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                        Value="{Binding Settings.HotEdgeDelaySeconds}" />
-                <TextBlock Grid.Column="1"
-                           Text="{Binding Settings.HotEdgeDelaySeconds, StringFormat='{}{0:0.##}'}"
-                           VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
-                           Foreground="{DynamicResource TextMutedBrush}" />
-              </Grid>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- Quick mode -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.quickmode]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Margin="0,0,8,0">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.quickmode]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.quickmode]}" />
-            </StackPanel>
-            <ToggleSwitch Grid.Column="1" VerticalAlignment="Top" IsChecked="{Binding Settings.QuickModeEnabled}" />
-          </Grid>
-        </Border>
-
-        <!-- Queue -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.queue]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <TextBlock Classes="row-hint" Text="{Binding Loc[hint.queue]}" Margin="0,0,0,0" />
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.queue.autoremove]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.queue.autoremove]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.QueueRemoveAfterPaste}" />
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <!-- Plain text -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.plaintext]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Margin="0,0,8,0">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.autoplain]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.autoplain]}" />
-            </StackPanel>
-            <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.AutoPlainText}" />
-          </Grid>
-        </Border>
-
-        <!-- Data -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.data]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.skip.trash]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.skip.trash]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SkipTrash}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.duplicates]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SaveDuplicates}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.images]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.CaptureImages}" />
-            </Grid>
-            <StackPanel Spacing="4">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.history.limit]}" />
-              <Grid ColumnDefinitions="*,Auto">
-                <Slider Minimum="50" Maximum="100000" TickFrequency="50" IsSnapToTickEnabled="True"
-                        Value="{Binding Settings.MaxHistoryItems}" />
-                <TextBlock Grid.Column="1" Text="{Binding Settings.MaxHistoryItems}"
-                           VerticalAlignment="Center" MinWidth="56" Margin="10,0,0,0"
-                           Foreground="{DynamicResource TextMutedBrush}" />
-              </Grid>
-            </StackPanel>
-            <StackPanel Spacing="4">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.exclude]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.exclude]}" />
-              <Button x:Name="ExcludePickButton"
-                      Content="{Binding Loc[btn.exclude.pick]}"
-                      HorizontalAlignment="Left" Padding="12,6" Margin="0,2,0,4">
-                <Button.Flyout>
-                  <Flyout Placement="BottomEdgeAlignedLeft">
-                    <Border Padding="12" MinWidth="260" MaxWidth="340">
-                      <StackPanel Spacing="8">
-                        <ScrollViewer MaxHeight="220" IsVisible="{Binding HasSourceAppChoices}">
-                          <ItemsControl ItemsSource="{Binding SourceAppChoices}">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate>
-                                <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}"
-                                          Margin="0,2" HorizontalAlignment="Stretch" />
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </ScrollViewer>
-                        <TextBlock Text="{Binding Loc[exclude.empty]}"
-                                   FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextMutedBrush}"
-                                   IsVisible="{Binding !HasSourceAppChoices}" />
-                        <Button Content="{Binding Loc[btn.exclude.pick.done]}"
-                                HorizontalAlignment="Right" Padding="14,6"
-                                Classes="accent" Click="ExcludePickDone_Click"
-                                IsVisible="{Binding HasSourceAppChoices}" />
-                      </StackPanel>
+  <Window.Styles>
+    <Style Selector="ContentControl.section-deck.narrow /template/ Canvas#Deck">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Window:not(.reduced) TabControl.section-arrival ContentControl.section-deck /template/ Border#BackSheet">
+      <Style.Animations>
+        <Animation Duration="0:0:0.36" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="42" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="0" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Window:not(.reduced) TabControl.section-arrival ContentControl.section-deck /template/ Border#MiddleSheet">
+      <Style.Animations>
+        <Animation Duration="0:0:0.26" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="24" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="0" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="TextBlock.page-title">
+      <Setter Property="FontSize" Value="27" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,2,0,9" />
+    </Style>
+    <Style Selector="TextBlock.section-title">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeDetailBrush}" />
+      <Setter Property="Margin" Value="0,7,0,1" />
+    </Style>
+    <Style Selector="TextBlock.row-title">
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="Border.section-card">
+      <Setter Property="Padding" Value="16,13" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+    </Style>
+    <Style Selector="Border.section-card.flat">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="182,*">
+            <Border CornerRadius="14" Padding="7"
+                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                    Background="{DynamicResource PanelBrush}">
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <Grid>
+                  <Canvas IsHitTestVisible="False">
+                    <Border Name="CategoryHighlight" CornerRadius="8"
+                            Width="{CompiledBinding ((TabItem)SelectedItem).Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
+                            Height="{CompiledBinding ((TabItem)SelectedItem).Bounds.Height, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
+                            Canvas.Top="{CompiledBinding ((TabItem)SelectedItem).Bounds.Y, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
+                            IsVisible="{CompiledBinding ((TabItem)SelectedItem).IsVisible, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=False}"
+                            Background="{DynamicResource AccentSoftBrush}">
+                      <Border Width="3" Height="17" CornerRadius="2" HorizontalAlignment="Left"
+                              VerticalAlignment="Center" Background="{DynamicResource ThemeDetailBrush}" />
                     </Border>
-                  </Flyout>
-                </Button.Flyout>
-              </Button>
-              <TextBox AcceptsReturn="True" TextWrapping="Wrap" Height="64"
-                       Text="{Binding Settings.ExcludedApps}" />
-              <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
-                <TextBlock Text="{Binding Loc[row.exclude.hide]}"
-                           VerticalAlignment="Center" TextWrapping="Wrap"
-                           Margin="0,0,8,0" />
-                <ToggleSwitch Grid.Column="1"
-                              IsChecked="{Binding Settings.HideExcludedAppHistory}" />
-              </Grid>
-              <TextBlock Text="{Binding Loc[hint.exclude.hide]}"
-                         FontSize="11.5" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TextMutedBrush}" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- Links -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.link]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Margin="0,0,8,0">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.link.preview]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.link.preview]}" />
-            </StackPanel>
-            <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.FetchLinkPreview}" />
+                  </Canvas>
+                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                </Grid>
+              </ScrollViewer>
+            </Border>
+            <Grid Grid.Column="1" RowDefinitions="5,*">
+              <Border Name="SettingsSectionAccent" Width="48" Height="3" CornerRadius="1.5"
+                      HorizontalAlignment="Left" VerticalAlignment="Top" Margin="19,0,0,0"
+                      RenderTransformOrigin="0%,50%" IsHitTestVisible="False"
+                      IsVisible="{CompiledBinding ((TabItem)SelectedItem).IsVisible, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=False}"
+                      Background="{DynamicResource ThemeDetailBrush}" />
+              <ContentPresenter Grid.Row="1" Name="PART_SelectedContentHost"
+                                Content="{TemplateBinding SelectedContent}"
+                                ContentTemplate="{TemplateBinding SelectedContentTemplate}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            </Grid>
           </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem">
+      <Setter Property="Width" Value="166" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="MinHeight" Value="40" />
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem:selected Grid.nav-label > local|ThemeGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource ThemeDetailBrush}" />
+    </Style>
+    <!-- Snap the highlight to the selected row. Its motion must never pass through another category. -->
+    <Style Selector="Window:not(.reduced) TabControl.settings-nav.rail.section-arrival /template/ Border#CategoryHighlight">
+      <Style.Animations>
+        <Animation Duration="0:0:0.17" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleY" Value="0.76" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Window:not(.reduced) TabControl.settings-nav.rail.section-arrival /template/ Border#SettingsSectionAccent">
+      <Style.Animations>
+        <Animation Duration="0:0:0.22" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.24" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+
+    <!-- Animate Fluent's chrome and indicators within their existing focus and hit areas. -->
+    <Style Selector="Window:not(.reduced) ToggleSwitch /template/ Ellipse#SwitchKnobOn, Window:not(.reduced) ToggleSwitch /template/ Ellipse#SwitchKnobOff">
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Window:not(.reduced) ToggleSwitch:pointerover /template/ Ellipse#SwitchKnobOn, Window:not(.reduced) ToggleSwitch:pointerover /template/ Ellipse#SwitchKnobOff">
+      <Setter Property="RenderTransform" Value="scale(1.16)" />
+    </Style>
+    <Style Selector="Window:not(.reduced) ToggleSwitch:pressed /template/ Ellipse#SwitchKnobOn, Window:not(.reduced) ToggleSwitch:pressed /template/ Ellipse#SwitchKnobOff">
+      <Setter Property="RenderTransform" Value="scale(0.78)" />
+    </Style>
+    <Style Selector="Window.reduced ToggleSwitch">
+      <Setter Property="KnobTransitions" Value="{x:Null}" />
+    </Style>
+
+    <Style Selector="ComboBox /template/ PathIcon#DropDownGlyph">
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="ComboBox[IsDropDownOpen=True] /template/ PathIcon#DropDownGlyph">
+      <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <Style Selector="Window:not(.reduced) ComboBox /template/ PathIcon#DropDownGlyph">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Window:not(.reduced) ComboBox /template/ Border#Background, Window:not(.reduced) TextBox.form-field /template/ Border#PART_BorderElement">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="TextBox.form-field /template/ Border#PART_BorderElement, TextBox.form-field:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ComboBox:pointerover:not(:error):not(:disabled) /template/ Border#Background, TextBox.form-field:pointerover:not(:error):not(:disabled) /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="ComboBox[IsDropDownOpen=True]:not(:error):not(:disabled) /template/ Border#Background, TextBox.form-field:focus:not(:error):not(:disabled) /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Window:not(.reduced) Border.section-card Button:not(.primary):not(.quiet):not(.icon-btn) /template/ ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+
+    <Style Selector="RadioButton.capture-option">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border CornerRadius="9" Background="{TemplateBinding Background}" BorderThickness="1"
+                  BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+            <Grid>
+              <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" />
+              <Border Name="CaptureCheck" Width="16" Height="16" CornerRadius="8" Opacity="0"
+                      RenderTransform="scale(0.7)" IsHitTestVisible="False"
+                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                      Background="{DynamicResource AccentBrush}">
+                <Path Data="M2 5 L4 7 L8 2" Width="10" Height="9" StrokeThickness="1.5"
+                      Stroke="{DynamicResource AccentTextBrush}" StrokeLineCap="Round"
+                      StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.capture-option:pointerover">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+    </Style>
+    <Style Selector="RadioButton.capture-option:checked">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.capture-option:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Window:not(.reduced) RadioButton.capture-option /template/ Border#CaptureCheck">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.capture-option:checked /template/ Border#CaptureCheck">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="TextBlock.capture-value">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeDetailBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextAlignment" Value="Right" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel Margin="20,16,20,12">
+
+
+    <!-- Footer: version, reset, and update controls live in one place instead of being
+         scattered across unrelated sections. -->
+    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0"
+            BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,9,0,0">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="{Binding AppVersionFull}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextMutedBrush}" FontSize="12" />
+          <Button Classes="quiet" Content="{Binding Loc[btn.reset]}" Command="{Binding ResetDefaultsCommand}" Padding="10,6" />
+        </StackPanel>
+        <Button Grid.Column="2" Classes="primary" Content="{Binding Loc[btn.install]}"
+                Command="{Binding InstallUpdateCommand}"
+                IsVisible="{Binding UpdateAvailable}"
+                Padding="12,6" Margin="0,0,8,0" />
+        <Button Grid.Column="3" Classes="quiet" Content="{Binding Loc[btn.check]}" Command="{Binding CheckUpdatesCommand}"
+                Padding="12,6" />
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="4"
+                   Text="{Binding UpdateStatus}" Foreground="{DynamicResource TextMutedBrush}"
+                   FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                   IsVisible="{Binding UpdateStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </Grid>
+    </Border>
+
+    <Border DockPanel.Dock="Top" Padding="0,0,0,12" Margin="0,0,0,13" BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource CardBorderBrush}">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Width="38" Height="38">
+          <local:ThemeScene x:Name="HeaderScene" Placement="Header" Width="25" Height="25" />
         </Border>
-
-        <!-- Search -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.search]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.case]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.case]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SearchCaseSensitive}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.regex]}" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SearchUseRegex}" />
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <!-- History -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.history]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <StackPanel Spacing="6">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.retention]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.retention]}" />
-              <ComboBox SelectedIndex="{Binding Settings.HistoryRetention, Converter={StaticResource EnumInt}, ConverterParameter=HistoryRetention}">
-                <ComboBoxItem Content="{Binding Loc[ret.day]}" />
-                <ComboBoxItem Content="{Binding Loc[ret.week]}" />
-                <ComboBoxItem Content="{Binding Loc[ret.month]}" />
-                <ComboBoxItem Content="{Binding Loc[ret.3months]}" />
-                <ComboBoxItem Content="{Binding Loc[ret.6months]}" />
-                <ComboBoxItem Content="{Binding Loc[ret.year]}" />
-                <ComboBoxItem Content="{Binding Loc[ret.forever]}" />
-              </ComboBox>
-            </StackPanel>
-
-            <StackPanel Spacing="6">
-              <TextBlock Classes="row-title" Text="{Binding Loc[row.clear.all]}" />
-              <TextBlock Classes="row-hint" Text="{Binding Loc[hint.clear.all]}" />
-              <Button Content="{Binding Loc[btn.clear.all]}" Classes="danger" HorizontalAlignment="Left"
-                      Command="{Binding ClearAllHistoryCommand}" Padding="14,8" />
-            </StackPanel>
-
-            <TextBlock Text="{Binding AppVersionFull}" FontSize="12"
-                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" />
-
-            <Button Content="{Binding Loc[btn.reset]}"
-                    Command="{Binding ResetDefaultsCommand}" HorizontalAlignment="Left" Padding="12,8" />
-          </StackPanel>
-        </Border>
-
-        <!-- Permissions -->
-        <TextBlock Classes="section-title" Text="{Binding Loc[sec.permissions]}" Margin="0,6,0,0" />
-        <Border Classes="section-card">
-          <StackPanel Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.accessibility]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.accessibility]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.PermissionAccessibility}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.screen]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.screen]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.PermissionScreenRecording}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Margin="0,0,8,0">
-                <TextBlock Classes="row-title" Text="{Binding Loc[row.clipboard]}" />
-                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.clipboard]}" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.PermissionClipboardRead}" />
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <Border Height="24" />
+        <TextBlock Text="{Binding Loc[settings.title]}" FontSize="19" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
       </StackPanel>
-    </ScrollViewer>
+      <Border Grid.Column="2" Classes="search-field" Background="{DynamicResource FieldBrush}"
+              BorderThickness="1" CornerRadius="9" Padding="10,0,6,0" Height="36" Width="262"
+              HorizontalAlignment="Right">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+        <local:ThemeGlyph Role="Search" Width="17" Height="17" Margin="0,0,8,0" Foreground="{DynamicResource TextMutedBrush}" />
+        <TextBox x:Name="SettingsSearchBox" Grid.Column="1" Classes="inline-search"
+                 Foreground="{DynamicResource TextBrush}"
+                 Watermark="{Binding Loc[settings.search]}"
+                 AutomationProperties.Name="{Binding Loc[settings.search]}"
+                 BorderThickness="0" Background="Transparent"
+                 VerticalContentAlignment="Center" FontSize="12.5"
+                 TextChanged="SettingsSearch_TextChanged" />
+        <Button Grid.Column="2" Classes="icon-btn" Padding="5" MinWidth="0" MinHeight="0"
+                Click="SettingsSearchClear_Click"
+                AutomationProperties.Name="{Binding Loc[tip.search.clear]}"
+                IsVisible="{Binding #SettingsSearchBox.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <PathIcon Width="10" Height="10" Foreground="{DynamicResource TextMutedBrush}"
+                    Data="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" />
+        </Button>
+      </Grid>
+    </Border>
+
+    </Grid>
+    </Border>
+
+    <TextBlock x:Name="NoMatchesText" DockPanel.Dock="Top"
+               Classes="row-hint" Margin="2,0,0,10" IsVisible="False"
+               Text="{Binding Loc[settings.search.empty]}" />
+
+    <TabControl x:Name="SettingsTabs" Classes="settings-nav rail" TabStripPlacement="Left"
+                SelectionChanged="SettingsTabs_SelectionChanged">
+
+      <!-- General -->
+      <TabItem>
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Settings" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.general]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.general]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Settings" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.language]}" />
+            <Border Classes="section-card settings-group">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="row-title" Text="{Binding Loc[row.language]}" />
+                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.language]}" />
+                <ComboBox SelectedIndex="{Binding Settings.Language, Converter={StaticResource EnumInt}, ConverterParameter=UiLanguage}">
+                  <ComboBoxItem Content="English" />
+                  <ComboBoxItem Content="Русский" />
+                  <ComboBoxItem Content="Deutsch" />
+                  <ComboBoxItem Content="Français" />
+                  <ComboBoxItem Content="中文" />
+                  <ComboBoxItem Content="日本語" />
+                </ComboBox>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Button Content="{Binding Loc[diag.title]}" Click="Diagnostics_Click" Padding="14,8" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.monitor]}" />
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ClipboardMonitoringEnabled}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.autostart]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.autostart]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.LaunchAtLogin}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.tray]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.tray]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ShowTrayIcon}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.confirm.quit]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.confirm.quit]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ConfirmBeforeQuit}" />
+                </Grid>
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.hotkey]}" />
+                  <TextBox x:Name="HotkeyBox" Classes="form-field"
+                           Text="{Binding HotkeyDisplay}" IsReadOnly="True"
+                           Focusable="True"
+                           MinWidth="180" MaxWidth="320" HorizontalAlignment="Left"
+                           GotFocus="HotkeyBox_GotFocus" LostFocus="HotkeyBox_LostFocus" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hotkey]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding PanelHotkeyError}" TextWrapping="Wrap"
+                             Foreground="{DynamicResource ErrorBrush}"
+                             IsVisible="{Binding PanelHotkeyError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem x:Name="CaptureTab">
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Camera" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.capture]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.capture]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Camera" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+            <TextBlock Classes="section-title" Text="{Binding Loc[settings.capture.timing]}" />
+            <Border Classes="section-card settings-group flat">
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <RadioButton x:Name="ScreenshotLiveOption" GroupName="ScreenshotTiming" Classes="capture-option"
+                             AutomationProperties.Name="{Binding Loc[settings.capture.live]}"
+                             AutomationProperties.HelpText="{Binding Loc[settings.capture.live.hint]}"
+                             IsChecked="{Binding Settings.ScreenshotTiming, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Live}">
+                  <StackPanel Spacing="3">
+                    <local:CaptureTimingDiagram Height="47" Margin="0,0,20,2" />
+                    <TextBlock Classes="row-title" Text="{Binding Loc[settings.capture.live]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.live.hint]}" Margin="0" />
+                  </StackPanel>
+                </RadioButton>
+                <RadioButton Grid.Column="1" x:Name="ScreenshotFrozenOption" GroupName="ScreenshotTiming" Classes="capture-option"
+                             AutomationProperties.Name="{Binding Loc[settings.capture.frozen]}"
+                             AutomationProperties.HelpText="{Binding Loc[settings.capture.frozen.hint]}"
+                             IsChecked="{Binding Settings.ScreenshotTiming, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Frozen}">
+                  <StackPanel Spacing="3">
+                    <local:CaptureTimingDiagram Frozen="True" Height="47" Margin="0,0,20,2" />
+                    <TextBlock Classes="row-title" Text="{Binding Loc[settings.capture.frozen]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.frozen.hint]}" Margin="0" />
+                  </StackPanel>
+                </RadioButton>
+              </Grid>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[settings.capture.export]}" />
+            <Border Classes="section-card">
+              <Grid Classes="capture-pair export-pair" ColumnDefinitions="*" RowDefinitions="Auto,Auto"
+                    ColumnSpacing="17" RowSpacing="9" SizeChanged="CaptureColumnsChanged">
+                <StackPanel x:Name="ScreenshotFormatRow" Spacing="5">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[settings.capture.format]}" />
+                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                    <RadioButton x:Name="ScreenshotPngOption" GroupName="ScreenshotFormat" Classes="capture-option"
+                                 AutomationProperties.Name="PNG" AutomationProperties.HelpText="{Binding Loc[settings.capture.png]}"
+                                 IsChecked="{Binding Settings.ScreenshotFormat, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Png}">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="PNG" FontWeight="SemiBold" Margin="0,0,16,0" />
+                        <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.png]}" Margin="0" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton Grid.Column="1" x:Name="ScreenshotJpegOption" GroupName="ScreenshotFormat" Classes="capture-option"
+                                 AutomationProperties.Name="JPEG" AutomationProperties.HelpText="{Binding Loc[settings.capture.jpeg]}"
+                                 IsChecked="{Binding Settings.ScreenshotFormat, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Jpeg}">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="JPEG" FontWeight="SemiBold" Margin="0,0,16,0" />
+                        <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.jpeg]}" Margin="0" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton Grid.Column="2" x:Name="ScreenshotWebPOption" GroupName="ScreenshotFormat" Classes="capture-option"
+                                 AutomationProperties.Name="WebP" AutomationProperties.HelpText="{Binding Loc[settings.capture.webp]}"
+                                 IsChecked="{Binding Settings.ScreenshotFormat, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=WebP}">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="WebP" FontWeight="SemiBold" Margin="0,0,16,0" />
+                        <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.webp]}" Margin="0" />
+                      </StackPanel>
+                    </RadioButton>
+                  </Grid>
+                </StackPanel>
+                <StackPanel Grid.Row="1" x:Name="ScreenshotQualityRow" Spacing="1">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[settings.capture.quality]}" />
+                    <TextBlock Grid.Column="1" Classes="capture-value" Text="{Binding Settings.ScreenshotQuality, StringFormat='{}{0}%'}"
+                               IsVisible="{Binding CanAdjustScreenshotQuality}" />
+                  </Grid>
+                  <Slider x:Name="ScreenshotQualitySlider" Minimum="1" Maximum="100"
+                          TickFrequency="1" IsSnapToTickEnabled="True"
+                          AutomationProperties.Name="{Binding Loc[settings.capture.quality]}"
+                          AutomationProperties.HelpText="{Binding ScreenshotQualityHint}"
+                          IsVisible="{Binding CanAdjustScreenshotQuality}"
+                          Value="{Binding Settings.ScreenshotQuality, Mode=TwoWay}" />
+                  <TextBlock x:Name="ScreenshotQualityHint" Classes="row-hint" Text="{Binding ScreenshotQualityHint}" Margin="0" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Border Classes="section-card flat">
+              <Grid Classes="capture-pair" ColumnDefinitions="*" RowDefinitions="Auto,Auto"
+                    ColumnSpacing="8" RowSpacing="8" SizeChanged="CaptureColumnsChanged">
+                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                  <TextBlock Classes="section-title" Text="{Binding Loc[settings.capture.recording]}" />
+                  <Border Grid.Row="1" Classes="section-card">
+                    <StackPanel Spacing="5">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <local:ThemeGlyph Role="Record" Width="13" Height="13" VerticalAlignment="Center"
+                                          Foreground="{DynamicResource ErrorBrush}" />
+                        <TextBlock Grid.Column="1" Classes="row-title" Text="{Binding Loc[settings.capture.recording.format]}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                        <RadioButton x:Name="RecordWebPOption" GroupName="RecordingFormat" Classes="capture-option"
+                                     AutomationProperties.Name="WebP"
+                                     IsChecked="{Binding RecordWebP, Mode=TwoWay}">
+                          <TextBlock Text="WebP" FontWeight="SemiBold" Margin="0,0,16,0" />
+                        </RadioButton>
+                        <RadioButton Grid.Column="1" x:Name="RecordGifOption" GroupName="RecordingFormat" Classes="capture-option"
+                                     AutomationProperties.Name="GIF"
+                                     IsChecked="{Binding RecordGif, Mode=TwoWay}">
+                          <TextBlock Text="GIF" FontWeight="SemiBold" Margin="0,0,16,0" />
+                        </RadioButton>
+                        <RadioButton Grid.Column="2" x:Name="RecordMp4Option" GroupName="RecordingFormat" Classes="capture-option"
+                                     IsEnabled="{x:Static local:PlatformInfo.Mp4Configured}"
+                                     AutomationProperties.Name="MP4" IsChecked="{Binding RecordMp4, Mode=TwoWay}">
+                          <TextBlock Text="MP4" FontWeight="SemiBold" Margin="0,0,16,0" />
+                        </RadioButton>
+                      </Grid>
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.mp4.config]}"
+                                 IsVisible="{x:Static local:PlatformInfo.NeedsMp4Configuration}" TextWrapping="Wrap" />
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4,0,0">
+                        <TextBlock Classes="row-title" Text="{Binding Loc[settings.capture.duration]}" />
+                        <TextBlock Grid.Column="1" Classes="capture-value" Text="{Binding RecordingDurationLabel}" />
+                      </Grid>
+                      <Slider x:Name="RecordingSecondsSlider" Minimum="2" Maximum="30"
+                              TickFrequency="1" IsSnapToTickEnabled="True"
+                              ToolTip.Tip="{Binding Loc[settings.capture.recording.hint]}"
+                              AutomationProperties.Name="{Binding Loc[settings.capture.duration]}"
+                              AutomationProperties.HelpText="{Binding Loc[settings.capture.recording.hint]}"
+                              Value="{Binding Settings.RecordingSeconds, Mode=TwoWay}" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                  <TextBlock Classes="section-title" Text="{Binding Loc[settings.capture.destination]}" />
+                  <Border Grid.Row="1" Classes="section-card">
+                    <StackPanel Spacing="7">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+                        <PathIcon Width="17" Height="17" VerticalAlignment="Center"
+                                  Foreground="{DynamicResource ThemeDetailBrush}"
+                                  Data="M2 5 Q2 3 4 3 H9 L12 6 H20 Q22 6 22 8 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M4 8 H20 V18 H4 Z" />
+                        <TextBlock Grid.Column="1" x:Name="ScreenshotFolderLabel" Classes="row-title" Text="{Binding ScreenshotFolderLabel}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ScreenshotFolderLabel}" />
+                      </Grid>
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[settings.capture.destination.hint]}" Margin="0" />
+                      <WrapPanel>
+                        <Button x:Name="ChooseScreenshotFolderButton" Content="{Binding Loc[settings.capture.folder.browse]}"
+                                AutomationProperties.Name="{Binding Loc[settings.capture.folder.choose]}"
+                                Click="ChooseScreenshotFolder_Click" Padding="10,5" Margin="0,0,6,2" />
+                        <Button x:Name="AskForScreenshotFolderButton" Content="{Binding Loc[settings.capture.folder.clear]}"
+                                Command="{Binding AskForScreenshotFolderCommand}" IsVisible="{Binding !Settings.AskWhereToSave}"
+                                Padding="10,5" Margin="0,0,0,2" />
+                        <Button x:Name="RememberScreenshotFolderButton" Content="{Binding Loc[settings.capture.folder.remember]}"
+                                Command="{Binding RememberScreenshotFolderCommand}" IsVisible="{Binding Settings.AskWhereToSave}"
+                                Padding="10,5" Margin="0,0,6,2" />
+                      </WrapPanel>
+                      <TextBlock x:Name="ScreenshotFolderError" Classes="row-hint"
+                                 Text="{Binding Loc[settings.capture.folder.error]}" IsVisible="False"
+                                 Foreground="{DynamicResource ErrorBrush}" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+              </Grid>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[settings.capture.controls]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.screenshotHotkey.enabled]}" />
+                  <ToggleSwitch x:Name="ScreenshotHotkeyToggle" Grid.Column="1"
+                                IsChecked="{Binding ScreenshotHotkeyEnabled, Mode=TwoWay}"
+                                IsEnabled="{Binding CanToggleScreenshotHotkey}" />
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.screenshotHotkey]}" />
+                  <TextBox x:Name="ScreenshotHotkeyBox" Classes="form-field"
+                           Text="{Binding ScreenshotHotkeyDisplay}" IsReadOnly="True"
+                           Focusable="True"
+                           MinWidth="180" MaxWidth="320" HorizontalAlignment="Left"
+                           GotFocus="ScreenshotHotkeyBox_GotFocus" LostFocus="ScreenshotHotkeyBox_LostFocus" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.screenshotHotkey]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding ScreenshotHotkeyError}" TextWrapping="Wrap"
+                             Foreground="{DynamicResource ErrorBrush}"
+                             IsVisible="{Binding ScreenshotHotkeyError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.screenshotEscSavesOcr]}" />
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ScreenshotEscSavesOcrText}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Appearance -->
+      <TabItem x:Name="AppearanceTab">
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Emblem" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.appearance]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.appearance]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Emblem" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <Border Classes="section-card settings-group flat">
+              <StackPanel Spacing="9">
+                <Border x:Name="ThemePreview" Background="{DynamicResource PanelBrush}"
+                        CornerRadius="14" ClipToBounds="True">
+                  <Grid MinHeight="184">
+                    <local:ThemeScene x:Name="PreviewScene" Placement="Preview"
+                                      AutomationProperties.Name="{Binding Loc[theme.preview]}" />
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20,18" Spacing="10">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <local:ThemeGlyph Role="Emblem" x:Name="PreviewEmblem" Width="20" Height="20"
+                                          Foreground="{DynamicResource ThemeDetailBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ThemeLabel}" FontSize="21" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <Button Classes="primary" x:Name="EffectPreviewButton" Click="PreviewEffect_Click"
+                              AutomationProperties.Name="{Binding Loc[theme.preview.effect]}" Padding="11,7">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <local:ThemeGlyph Role="Save" Width="15" Height="15" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding Loc[theme.preview.effect]}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                    <ContentControl x:Name="PreviewFeedback" IsHitTestVisible="False"
+                                    HorizontalAlignment="Right" Margin="0,28,21,0" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+                <UniformGrid Columns="6" x:Name="ThemeChoices" SizeChanged="PaletteSizeChanged">
+                  <RadioButton x:Name="ThemeSystemOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.system]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=System}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#313842" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="System" Foreground="#F6F7F9" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.system]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeLightOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.light]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Light}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#DBEDE6" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Light" Foreground="#126A62" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.light]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeDarkOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.dark]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Dark}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#29334B" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Dark" Foreground="#ABBEF1" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.dark]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeNewYearOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.newYear]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=NewYear}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#27495F" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Winter" Foreground="#CAEBFF" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.newYear]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeDuskOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.dusk]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Dusk}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#533E4C" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Dusk" Foreground="#FFD7BC" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.dusk]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeGraphiteOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.graphite]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Graphite}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#404B56" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Graphite" Foreground="#D4DEE9" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.graphite]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeNordicOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.nordic]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Nordic}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#DCEBF3" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Nordic" Foreground="#245E7E" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.nordic]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeAuroraOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.aurora]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Aurora}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#244C46" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Aurora" Foreground="#88E6BC" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.aurora]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeForestOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.forest]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Forest}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#445737" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Forest" Foreground="#BDD992" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.forest]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemePaperOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.paper]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Paper}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#EEDFC8" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Paper" Foreground="#704D31" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.paper]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeMidnightOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.midnight]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Midnight}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#354470" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Midnight" Foreground="#BCC7FF" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.midnight]}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton x:Name="ThemeAutumnOption" GroupName="Theme" Classes="palette"
+                               AutomationProperties.Name="{Binding Loc[theme.autumn]}"
+                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Autumn}">
+                    <StackPanel Spacing="6">
+                      <Border Background="#63402E" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
+                        <local:ThemeGlyph Role="Autumn" Foreground="#FFBD86" Width="20" Height="20"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.autumn]}" />
+                    </StackPanel>
+                  </RadioButton>
+                </UniformGrid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="section-card">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel>
+                    <TextBlock Classes="row-title" Text="{Binding Loc[appearance.effects]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[appearance.effects.hint]}" />
+                  </StackPanel>
+                  <ComboBox x:Name="PanelEffectsPicker" Grid.Column="1" MinWidth="118"
+                            VerticalAlignment="Center" IsEnabled="{Binding !Settings.ReducePanelMotion}"
+                            AutomationProperties.Name="{Binding Loc[appearance.effects]}"
+                            AutomationProperties.HelpText="{Binding Loc[appearance.effects.hint]}"
+                            SelectedValueBinding="{CompiledBinding Tag, DataType={x:Type ComboBoxItem}}"
+                            SelectedValue="{Binding Settings.PanelEffects, Mode=TwoWay}">
+                    <ComboBoxItem Content="{Binding Loc[appearance.effects.off]}" Tag="{x:Static m:PanelEffects.Off}" />
+                    <ComboBoxItem Content="{Binding Loc[appearance.effects.subtle]}" Tag="{x:Static m:PanelEffects.Subtle}" />
+                    <ComboBoxItem Content="{Binding Loc[appearance.effects.standard]}" Tag="{x:Static m:PanelEffects.Standard}" />
+                  </ComboBox>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel>
+                    <TextBlock Classes="row-title" Text="{Binding Loc[panel.reduced]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[panel.reduced.hint]}" />
+                  </StackPanel>
+                  <ToggleSwitch x:Name="MotionSwitch" Grid.Column="1" IsChecked="{Binding Settings.ReducePanelMotion}"
+                                AutomationProperties.Name="{Binding Loc[panel.reduced]}"
+                                AutomationProperties.HelpText="{Binding Loc[panel.reduced.hint]}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[settings.appearance.cards]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel>
+                    <TextBlock Classes="row-title" Text="{Binding Loc[appearance.density]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[appearance.density.hint]}" />
+                  </StackPanel>
+                  <ComboBox x:Name="CardDensityPicker" Grid.Column="1" MinWidth="118" VerticalAlignment="Center"
+                            AutomationProperties.Name="{Binding Loc[appearance.density]}"
+                            AutomationProperties.HelpText="{Binding Loc[appearance.density.hint]}"
+                            SelectedValueBinding="{CompiledBinding Tag, DataType={x:Type ComboBoxItem}}"
+                            SelectedValue="{Binding Settings.CardDensity, Mode=TwoWay}">
+                    <ComboBoxItem Content="{Binding Loc[appearance.density.compact]}" Tag="{x:Static m:CardDensity.Compact}" />
+                    <ComboBoxItem Content="{Binding Loc[appearance.density.comfortable]}" Tag="{x:Static m:CardDensity.Comfortable}" />
+                    <ComboBoxItem Content="{Binding Loc[appearance.density.spacious]}" Tag="{x:Static m:CardDensity.Spacious}" />
+                  </ComboBox>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.select.last]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.select.last]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SelectLastOnOpen}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.remember.card]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.remember.card]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.RememberCardPosition}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.move.recent]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.move.recent]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.MoveRecentToTop}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.card.menu]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.card.menu]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.ShowClipMenuButtons}" />
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.popup.limit]}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Slider Minimum="20" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
+                            Value="{Binding Settings.PopupItemLimit}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Settings.PopupItemLimit}"
+                               VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                  </Grid>
+                  <TextBlock Classes="row-hint" Text="20–1000" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.preview.len]}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Slider Minimum="20" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
+                            Value="{Binding Settings.PreviewLength}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Settings.PreviewLength}"
+                               VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                  </Grid>
+                  <TextBlock Classes="row-hint" Text="20–1000" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Panel: everything about the strip itself — where it sits, when it goes away, and the
+           two ways of summoning it. These used to be spread across General and Behavior, which
+           is why "how do I stop it closing when I click away" was a hunt. -->
+      <TabItem>
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Panel" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.panel]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.panel]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Panel" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.panel.place]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[monitor.pointer]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[monitor.pointer.hint]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.OpenAtPointer}" />
+                </Grid>
+
+                <StackPanel Spacing="6">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.dock]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.dock]}" />
+                    </StackPanel>
+                  <WrapPanel>
+                    <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
+                                 ToolTip.Tip="{Binding Loc[dock.left]}"
+                                 IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Left}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Viewbox Width="18" Height="18">
+                          <Canvas Width="16" Height="16">
+                            <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
+                                  Data="M2,2 H14 V14 H2 Z" />
+                            <Path Fill="{DynamicResource AccentBrush}" Data="M2,2 H5.2 V14 H2 Z" />
+                          </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="{Binding Loc[dock.left]}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
+                                 ToolTip.Tip="{Binding Loc[dock.right]}"
+                                 IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Right}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Viewbox Width="18" Height="18">
+                          <Canvas Width="16" Height="16">
+                            <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
+                                  Data="M2,2 H14 V14 H2 Z" />
+                            <Path Fill="{DynamicResource AccentBrush}" Data="M10.8,2 H14 V14 H10.8 Z" />
+                          </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="{Binding Loc[dock.right]}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
+                                 ToolTip.Tip="{Binding Loc[dock.top]}"
+                                 IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Top}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Viewbox Width="18" Height="18">
+                          <Canvas Width="16" Height="16">
+                            <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
+                                  Data="M2,2 H14 V14 H2 Z" />
+                            <Path Fill="{DynamicResource AccentBrush}" Data="M2,2 H14 V5.2 H2 Z" />
+                          </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="{Binding Loc[dock.top]}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="Dock" Margin="0,0,12,4" Padding="8,6"
+                                 ToolTip.Tip="{Binding Loc[dock.bottom]}"
+                                 IsChecked="{Binding Settings.PanelDock, Converter={StaticResource EnumMatch}, ConverterParameter=Bottom}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Viewbox Width="18" Height="18">
+                          <Canvas Width="16" Height="16">
+                            <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" Fill="Transparent"
+                                  Data="M2,2 H14 V14 H2 Z" />
+                            <Path Fill="{DynamicResource AccentBrush}" Data="M2,10.8 H14 V14 H2 Z" />
+                          </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="{Binding Loc[dock.bottom]}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </RadioButton>
+                  </WrapPanel>
+                </StackPanel>
+
+
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.panel.height]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.panel.height]}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Slider Minimum="200" Maximum="600" TickFrequency="8" IsSnapToTickEnabled="True"
+                            Value="{Binding Settings.PanelHeight}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Settings.PanelHeight, StringFormat='{}{0:0}'}"
+                               VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                  </Grid>
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.topmost]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.topmost]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.KeepWindowOnTop}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.panel.hide]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <TextBlock Classes="row-title" Text="{Binding Loc[settings.tab.popup]}" Margin="0,4,0,-4" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.hide.outside]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hide.outside]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HidePopupOnOutsideClick}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.hide.after.copy]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hide.after.copy]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HidePopupAfterCopy}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.hide.after.paste]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hide.after.paste]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HidePopupAfterPaste}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.hotedge]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.hotedge]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.hotedge]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.HotEdgeEnabled}" />
+                </Grid>
+                <StackPanel Spacing="8" IsEnabled="{Binding Settings.HotEdgeEnabled}">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.hotedge.corner]}" />
+                  <UniformGrid Columns="2" Width="96" HorizontalAlignment="Left">
+                    <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
+                                 HorizontalContentAlignment="Center"
+                                 ToolTip.Tip="Top-left"
+                                 IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=TopLeft}">
+                      <Viewbox Width="22" Height="22">
+                        <Canvas Width="16" Height="16">
+                          <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
+                                StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
+                                Data="M3,11 V3 H11" />
+                        </Canvas>
+                      </Viewbox>
+                    </RadioButton>
+                    <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
+                                 HorizontalContentAlignment="Center"
+                                 ToolTip.Tip="Top-right"
+                                 IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=TopRight}">
+                      <Viewbox Width="22" Height="22">
+                        <Canvas Width="16" Height="16">
+                          <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
+                                StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
+                                Data="M13,11 V3 H5" />
+                        </Canvas>
+                      </Viewbox>
+                    </RadioButton>
+                    <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
+                                 HorizontalContentAlignment="Center"
+                                 ToolTip.Tip="Bottom-left"
+                                 IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=BottomLeft}">
+                      <Viewbox Width="22" Height="22">
+                        <Canvas Width="16" Height="16">
+                          <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
+                                StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
+                                Data="M3,5 V13 H11" />
+                        </Canvas>
+                      </Viewbox>
+                    </RadioButton>
+                    <RadioButton GroupName="HotCorner" Margin="2" Padding="6"
+                                 HorizontalContentAlignment="Center"
+                                 ToolTip.Tip="Bottom-right"
+                                 IsChecked="{Binding Settings.HotEdgeCorner, Converter={StaticResource EnumMatch}, ConverterParameter=BottomRight}">
+                      <Viewbox Width="22" Height="22">
+                        <Canvas Width="16" Height="16">
+                          <Path Stroke="{DynamicResource TextBrush}" StrokeThickness="2.2"
+                                StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
+                                Data="M13,5 V13 H5" />
+                        </Canvas>
+                      </Viewbox>
+                    </RadioButton>
+                  </UniformGrid>
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.hotedge.delay]}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Slider Minimum="0.05" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                            Value="{Binding Settings.HotEdgeDelaySeconds}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Settings.HotEdgeDelaySeconds, StringFormat='{}{0:0.##}'}"
+                               VerticalAlignment="Center" MinWidth="40" Margin="10,0,0,0"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                  </Grid>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.quickmode]}" />
+            <Border Classes="section-card">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Margin="0,0,8,0">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.quickmode]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.quickmode]}" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" VerticalAlignment="Top" IsChecked="{Binding Settings.QuickModeEnabled}" />
+              </Grid>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Clipboard behavior: Copy & Paste, Hot edge, Quick mode, Queue, Plain text, Links and
+           Search used to each be their own top-level section for a single toggle; grouped here
+           as subcards under one category instead. -->
+      <TabItem>
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Copy" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.behavior]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.behavior]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Copy" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.sound]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.sound]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.PlaySoundOnCopy}" />
+                </Grid>
+                <Border>
+                  <StackPanel IsVisible="{Binding Settings.PlaySoundOnCopy}" Spacing="6">
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[row.sound.kind]}" />
+                    <ComboBox SelectedIndex="{Binding Settings.CopySound, Converter={StaticResource EnumInt}, ConverterParameter=CopySoundKind}">
+                      <ComboBoxItem Content="{Binding Loc[sound.default]}" />
+                      <ComboBoxItem Content="{Binding Loc[sound.soft]}" />
+                      <ComboBoxItem Content="{Binding Loc[sound.click]}" />
+                      <ComboBoxItem Content="{Binding Loc[sound.pop]}" />
+                    </ComboBox>
+                  </StackPanel>
+                </Border>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.tray.anim]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.tray.anim]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.AnimateTrayOnCopy}" />
+                </Grid>
+
+
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.doubleclick]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.doubleclick]}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.DoubleClickEnabled}" />
+                  </Grid>
+                  <ComboBox IsEnabled="{Binding Settings.DoubleClickEnabled}"
+                            SelectedIndex="{Binding Settings.DoubleClickAction, Converter={StaticResource EnumInt}, ConverterParameter=ClipAction}">
+                    <ComboBoxItem Content="{Binding Loc[action.copy]}" />
+                    <ComboBoxItem Content="{Binding Loc[action.copy.plain]}" />
+                    <ComboBoxItem Content="{Binding Loc[action.paste]}" />
+                    <ComboBoxItem Content="{Binding Loc[action.paste.plain]}" />
+                  </ComboBox>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.quickslots]}" />
+                      <!-- Spells out the live chord: it follows whatever the hotkey is bound to. -->
+                      <TextBlock Classes="row-hint" Text="{Binding QuickSlotsHint}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.QuickSlotsEnabled}" />
+                  </Grid>
+                  <ComboBox IsEnabled="{Binding Settings.QuickSlotsEnabled}"
+                            SelectedIndex="{Binding Settings.QuickSlotAction, Converter={StaticResource EnumInt}, ConverterParameter=ClipAction}">
+                    <ComboBoxItem Content="{Binding Loc[action.copy]}" />
+                    <ComboBoxItem Content="{Binding Loc[action.copy.plain]}" />
+                    <ComboBoxItem Content="{Binding Loc[action.paste]}" />
+                    <ComboBoxItem Content="{Binding Loc[action.paste.plain]}" />
+                  </ComboBox>
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.autoplain]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.autoplain]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.AutoPlainText}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.queue]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.queue]}" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.queue.autoremove]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.queue.autoremove]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.QueueRemoveAfterPaste}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.link]}" />
+            <Border Classes="section-card">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Margin="0,0,8,0">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.link.preview]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.link.preview]}" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.FetchLinkPreview}" />
+              </Grid>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.search]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.case]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.case]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SearchCaseSensitive}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.regex]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.regex]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SearchUseRegex}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.highlightMatches]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.highlightMatches]}" />
+                  </StackPanel>
+                  <ToggleSwitch x:Name="HighlightMatchesSwitch" Grid.Column="1" IsChecked="{Binding Settings.HighlightSearchMatches}"
+                                AutomationProperties.Name="{Binding Loc[row.highlightMatches]}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.suggestCorrections]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.suggestCorrections]}" />
+                  </StackPanel>
+                  <ToggleSwitch x:Name="SuggestCorrectionsSwitch" Grid.Column="1" IsChecked="{Binding Settings.SuggestSearchCorrections}"
+                                AutomationProperties.Name="{Binding Loc[row.suggestCorrections]}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+
+      <TabItem>
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Ocr" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.ocr]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.ocr]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Ocr" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <TextBlock Classes="row-hint" Text="{Binding Loc[hint.ocr]}" Margin="2,0,0,0" />
+            <Border Classes="section-card settings-group">
+              <StackPanel Spacing="12">
+                <TextBlock Classes="row-title" Text="{Binding Loc[ocr.engines.title]}" />
+                <TextBlock Classes="row-hint" Text="{Binding Loc[hint.ocr.engines]}" />
+
+                <Button HorizontalAlignment="Left" Padding="12,6"
+                        Command="{Binding CheckOcrEnginesCommand}"
+                        IsEnabled="{Binding !IsCheckingOcrEngines}"
+                        Content="{Binding Loc[ocr.engines.check]}" />
+
+                <TextBlock Classes="row-hint" Text="{Binding Loc[ocr.engines.checking]}"
+                           IsVisible="{Binding IsCheckingOcrEngines}" />
+
+                <ItemsControl ItemsSource="{Binding OcrEngines}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="a:OcrEngineStatus">
+                      <Grid ColumnDefinitions="Auto,*" Margin="0,3">
+                        <!-- Ready/not is the whole point, so it leads the row as a glyph. -->
+                        <PathIcon Width="13" Height="13" Margin="0,2,8,0" VerticalAlignment="Top"
+                                  Foreground="{Binding Ready, Converter={StaticResource OcrReadyBrush}}"
+                                  Data="{Binding Ready, Converter={StaticResource OcrReadyIcon}}" />
+                        <StackPanel Grid.Column="1">
+                          <TextBlock Text="{Binding Name}" FontSize="12.5"
+                                     Foreground="{DynamicResource TextBrush}" />
+                          <TextBlock Text="{Binding Detail}" FontSize="11.5" TextWrapping="Wrap"
+                                     Foreground="{DynamicResource TextMutedBrush}"
+                                     IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- History & privacy -->
+      <TabItem x:Name="HistoryTab">
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="History" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.history]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.history]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="History" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.data]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.skip.trash]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.skip.trash]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SkipTrash}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.duplicates]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.duplicates]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.SaveDuplicates}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                      <TextBlock Classes="row-title" Text="{Binding Loc[row.images]}" />
+                      <TextBlock Classes="row-hint" Text="{Binding Loc[hint.images]}" />
+                    </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.CaptureImages}" />
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.history.limit]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding HistoryLimitHint}" />
+                  <!-- A slider compressed 50-100000 into one track before, so a tiny mouse
+                       move could jump the value by thousands. A precise numeric field fixes that. -->
+                  <NumericUpDown Minimum="50" Maximum="{Binding HistoryLimitMaximum}" Increment="10"
+                                 FormatString="0" HorizontalAlignment="Left" Width="140"
+                                 Value="{Binding Settings.MaxHistoryItems, Converter={StaticResource IntToDecimal}}" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.exclude]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.exclude]}" />
+                  <Button x:Name="ExcludePickButton"
+                          Content="{Binding Loc[btn.exclude.pick]}"
+                          HorizontalAlignment="Left" Padding="12,6" Margin="0,2,0,4">
+                    <Button.Flyout>
+                      <Flyout Placement="BottomEdgeAlignedLeft">
+                        <Border Padding="12" MinWidth="260" MaxWidth="340">
+                          <StackPanel Spacing="8">
+                            <ScrollViewer MaxHeight="220" IsVisible="{Binding HasSourceAppChoices}">
+                              <ItemsControl ItemsSource="{Binding SourceAppChoices}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate>
+                                    <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}"
+                                              Margin="0,2" HorizontalAlignment="Stretch" />
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </ScrollViewer>
+                            <TextBlock Text="{Binding Loc[exclude.empty]}"
+                                       FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       IsVisible="{Binding !HasSourceAppChoices}" />
+                            <Button Content="{Binding Loc[btn.exclude.pick.done]}"
+                                    HorizontalAlignment="Right" Padding="14,6"
+                                    Classes="primary" Click="ExcludePickDone_Click"
+                                    IsVisible="{Binding HasSourceAppChoices}" />
+                          </StackPanel>
+                        </Border>
+                      </Flyout>
+                    </Button.Flyout>
+                  </Button>
+                  <TextBox x:Name="ExcludedAppsBox" Classes="form-field" AcceptsReturn="True" TextWrapping="Wrap" Height="64"
+                           Text="{Binding Settings.ExcludedApps}" />
+                  <TextBlock Classes="row-hint" Text="{Binding ExcludedAppCountLabel}" />
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+                    <TextBlock Text="{Binding Loc[row.exclude.hide]}"
+                               VerticalAlignment="Center" TextWrapping="Wrap"
+                               Margin="0,0,8,0" />
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding Settings.HideExcludedAppHistory}" />
+                  </Grid>
+                  <TextBlock Text="{Binding Loc[hint.exclude.hide]}"
+                             FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TextMutedBrush}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[sec.history]}" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding History.HistoryError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                             IsVisible="{Binding History.HistoryError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <Button Content="{Binding Loc[history.restore]}" Command="{Binding RestoreHistoryCommand}"
+                          IsVisible="{Binding History.CanRestoreHistory}" />
+                  <Button Content="{Binding Loc[history.retry]}" Command="{Binding History.RetryHistoryCommand}"
+                          IsVisible="{Binding History.CanRetryHistorySave}" />
+                </StackPanel>
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.retention]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.retention]}" />
+                  <ComboBox SelectedIndex="{Binding Settings.HistoryRetention, Converter={StaticResource EnumInt}, ConverterParameter=HistoryRetention}">
+                    <ComboBoxItem Content="{Binding Loc[ret.day]}" />
+                    <ComboBoxItem Content="{Binding Loc[ret.week]}" />
+                    <ComboBoxItem Content="{Binding Loc[ret.month]}" />
+                    <ComboBoxItem Content="{Binding Loc[ret.3months]}" />
+                    <ComboBoxItem Content="{Binding Loc[ret.6months]}" />
+                    <ComboBoxItem Content="{Binding Loc[ret.year]}" />
+                    <ComboBoxItem Content="{Binding Loc[ret.forever]}" />
+                  </ComboBox>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="row-title" Text="{Binding Loc[row.clear.all]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.clear.all]}" />
+                  <TextBlock Classes="row-hint" Text="{Binding Loc[history.clear.note]}" />
+                  <Button x:Name="ReviewHistoryClearButton" Content="{Binding Loc[history.purge.open]}" HorizontalAlignment="Left"
+                          Command="{Binding ClearAllHistoryCommand}" Padding="14,8" />
+                  <TextBlock x:Name="HistoryClearStatus" Text="{Binding HistoryClearFeedback}"
+                             AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                             IsVisible="{Binding HistoryClearFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[settings.storage.title]}" />
+            <Border Classes="section-card settings-group">
+              <StackPanel Spacing="8">
+                <Button x:Name="StorageMeasureButton" Content="{Binding Loc[settings.storage.measure]}"
+                        HorizontalAlignment="Left" Padding="14,8" Click="MeasureStorage_Click" />
+                <TextBlock x:Name="StorageMeasureStatus" Classes="row-hint" IsVisible="False"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Grid x:Name="StorageUsageResult" IsVisible="False" ColumnDefinitions="*,Auto"
+                      RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="6">
+                  <TextBlock Text="{Binding Loc[settings.storage.history]}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="StorageHistoryValue" Grid.Column="1" TextAlignment="Right" />
+                  <TextBlock Grid.Row="1" Text="{Binding Loc[settings.storage.images]}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="StorageImagesValue" Grid.Row="1" Grid.Column="1" TextAlignment="Right" />
+                  <TextBlock Grid.Row="2" Text="{Binding Loc[settings.storage.recovery]}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="StorageRecoveryValue" Grid.Row="2" Grid.Column="1" TextAlignment="Right" />
+                  <TextBlock Grid.Row="3" Text="{Binding Loc[settings.storage.archives]}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="StorageArchivesValue" Grid.Row="3" Grid.Column="1" TextAlignment="Right" />
+                  <TextBlock Grid.Row="4" Text="{Binding Loc[settings.storage.unavailable.images]}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="StorageUnavailableImagesValue" Grid.Row="4" Grid.Column="1" TextAlignment="Right" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="section-card settings-group">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="row-title" Text="{Binding Loc[archive.title]}" />
+                <TextBlock Classes="row-hint" Text="{Binding Loc[archive.optionsHint]}" />
+                <WrapPanel>
+                  <Button x:Name="ArchiveExportProtected" Content="{Binding Loc[archive.exportProtected]}" Margin="0,0,8,4"
+                          Padding="14,8" Click="HistoryArchive_Click" />
+                  <Button x:Name="ArchiveExport" Content="{Binding Loc[archive.exportPlain]}" Margin="0,0,8,4"
+                          Padding="14,8" Click="HistoryArchive_Click" />
+                  <Button x:Name="ArchiveRestore" Content="{Binding Loc[archive.restore]}" Margin="0,0,8,4"
+                          Padding="14,8" Click="HistoryArchive_Click" />
+                  <Button x:Name="ArchiveCancel" Content="{Binding Loc[dialog.cancel]}" Margin="0,0,0,4"
+                          Padding="14,8" Click="CancelHistoryArchive_Click" IsVisible="False" />
+                </WrapPanel>
+                <TextBlock x:Name="ArchiveStatus" Classes="row-hint" IsVisible="False" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Permissions -->
+      <TabItem>
+        <TabItem.Header>
+          <Grid Classes="nav-label" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+            <local:ThemeGlyph Role="Privacy" Width="17" Height="17" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.permissions]}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </TabItem.Header>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
+          <StackPanel Spacing="8" MaxWidth="740">
+            <DockPanel>
+              <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.permissions]}" />
+              <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
+                <local:ThemeGlyph Role="Privacy" Width="19" Height="19" />
+              </ContentControl>
+            </DockPanel>
+
+            <TextBlock Classes="row-hint" Text="{Binding Loc[hint.permissions]}" Margin="2,0,0,0" />
+            <Border Classes="section-card">
+              <StackPanel Spacing="13">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.accessibility]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.accessibility]}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="{Binding Loc[btn.open.settings]}"
+                          Click="OpenAccessibilitySettings_Click" Padding="10,6" FontSize="11.5"
+                          VerticalAlignment="Center" Margin="0,0,8,0"
+                          IsVisible="{x:Static local:PlatformInfo.IsMacOS}" />
+                  <ToggleSwitch Grid.Column="2" IsChecked="{Binding Settings.PermissionAccessibility}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.screen]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.screen]}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="{Binding Loc[btn.open.settings]}"
+                          Click="OpenScreenRecordingSettings_Click" Padding="10,6" FontSize="11.5"
+                          VerticalAlignment="Center" Margin="0,0,8,0"
+                          IsVisible="{x:Static local:PlatformInfo.IsMacOS}" />
+                  <!-- Only the OS grants screen capture access. A local switch cannot report or grant it. -->
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.clipboard]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.clipboard]}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.PermissionClipboardRead}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Height="24" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+    </TabControl>
   </DockPanel>
 </Window>

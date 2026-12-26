@@ -18,15 +18,33 @@ public partial class App : Application
     private ServiceProvider? _services;
     private MainWindow? _mainWindow;
     private SettingsWindow? _settingsWindow;
+    private DiagnosticsWindow? _diagnosticsWindow;
+    private readonly AppDiagnostics _diagnostics = new();
     private MainViewModel? _viewModel;
     private IGlobalHotkeyService? _hotkeys;
     private IClipboardWatcher? _clipboard;
     private IHotEdgeService? _hotEdge;
     private ILocalizationService? _l10n;
     private SettingsService? _settingsService;
+    private ProfileRecovery? _recovery;
     private TrayFeedbackService? _trayFeedback;
-    private Mutex? _singleInstance;
     private bool _shutdownStarted;
+    private bool _shutdownComplete;
+    private ScreenshotOverlayWindow? _activeScreenshot;
+    private readonly LastCaptureSelection _lastCaptureSelection = new();
+    private bool _restartScreenshot;
+    private DesktopActivation? _activation;
+    private readonly HistoryTransferLifetime _historyTransfers = new();
+
+    /// <summary>Shares the motion preference with visual hosts, including overlays outside the main window.</summary>
+    internal static readonly StyledProperty<bool> ReduceMotionProperty =
+        AvaloniaProperty.Register<App, bool>(nameof(ReduceMotion));
+
+    internal bool ReduceMotion
+    {
+        get => GetValue(ReduceMotionProperty);
+        set => SetValue(ReduceMotionProperty, value);
+    }
 
     /// <summary>
     /// Localization key carried by a tray menu item. Labels used to be assigned by position,
@@ -37,86 +55,126 @@ public partial class App : Application
     public static readonly AttachedProperty<string?> MenuKeyProperty =
         AvaloniaProperty.RegisterAttached<App, NativeMenuItem, string?>("MenuKey");
 
+    /// <summary>Reads the localization key attached to a tray command.</summary>
     public static string? GetMenuKey(NativeMenuItem item) => item.GetValue(MenuKeyProperty);
 
+    /// <summary>Associates a tray command with its label independently of menu order.</summary>
     public static void SetMenuKey(NativeMenuItem item, string? value) => item.SetValue(MenuKeyProperty, value);
 
+    /// <summary>Loads application resources, compiled styles and the desktop tray.</summary>
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
+    /// <summary>Binds the app lifetime to settings, capture services, desktop triggers and shutdown.</summary>
     public override void OnFrameworkInitializationCompleted()
     {
-        _singleInstance = new Mutex(true, @"Local\ClipboardPal.SingleInstance.v2", out var created);
-        if (!created)
-        {
-            // Don't call Shutdown() here — it tears down the dispatcher before MainLoop starts.
-            Environment.Exit(0);
-            return;
-        }
-
         var services = new ServiceCollection();
         ConfigureServices(services);
-        _services = services.BuildServiceProvider();
+        StartDesktop(services.BuildServiceProvider());
+        base.OnFrameworkInitializationCompleted();
+    }
 
+    /// <summary>Resolves the profile before constructing any of the services that can observe or expire clips.</summary>
+    internal void StartDesktop(ServiceProvider services)
+    {
+        _services = services;
         _settingsService = _services.GetRequiredService<SettingsService>();
         _l10n = _services.GetRequiredService<ILocalizationService>();
+        if (_settingsService.IsReadOnly)
+        {
+            // Opening the history with defaults can expire data and disregard the user's exclusions.
+            _recovery = new ProfileRecovery(_l10n, () => _ = QuitAsync(askConfirm: false));
+            if (TrayIcon.GetIcons(this) is { Count: > 0 } recoveryIcons)
+            {
+                _recovery.Attach(recoveryIcons[0]);
+            }
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime recoveryDesktop)
+            {
+                Program.WriteLaunchResult(new ActivationReply(ActivationResult.ProfileUnavailable)
+                    .Describe(DesktopCommand.Background));
+                AttachDesktopCommands(recoveryDesktop);
+            }
+            return;
+        }
         _l10n.SetLanguage(_settingsService.Settings.Language);
         _l10n.LanguageChanged += ApplyTrayLocalization;
         RelativeTimeConverter.Localize = key => _l10n[key];
         ClipItem.Localize = key => _l10n[key];
+        ReduceMotion = _settingsService.Settings.ReducePanelMotion;
         ApplyTheme(_settingsService.Settings.Theme);
-        ActualThemeVariantChanged += (_, _) =>
-        {
-            if (_settingsService?.Settings.Theme == ThemeKind.System)
-                ApplyThemeDictionary(ActualThemeVariant == ThemeVariant.Light ? ThemeKind.Light : ThemeKind.Dark);
-        };
         ApplyTrayLocalization();
 
         _settingsService.Settings.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName is nameof(AppSettings.ScreenshotHotkeyEnabled) or nameof(AppSettings.Hotkey)
+                or nameof(AppSettings.ScreenshotHotkey))
+                UpdateHotkeyHealth();
             if (e.PropertyName == nameof(AppSettings.Theme))
                 ApplyTheme(_settingsService.Settings.Theme);
+            if (e.PropertyName == nameof(AppSettings.ReducePanelMotion))
+            {
+                ReduceMotion = _settingsService.Settings.ReducePanelMotion;
+                RefreshTrayTheme();
+            }
             if (e.PropertyName == nameof(AppSettings.Language))
                 _l10n.SetLanguage(_settingsService.Settings.Language);
             if (e.PropertyName == nameof(AppSettings.ShowTrayIcon))
-                _trayFeedback?.SetVisible(_settingsService.Settings.ShowTrayIcon);
+            {
+                _trayFeedback?.SetVisible(_activeScreenshot?.IsRecording == true || _settingsService.Settings.ShowTrayIcon);
+            }
         };
 
         _viewModel = _services.GetRequiredService<MainViewModel>();
+        _diagnostics.SetHistorySource(_services.GetRequiredService<HistoryStore>().GetPersistenceDiagnostics);
         _clipboard = _services.GetRequiredService<IClipboardWatcher>();
         _hotkeys = _services.GetRequiredService<IGlobalHotkeyService>();
+        _diagnostics.Start();
+        UpdateHotkeyHealth();
+        if (_hotkeys is SharpHookHotkeyService hook)
+            hook.HookStopped += UpdateHotkeyHealth;
         _hotEdge = _services.GetRequiredService<IHotEdgeService>();
         _trayFeedback = _services.GetRequiredService<TrayFeedbackService>();
 
         if (TrayIcon.GetIcons(this) is { Count: > 0 } icons)
         {
             _trayFeedback.Attach(icons[0]);
+            ActualThemeVariantChanged += OnThemeChanged;
+            RefreshTrayTheme();
             _trayFeedback.SetVisible(_settingsService.Settings.ShowTrayIcon);
             ApplyTrayLocalization();
         }
 
         _clipboard.ItemCaptured += item =>
-            Dispatcher.UIThread.Post(() => _viewModel.AddCaptured(item));
+        {
+            var privacy = _settingsService.Settings.Privacy;
+            var generation = privacy.CaptureGeneration;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_shutdownStarted && generation is { } id && privacy.TryPublish(id, () => _viewModel.AddCaptured(item)))
+                    return;
+                HistoryStore.DeleteImage(item);
+            });
+        };
 
-        _hotkeys.HotkeyPressed += () =>
-            Dispatcher.UIThread.Post(() => _mainWindow?.TogglePanel());
+        // The global hook posts these callbacks to the UI with their original panel session.
+        _hotkeys.HotkeyPressed += () => TogglePanelUnlessCapturing(DiagnosticReason.Hotkey);
+
+        _hotkeys.ScreenshotHotkeyPressed += () => _ = StartScreenshotAsync();
 
         _hotkeys.QuickModeCycle += () =>
-            Dispatcher.UIThread.Post(() =>
-            {
-                _mainWindow?.ShowPanel();
-                _viewModel.QuickModeCycle();
-            });
+        {
+            if (_mainWindow is { IsPanelOnScreen: true } panel)
+                panel.CycleOrReactivate();
+        };
 
         _hotkeys.QuickModeCommit += () =>
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (_viewModel.QuickModeCurrent() is { } item)
-                    _mainWindow?.CommitClip(item);
-                _viewModel.QuickModeReset();
-            });
+        {
+            if (_viewModel.QuickModeCurrent() is { } item)
+                _mainWindow?.CommitClip(item);
+            _viewModel.QuickModeReset();
+        };
 
         _hotEdge.EdgeTriggered += () =>
-            Dispatcher.UIThread.Post(() => _mainWindow?.ShowPanel());
+            PostPanelInput(() => HandleLaunch(DesktopCommand.Panel, DiagnosticReason.DesktopEdge));
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -128,26 +186,82 @@ public partial class App : Application
                 _services.GetRequiredService<IPasteService>(),
                 OpenSettingsWindow,
                 _services.GetRequiredService<RegionOcrService>(),
-                _l10n);
+                _l10n,
+                _services.GetRequiredService<IFeedbackOverlay>()) { PanelDiagnostics = _diagnostics };
 
             desktop.MainWindow = _mainWindow;
-            _mainWindow.AttachHotkeys(_hotkeys);
-            desktop.ShutdownRequested += (_, e) =>
+            if (_hotEdge is HotEdgeService hotEdge)
             {
-                // Cmd+Q, the system Quit item and OS logout land here without passing through
-                // the tray handler. The handler is not awaited by the lifetime, so an async
-                // teardown here would be cut short — intercept once, run the full quit path,
-                // and let the Shutdown() it issues pass through on the second visit.
-                if (_shutdownStarted)
-                    return;
-                e.Cancel = true;
-                Dispatcher.UIThread.Post(() => _ = QuitAsync(askConfirm: false));
-            };
+                var panel = _mainWindow;
+                hotEdge.TrackPanelSession(() => panel.PanelGeneration);
+            }
+            _mainWindow.AttachHotkeys(_hotkeys);
+            AttachDesktopCommands(desktop);
         }
-
-        base.OnFrameworkInitializationCompleted();
     }
 
+    /// <summary>Keeps status, explicit requests and shutdown available even if settings cannot be read.</summary>
+    private void AttachDesktopCommands(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var command = DesktopLaunch.Parse(desktop.Args ?? []);
+        if (command != DesktopCommand.Background)
+        {
+            Dispatcher.UIThread.Post(() => HandleLaunch(command, DiagnosticReason.Terminal), DispatcherPriority.Background);
+        }
+        else
+        {
+            _diagnostics.RecordOperation(DiagnosticStage.DesktopStartup, DiagnosticReason.Background);
+        }
+        _activation = new DesktopActivation(DesktopLaunch.PipeName(DesktopLaunch.CurrentProfileKey),
+            DispatchLaunchAsync);
+
+        desktop.ShutdownRequested += (_, e) =>
+        {
+            // A second OS quit can arrive while a history flush is still using the dispatcher.
+            e.Cancel = !_shutdownComplete;
+            if (!_shutdownStarted)
+            {
+                Dispatcher.UIThread.Post(() => _ = QuitAsync(askConfirm: false));
+            }
+        };
+    }
+
+    /// <summary>Use the same UI entry points for the initial launch and an explicit command to a running copy.</summary>
+    internal ActivationReply HandleLaunch(DesktopCommand command) => HandleLaunch(command, DiagnosticReason.Terminal);
+
+    private bool CaptureSessionBlocksWindows => _activeScreenshot is not null || _restartScreenshot;
+
+    /// <summary>Dispatches a command while preserving the source of a request to show the panel.</summary>
+    private ActivationReply HandleLaunch(DesktopCommand command, DiagnosticReason reason)
+    {
+        if (!_shutdownStarted && _recovery is not null)
+        {
+            return _recovery.Handle(command);
+        }
+        if (_shutdownStarted || _mainWindow is null || _settingsService is null)
+        {
+            return new(ActivationResult.Stopping);
+        }
+        var settings = _settingsService.Settings;
+        var state = (_mainWindow.IsPanelOnScreen ? DesktopState.Panel : 0)
+                    | (_mainWindow.IsPanelOnScreen && _mainWindow.IsActive ? DesktopState.PanelActive : 0)
+                    | (_settingsWindow?.IsVisible == true ? DesktopState.Settings : 0)
+                    | (CaptureSessionBlocksWindows ? DesktopState.Capture : 0)
+                    | (_hotkeys?.IsInstalled == true ? DesktopState.Hook : 0)
+                    | (settings.ScreenshotHotkeyEnabled ? DesktopState.ScreenshotEnabled : 0)
+                    | (settings.ClipboardMonitoringEnabled ? DesktopState.MonitoringEnabled : 0)
+                    | (settings.Privacy.IsPaused ? DesktopState.Paused : 0);
+        var result = DesktopLaunch.Dispatch(command, state, _shutdownStarted,
+            () => _mainWindow.ShowPanel(reason), OpenSettingsWindow, () => _ = StartScreenshotAsync());
+        if (result.Result == ActivationResult.Accepted && command == DesktopCommand.Settings &&
+            _settingsWindow?.IsVisible != true)
+        {
+            return default;
+        }
+        return result;
+    }
+
+    /// <summary>Registers shared services once and creates a fresh editor model for each settings window.</summary>
     private void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<IUpdateService>(sp => new GitHubUpdateService(
@@ -163,57 +277,64 @@ public partial class App : Application
         services.AddSingleton<ISoundService, SoundService>();
         services.AddSingleton<TrayFeedbackService>();
         services.AddSingleton<ITrayFeedbackService>(sp => sp.GetRequiredService<TrayFeedbackService>());
-        services.AddSingleton<IOcrService, PlatformOcrService>();
+        services.AddSingleton<IOcrService>(sp => new PlatformOcrService(sp.GetRequiredService<ILocalizationService>())
+        {
+            RecordOutcome = _diagnostics.RecordOcrOutcome
+        });
         services.AddSingleton<IHotEdgeService, HotEdgeService>();
+        services.AddSingleton<IFeedbackOverlay, FeedbackOverlayService>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<IForegroundAppService, ProcessForegroundAppService>();
         services.AddSingleton<IPasteService, PlatformPasteService>();
         services.AddSingleton<IAutostartService, PlatformAutostartService>();
         services.AddSingleton<IClipboardWatcher, AvaloniaClipboardWatcher>();
         services.AddSingleton<RegionOcrService>();
+        services.AddSingleton<IScreenCaptureService, PlatformScreenCaptureService>();
+        services.AddSingleton<ScreenshotCaptureService>();
         services.AddSingleton<SharpHookHotkeyService>();
         services.AddSingleton<IGlobalHotkeyService>(sp => sp.GetRequiredService<SharpHookHotkeyService>());
         services.AddSingleton<IPointerTracker>(sp => sp.GetRequiredService<SharpHookHotkeyService>());
         services.AddTransient<SettingsViewModel>();
     }
 
-    public void ApplyTheme(ThemeKind theme)
-    {
-        // Set the variant first: for System it resolves to the OS theme, and the
-        // brush dictionary below must follow the resolved value, not the stale one.
+    public static ThemeVariant NewYearTheme { get; } = new("NewYear", ThemeVariant.Dark);
+    public static ThemeVariant DuskTheme { get; } = new("Dusk", ThemeVariant.Dark);
+    public static ThemeVariant GraphiteTheme { get; } = new("Graphite", ThemeVariant.Dark);
+    public static ThemeVariant NordicTheme { get; } = new("Nordic", ThemeVariant.Light);
+    public static ThemeVariant AuroraTheme { get; } = new("Aurora", ThemeVariant.Dark);
+    public static ThemeVariant ForestTheme { get; } = new("Forest", ThemeVariant.Dark);
+    public static ThemeVariant PaperTheme { get; } = new("Paper", ThemeVariant.Light);
+    public static ThemeVariant MidnightTheme { get; } = new("Midnight", ThemeVariant.Dark);
+    public static ThemeVariant AutumnTheme { get; } = new("Autumn", ThemeVariant.Dark);
+
+    /// <summary>Follows operating system changes when the user selected the system appearance.</summary>
+    private void OnThemeChanged(object? sender, EventArgs args) => RefreshTrayTheme();
+
+    /// <summary>Updates the native tray independently of any visible application window.</summary>
+    private void RefreshTrayTheme() => _trayFeedback?.SetTheme(ActualThemeVariant, ReduceMotion);
+
+    /// <summary>Applies an explicit palette or follows the operating system theme.</summary>
+    public void ApplyTheme(ThemeKind theme) =>
         RequestedThemeVariant = theme switch
         {
             ThemeKind.Light => ThemeVariant.Light,
             ThemeKind.Dark => ThemeVariant.Dark,
+            ThemeKind.NewYear => NewYearTheme,
+            ThemeKind.Dusk => DuskTheme,
+            ThemeKind.Graphite => GraphiteTheme,
+            ThemeKind.Nordic => NordicTheme,
+            ThemeKind.Aurora => AuroraTheme,
+            ThemeKind.Forest => ForestTheme,
+            ThemeKind.Paper => PaperTheme,
+            ThemeKind.Midnight => MidnightTheme,
+            ThemeKind.Autumn => AutumnTheme,
             _ => ThemeVariant.Default
         };
 
-        var effective = theme switch
-        {
-            ThemeKind.System => ActualThemeVariant == ThemeVariant.Light
-                ? ThemeKind.Light
-                : ThemeKind.Dark,
-            _ => theme
-        };
-
-        ApplyThemeDictionary(effective);
-    }
-
-    private void ApplyThemeDictionary(ThemeKind effective)
-    {
-        var uri = effective == ThemeKind.Dark
-            ? "avares://ClipboardPal/Themes/Dark.axaml"
-            : "avares://ClipboardPal/Themes/Light.axaml";
-
-        var dictionary = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri(uri))!;
-        if (Resources.MergedDictionaries.Count > 0)
-            Resources.MergedDictionaries[0] = dictionary;
-        else
-            Resources.MergedDictionaries.Add(dictionary);
-    }
-
+    /// <summary>Refreshes tray command labels on the UI thread after a language change.</summary>
     private void ApplyTrayLocalization()
     {
+        // Native menu items must be updated on the dispatcher even when language changes originate elsewhere.
         void Apply()
         {
             if (_l10n is null) return;
@@ -223,7 +344,10 @@ public partial class App : Application
             foreach (var item in menu.Items.OfType<NativeMenuItem>())
             {
                 if (GetMenuKey(item) is { Length: > 0 } key)
-                    item.Header = _l10n[key];
+                {
+                    item.Header = _l10n[RecordingMenuKey(key, _activeScreenshot?.IsTakingBurst == true,
+                        _activeScreenshot?.IsPreparingRecording == true, _activeScreenshot?.IsRecordingPaused == true)];
+                }
             }
         }
 
@@ -233,40 +357,314 @@ public partial class App : Application
             Dispatcher.UIThread.Post(Apply);
     }
 
+    /// <summary>Serializes editor sessions and routes a repeated shortcut to the active recording or OCR job.</summary>
+    private async Task StartScreenshotAsync()
+    {
+        if (_services is null || _settingsService is null || _l10n is null)
+            return;
+        if (!_settingsService.Settings.ScreenshotHotkeyEnabled)
+            return;
+
+        // Auto-repeat on a held hotkey (or a stray double key event) can queue up several of
+        // these calls before the first overlay ever shows; without this guard each one spawns
+        // its own overlay/capture/save chain, which is what produced the duplicate-save bug.
+        if (_shutdownStarted || _restartScreenshot)
+            return;
+        if (_activeScreenshot is { } current)
+        {
+            if (current.FinishRecording() || current.CancelPendingFrame())
+            {
+                return;
+            }
+
+            // A new physical press during recognition supersedes the pending text. Wait
+            // for teardown before opening another overlay, including its Escape handler.
+            if (current.IsRecognizingText)
+            {
+                _restartScreenshot = true;
+                await current.StopAsync();
+            }
+            return;
+        }
+        var captureKeys = _hotkeys as SharpHookHotkeyService;
+        try
+        {
+            _mainWindow?.HidePanel();
+
+            var feedback = _services.GetRequiredService<IFeedbackOverlay>();
+            var overlay = new ScreenshotOverlayWindow(
+                _services.GetRequiredService<IScreenCaptureService>(),
+                _l10n,
+                _services.GetRequiredService<ScreenshotCaptureService>(),
+                _settingsService.Settings,
+                feedback)
+            {
+                LastSelection = _lastCaptureSelection,
+                RecordingBindings = captureKeys?.CreateRecordingKeyboardBindings()
+            };
+            _activeScreenshot = overlay;
+            overlay.RecordingChanged += SetRecordingMenu;
+            overlay.RecordingPreparationChanged += RefreshRecordingMenu;
+            overlay.RecordingPauseChanged += RefreshRecordingMenu;
+
+            /// <summary>Updates the recorded stage and the pause or resume action in the tray.</summary>
+            void RefreshRecordingMenu(bool _) => SetRecordingMenu(overlay.IsRecording);
+
+            overlay.CaptureFailed += anchor =>
+            {
+                var permissionMissing = OperatingSystem.IsMacOSVersionAtLeast(10, 15) &&
+                                        !PlatformScreenCaptureService.CGPreflightScreenCaptureAccess();
+                feedback.Flash(FeedbackKind.Failure, anchor, _l10n[permissionMissing
+                    ? "screenshot.error.screenPermission"
+                    : "screenshot.error.capture"]);
+            };
+            if (captureKeys is not null)
+            {
+                overlay.RecordingKeyboardChanged += UpdateRecordingKeyboard;
+                if (OperatingSystem.IsMacOS())
+                {
+                    captureKeys.ScreenshotEscapeHandler = () => _ = overlay.HandleEscapeAsync();
+                    overlay.InteractionEnded += () => captureKeys.ScreenshotEscapeHandler = null;
+                }
+                // Acknowledging Escape on the hook thread prevents a busy UI from missing
+                // a cancellation that arrives just before the preparation clock ends.
+                overlay.RecordingPreparationChanged += preparing =>
+                    captureKeys.CancelRecordingPreparation = preparing ? overlay.RecordingPreparationCancellation : null;
+            }
+            try
+            {
+                await overlay.RunAsync();
+            }
+            finally
+            {
+                overlay.RecordingChanged -= SetRecordingMenu;
+                overlay.RecordingPreparationChanged -= RefreshRecordingMenu;
+                overlay.RecordingPauseChanged -= RefreshRecordingMenu;
+                overlay.RecordingKeyboardChanged -= UpdateRecordingKeyboard;
+            }
+
+            /// <summary>Registers a fresh owner so delayed input loses authority once these controls are removed.</summary>
+            void UpdateRecordingKeyboard(RecordingKeyboardSession? keyboard)
+            {
+                if (captureKeys is not null)
+                {
+                    captureKeys.RecordingKeyboard = keyboard;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            _services.GetRequiredService<IFeedbackOverlay>()
+                .Flash(FeedbackKind.Failure, caption: _l10n["screenshot.error.capture"]);
+        }
+        finally
+        {
+            if (captureKeys is not null)
+            {
+                captureKeys.ScreenshotEscapeHandler = null;
+                captureKeys.CancelRecordingPreparation = null;
+                captureKeys.RecordingKeyboard = null;
+            }
+            _activeScreenshot = null;
+            if (_restartScreenshot)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _restartScreenshot = false;
+                    _ = StartScreenshotAsync();
+                });
+            }
+        }
+    }
+
+    /// <summary>Identifies the action that is actually available during preparation, sampling or frame selection.</summary>
+    internal static string RecordingMenuKey(string key, bool burst, bool preparing, bool paused = false) => key switch
+    {
+        "shot.record.stop" when burst => "shot.burst.stop",
+        "shot.record.discard" when preparing => "shot.record.cancelPreparation",
+        "shot.record.pause" when paused => "shot.record.resume",
+        _ => key
+    };
+
+    /// <summary>Exposes recording controls even when there is no space outside a full-screen selection.</summary>
+    internal void SetRecordingMenu(bool recording)
+    {
+        if (TrayIcon.GetIcons(this) is not { Count: > 0 } icons || icons[0].Menu is not { } menu)
+        {
+            return;
+        }
+        UpdateRecordingCommands(menu, _l10n, recording, _activeScreenshot?.IsTakingBurst == true,
+            _activeScreenshot?.IsPreparingRecording == true, _activeScreenshot?.IsRecordingPaused == true);
+        icons[0].IsVisible = recording || _settingsService?.Settings.ShowTrayIcon == true;
+    }
+
+    /// <summary>Keeps the tray accurate even on displays with no room for an on-screen stop button.</summary>
+    internal static void UpdateRecordingCommands(NativeMenu menu, ILocalizationService? text, bool recording,
+        bool burst, bool preparing, bool paused = false)
+    {
+        foreach (var item in menu.Items.OfType<NativeMenuItem>())
+        {
+            var key = GetMenuKey(item);
+            if (key is "shot.record.pause" or "shot.record.stop" or "shot.record.discard")
+            {
+                item.IsVisible = recording && (key switch
+                {
+                    "shot.record.pause" => !burst && !preparing,
+                    "shot.record.stop" => !preparing,
+                    _ => true
+                });
+                if (text is not null)
+                {
+                    item.Header = text[RecordingMenuKey(key, burst, preparing, paused)];
+                }
+            }
+        }
+    }
+
+    /// <summary>Pauses or resumes the active recording, including when its controls cannot fit outside the crop.</summary>
+    private void TrayToggleRecordingPause_Click(object? sender, EventArgs e) => _activeScreenshot?.ToggleRecordingPause();
+
+    /// <summary>Finalizes frames that have already arrived without starting a second editor.</summary>
+    private void TrayStopRecording_Click(object? sender, EventArgs e) => _activeScreenshot?.FinishRecording();
+
+    /// <summary>Abandons the private recording before the export step.</summary>
+    private void TrayDiscardRecording_Click(object? sender, EventArgs e) => _activeScreenshot?.DiscardRecording();
+
+    /// <summary>Reuses a visible settings editor and detaches the model if window creation fails.</summary>
     public void OpenSettingsWindow()
     {
-        if (_services is null) return;
+        if (_services is null || _shutdownStarted || CaptureSessionBlocksWindows)
+        {
+            return;
+        }
 
         if (_settingsWindow is { IsVisible: true })
         {
+            if (_settingsWindow.WindowState == WindowState.Minimized)
+            {
+                _settingsWindow.WindowState = WindowState.Normal;
+            }
             _settingsWindow.Activate();
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_services.GetRequiredService<SettingsViewModel>());
-        _settingsWindow.Show();
-        // An agent app (no Dock icon) is not brought forward by the OS — ask explicitly, or the
-        // window opens behind whatever the user was working in.
-        _settingsWindow.Activate();
+        SettingsViewModel? model = null;
+        try
+        {
+            model = _services.GetRequiredService<SettingsViewModel>();
+            _settingsWindow = new SettingsWindow(model) { Transfers = _historyTransfers };
+            if (_viewModel is { } history)
+                _settingsWindow.FlushHistoryForArchive = history.FlushForExportAsync;
+            _settingsWindow.DiagnosticsRequested += OpenDiagnostics;
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Show();
+            // An agent app (no Dock icon) is not brought forward by the OS — ask explicitly, or
+            // the window opens behind whatever the user was working in.
+            _settingsWindow.Activate();
+        }
+        catch (Exception ex)
+        {
+            // A window that throws while building itself fails silently: the click lands, nothing
+            // opens, and the only trace is an unobserved task exception. Say so, and leave a
+            // record — this is exactly how a bad style setter took the whole pane down once.
+            model?.Detach();
+            _settingsWindow?.Close();
+            _settingsWindow = null;
+            LogQuitProblem("OpenSettingsWindow", ex);
+            _viewModel?.ShowToast(_l10n?["settings.open.failed"] ?? "Could not open settings",
+                null, null, TimeSpan.FromSeconds(6));
+        }
     }
 
+    /// <summary>Publishes panel and screenshot hook availability to local diagnostics.</summary>
+    private void UpdateHotkeyHealth()
+    {
+        if (_shutdownStarted || _hotkeys is null || _settingsService is null)
+            return;
+        var (panel, screenshot) = GetHotkeyHealth(_hotkeys, _settingsService.Settings);
+        if (!_hotkeys.IsInstalled)
+        {
+            _activeScreenshot?.RevokeRecordingKeyboard();
+        }
+        _diagnostics.SetHotkeyStatus(DiagnosticHotkey.Panel, panel);
+        _diagnostics.SetHotkeyStatus(DiagnosticHotkey.Screenshot, screenshot);
+    }
+
+    /// <summary>The panel wins duplicate bindings. A running hook alone cannot make a missing binding usable.</summary>
+    internal static (DiagnosticHotkeyStatus Panel, DiagnosticHotkeyStatus Screenshot) GetHotkeyHealth(
+        IGlobalHotkeyService hooks, AppSettings settings)
+    {
+        var installed = hooks.IsInstalled;
+        var panel = installed && hooks.SupportsShortcut(settings.Hotkey);
+        var screenshot = installed && hooks.SupportsShortcut(settings.ScreenshotHotkey) &&
+            !hooks.AreEquivalent(settings.Hotkey, settings.ScreenshotHotkey);
+        return (panel ? DiagnosticHotkeyStatus.Ready : DiagnosticHotkeyStatus.Unavailable,
+            !settings.ScreenshotHotkeyEnabled ? DiagnosticHotkeyStatus.Disabled :
+            screenshot ? DiagnosticHotkeyStatus.Ready : DiagnosticHotkeyStatus.Unavailable);
+    }
+
+    /// <summary>Activates the existing diagnostics view or opens a new one backed by this session.</summary>
+    private void OpenDiagnostics()
+    {
+        if (_services is null || _l10n is null)
+            return;
+        if (_diagnosticsWindow is null)
+        {
+            _diagnosticsWindow = new DiagnosticsWindow(_diagnostics, _l10n, _services.GetRequiredService<IOcrService>());
+            _diagnosticsWindow.Closed += (_, _) => _diagnosticsWindow = null;
+            _diagnosticsWindow.Show();
+        }
+        _diagnosticsWindow.Activate();
+    }
+
+    /// <summary>Queues the panel toggle after the native tray click has returned.</summary>
     private void Tray_Clicked(object? sender, EventArgs e) =>
-        Dispatcher.UIThread.Post(() => _mainWindow?.TogglePanel());
+        PostPanelInput(() =>
+        {
+            if (_recovery is not null)
+            {
+                HandleLaunch(DesktopCommand.Panel, DiagnosticReason.Tray);
+                return;
+            }
+            TogglePanelUnlessCapturing(DiagnosticReason.Tray);
+        });
 
+    /// <summary>Keeps panel invocations from overlapping an editor or exposing history to a live capture.</summary>
+    private void TogglePanelUnlessCapturing(DiagnosticReason reason)
+    {
+        if (!_shutdownStarted && !CaptureSessionBlocksWindows)
+        {
+            _mainWindow?.TogglePanel(reason);
+        }
+    }
+
+    /// <summary>Shows the panel without toggling an already visible session off.</summary>
     private void TrayOpen_Click(object? sender, EventArgs e) =>
-        Dispatcher.UIThread.Post(() => _mainWindow?.ShowPanel());
+        PostPanelInput(() => HandleLaunch(DesktopCommand.Panel, DiagnosticReason.Tray));
 
+    /// <summary>Toggles a temporary monitoring pause without changing the saved preference.</summary>
+    private void TrayPause_Click(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() => _mainWindow?.TogglePause());
+
+    /// <summary>Defers activation of the settings editor until the tray menu closes.</summary>
     private void TraySettings_Click(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(OpenSettingsWindow);
 
+    /// <summary>Requests unpinned history clearing after the native tray menu closes.</summary>
     private void TrayClear_Click(object? sender, EventArgs e) =>
-        // Not ClearUnpinnedCommand: that clears whatever space the panel last showed, and the
-        // tray item promises "Clear history" regardless of which tab was left open.
-        Dispatcher.UIThread.Post(() => _viewModel?.ClearHistoryUnpinned());
+        PostPanelInput(() =>
+        {
+            if (!CaptureSessionBlocksWindows)
+            {
+                _mainWindow?.RequestPanelClear(fromTray: true);
+            }
+        });
 
+    /// <summary>Routes a quit from the tray through the normal confirmation flow.</summary>
     private async void TrayExit_Click(object? sender, EventArgs e) =>
         await QuitAsync(askConfirm: true);
 
+    /// <summary>Coordinates confirmation, a bounded history flush and teardown of native hooks.</summary>
     private async Task QuitAsync(bool askConfirm)
     {
         if (_shutdownStarted)
@@ -292,11 +690,33 @@ public partial class App : Application
         }
 
         _shutdownStarted = true;
+        // Stop unpublished captures now, before unrelated archive or queue work can delay cancellation.
+        var capture = StopActiveCaptureAsync();
+        // Cancel unpublished work before tearing down the view model. A native event
+        // already posted still owns its queue update even after cancellation.
+        var handoff = _mainWindow?.StopClipActionsAsync() ?? Task.CompletedTask;
+        try
+        {
+            // Cancel before closing the settings window. A blocked filesystem still needs a bounded exit.
+            await _historyTransfers.StopAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception ex)
+        {
+            LogQuitProblem("FinishArchive", ex);
+        }
+        if (_activation is not null)
+        {
+            await TryAsync(_activation.DisposeAsync);
+        }
+        ActualThemeVariantChanged -= OnThemeChanged;
+        _trayFeedback?.Dispose();
 
-        // Armed BEFORE teardown: stopping the global hook can hang in native code (uiohook on
-        // macOS), and the hook runs on a foreground thread that would keep a dead-looking
-        // process alive. A quit must mean quit, so the hard stop cannot depend on the teardown
-        // finishing.
+        // History can be much larger than the native service teardown budget. Give it
+        // its own deadline before arming the watchdog for the foreground hook thread.
+        await AwaitShutdownStepAsync(handoff, TimeSpan.FromSeconds(12), DiagnosticStage.ShutdownHandoff, "FinishQueueHandoff");
+        await AwaitShutdownStepAsync(FinishHistoryAsync(capture), TimeSpan.FromSeconds(15),
+            DiagnosticStage.ShutdownHistory, "FinishHistory");
+
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
@@ -304,11 +724,22 @@ public partial class App : Application
         });
 
         await ShutdownServicesAsync();
+        _shutdownComplete = true;
 
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.Shutdown();
+        try
+        {
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.Shutdown();
+            }
+        }
+        finally
+        {
+            _diagnostics.Dispose();
+        }
     }
 
+    /// <summary>Completes when the user confirms or dismisses the quit prompt.</summary>
     private Task<bool> ConfirmQuitAsync()
     {
         var tcs = new TaskCompletionSource<bool>();
@@ -363,16 +794,15 @@ public partial class App : Application
         return tcs.Task;
     }
 
+    /// <summary>Records only an operation name, timestamp and exception type for lifecycle failures.</summary>
     private static void LogQuitProblem(string source, Exception ex)
     {
         try
         {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ClipboardPal");
+            var dir = AppDataPaths.Root;
             Directory.CreateDirectory(dir);
             File.AppendAllText(Path.Combine(dir, "crash.log"),
-                $"[{DateTime.Now:O}] {source}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+                $"[{DateTime.Now:O}] {source} {ex.GetType().Name}{Environment.NewLine}");
         }
         catch
         {
@@ -380,11 +810,29 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Cancel unfinished capture work and drain any already confirmed archival write.</summary>
+    private async Task StopActiveCaptureAsync()
+    {
+        if (_activeScreenshot is { } screenshot)
+        {
+            try { await screenshot.StopAsync(); }
+            catch (Exception ex) { LogQuitProblem("FinishScreenshot", ex); }
+        }
+    }
+
+    /// <summary>Join the capture before disposing the panel model and flushing the final history snapshot.</summary>
+    private async Task FinishHistoryAsync(Task capture)
+    {
+        _mainWindow?.StopRegionOcr();
+        await capture;
+
+        if (_viewModel is not null)
+            await _viewModel.DisposeAsync();
+    }
+
+    /// <summary>Stops platform listeners and releases the asynchronous service provider.</summary>
     private async Task ShutdownServicesAsync()
     {
-        // Every service gets its turn even when an earlier one fails: one bad dispose must not
-        // leave the hook thread alive or the history unsaved.
-        await TryAsync(() => _viewModel?.DisposeAsync() ?? ValueTask.CompletedTask);
         await TryAsync(() => _settingsService?.DisposeAsync() ?? ValueTask.CompletedTask);
         await TryAsync(() => _hotkeys?.DisposeAsync() ?? ValueTask.CompletedTask);
         await TryAsync(() => _clipboard?.DisposeAsync() ?? ValueTask.CompletedTask);
@@ -392,13 +840,12 @@ public partial class App : Application
         // Async: the container holds IAsyncDisposable-only singletons, which a sync Dispose
         // refuses to tear down.
         await TryAsync(() => _services?.DisposeAsync() ?? ValueTask.CompletedTask);
-        try { _singleInstance?.Dispose(); } catch { /* quitting anyway */ }
     }
 
+    /// <summary>Bounds one shutdown step so a stalled native service cannot block the remaining cleanup.</summary>
     private static async ValueTask TryAsync(Func<ValueTask> dispose)
     {
-        // The per-service timeout keeps one hung native teardown from starving the rest;
-        // the history save runs first and is pure managed code, so it fits comfortably.
+        // A blocked platform service must not prevent the remaining services from shutting down.
         try { await dispose().AsTask().WaitAsync(TimeSpan.FromSeconds(1.5)); }
         catch { /* quitting anyway */ }
     }

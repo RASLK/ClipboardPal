@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClipboardPal.RecordingCountdownView"
+             FlowDirection="LeftToRight" Focusable="False" ClipToBounds="True" UseLayoutRounding="True">
+  <UserControl.Styles>
+    <Style Selector="Button.countdown-command">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border CornerRadius="9" Background="{TemplateBinding Background}">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.countdown-command:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="Button.countdown-command:pressed">
+      <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+    </Style>
+    <Style Selector="Button.countdown-command.finish">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.countdown-command.finish:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+    </Style>
+    <Style Selector="Button.countdown-command.finish:pressed">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.countdown-command:pointerover Path.discard-glyph">
+      <Setter Property="Stroke" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="Path.discard-glyph">
+      <Setter Property="Stroke" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="Ellipse.activity-dot">
+      <Setter Property="Fill" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="Ellipse.activity-dot.burst, Ellipse.activity-dot.preparing">
+      <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Ellipse.activity-dot.paused">
+      <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border x:Name="Card" Background="{DynamicResource SectionBrush}"
+          BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" CornerRadius="14"
+          Padding="12,7,9,7">
+    <Grid x:Name="CountdownGrid" RowDefinitions="*,3" RowSpacing="5">
+      <Grid x:Name="Body" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <Grid x:Name="Status" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+            <Ellipse x:Name="ActivityDot" Classes="activity-dot" Width="6" Height="6"
+                     VerticalAlignment="Center" IsHitTestVisible="False" />
+            <TextBlock x:Name="ModeText" Grid.Column="1" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+          </Grid>
+          <TextBlock x:Name="TimeText" Grid.Row="1" VerticalAlignment="Center"
+                     FontFamily="fonts:Inter#Inter" FontSize="22" LineHeight="24"
+                     FontWeight="SemiBold" FontFeatures="tnum"
+                     Foreground="{DynamicResource TextBrush}" />
+        </Grid>
+
+        <StackPanel x:Name="Commands" Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                    HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="Pause" IsVisible="False" Classes="countdown-command">
+            <Grid Width="13" Height="13" IsHitTestVisible="False">
+              <Path x:Name="PauseGlyph" Data="M2.5,1.5H5V11.5H2.5Z M8,1.5H10.5V11.5H8Z"
+                    Fill="{DynamicResource TextBrush}" />
+              <Path x:Name="ResumeGlyph" IsVisible="False" Data="M3,1L11,6.5L3,12Z"
+                    Fill="{DynamicResource TextBrush}" />
+            </Grid>
+          </Button>
+          <Button x:Name="Finish" Classes="countdown-command finish">
+            <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2"
+                       Fill="{DynamicResource AccentTextBrush}"
+                       IsHitTestVisible="False" />
+          </Button>
+          <Button x:Name="Discard" Classes="countdown-command">
+            <Path Classes="discard-glyph" Width="13" Height="13" Stretch="Uniform" Data="M0,0 L10,10 M10,0 L0,10"
+                  StrokeThickness="1.7" StrokeLineCap="Round" IsHitTestVisible="False" />
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <Border Grid.Row="1" Background="{DynamicResource AccentSoftBrush}" CornerRadius="1.5"
+              IsHitTestVisible="False">
+        <Border x:Name="RemainingBar" Background="{DynamicResource AccentBrush}" Opacity="0.72"
+                CornerRadius="1.5" RenderTransformOrigin="0%,50%" />
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

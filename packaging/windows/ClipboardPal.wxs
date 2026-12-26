@@ -17,6 +17,7 @@
       Scope="perMachine">
 
     <MajorUpgrade
+        Schedule="afterInstallInitialize"
         DowngradeErrorMessage="A newer version of ClipboardPal is already installed." />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />

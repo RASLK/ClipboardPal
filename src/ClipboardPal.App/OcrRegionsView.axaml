@@ -1,0 +1,145 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:ClipboardPal"
+             x:Class="ClipboardPal.OcrRegionsView" SizeChanged="Regions_SizeChanged"
+             KeyboardNavigation.TabNavigation="Cycle">
+  <UserControl.Styles>
+    <Style Selector="Border.region-badge">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+    </Style>
+    <Style Selector="TextBlock.subtle">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Button.region-action">
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.region-tool">
+      <Setter Property="MinWidth" Value="30" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.region-tool:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.region-tool Path">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stroke" Value="{CompiledBinding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=ContentPresenter}}" />
+      <Setter Property="StrokeThickness" Value="1.6" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <Style Selector="ListBoxItem.region-item">
+      <Setter Property="Margin" Value="0,1" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="7,5" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ListBoxItem.region-item:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.region-index">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeDetailBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.region-note">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.issue">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <Grid x:Name="Page" RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="18,14">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+        <Border x:Name="TitleIcon" Padding="7" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10"
+                VerticalAlignment="Center">
+          <local:ThemeGlyph Role="Ocr" Width="20" Height="20" Foreground="{DynamicResource ThemeDetailBrush}" />
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+          <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
+          <TextBlock x:Name="Guidance" Classes="subtle" />
+        </StackPanel>
+      </Grid>
+      <StackPanel x:Name="ZoomTools" Grid.Column="1" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+        <Button x:Name="FitButton" Classes="quiet region-tool" Click="Fit_Click" />
+        <Button x:Name="ZoomOutButton" Classes="quiet region-tool" Click="ZoomOut_Click">
+          <Path Data="M2,8H14" />
+        </Button>
+        <TextBlock x:Name="ZoomText" MinWidth="48" TextAlignment="Center" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button x:Name="ZoomInButton" Classes="quiet region-tool" Click="ZoomIn_Click">
+          <Path Data="M2,8H14 M8,2V14" />
+        </Button>
+      </StackPanel>
+    </Grid>
+    <Grid Grid.Row="1" x:Name="Workspace" ColumnDefinitions="*,266" ColumnSpacing="14">
+      <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+              BorderThickness="1" CornerRadius="11" ClipToBounds="True">
+        <Grid>
+          <local:OcrRegionCanvas x:Name="RegionCanvas" IsEnabled="False" />
+          <TextBlock x:Name="LoadMessage" Margin="12" TextAlignment="Center" TextWrapping="Wrap"
+                     VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Padding="9" CornerRadius="11" Background="{DynamicResource SectionBrush}"
+              BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
+        <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="6">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" Margin="3,0">
+            <TextBlock x:Name="OrderLabel" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="CountLabel" Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThemeDetailBrush}"
+                       VerticalAlignment="Center" />
+          </Grid>
+          <Grid Grid.Row="1">
+            <ListBox x:Name="RegionsList" Padding="0" BorderThickness="0" Background="Transparent"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     SelectionChanged="RegionsList_Changed" KeyDown="RegionsList_KeyDown" />
+            <TextBlock x:Name="ListHint" Classes="subtle" Margin="7" TextAlignment="Center"
+                       VerticalAlignment="Center" IsHitTestVisible="False" />
+          </Grid>
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="3">
+            <Button x:Name="AddFrameButton" Classes="quiet region-tool" Click="AddFrame_Click">
+              <Path Data="M3,8H13 M8,3V13" />
+            </Button>
+            <Button x:Name="UpButton" Grid.Column="1" Classes="quiet region-tool" Click="Up_Click">
+              <Path Data="M3,7L8,2L13,7 M8,2V14" />
+            </Button>
+            <Button x:Name="DownButton" Grid.Column="2" Classes="quiet region-tool" Click="Down_Click">
+              <Path Data="M3,9L8,14L13,9 M8,2V14" />
+            </Button>
+            <Button x:Name="RemoveButton" Grid.Column="4" Classes="quiet region-tool" Click="Remove_Click">
+              <Path Data="M2,4H14 M6,4V2H10V4 M4,4L5,14H11L12,4 M7,7V11 M9,7V11" />
+            </Button>
+          </Grid>
+          <StackPanel Grid.Row="3" Spacing="3">
+            <TextBlock x:Name="SeparatorLabel" Classes="subtle" />
+            <ComboBox x:Name="Separator" HorizontalAlignment="Stretch" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" x:Name="Footer" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+      <Button x:Name="BackButton" Grid.Row="1" Classes="quiet region-action" Click="Back_Click" />
+      <TextBlock x:Name="StatusText" Grid.Row="1" Grid.Column="1" Classes="subtle" VerticalAlignment="Center"
+                 AutomationProperties.LiveSetting="Polite" />
+      <StackPanel Grid.Column="2" Grid.Row="1" Orientation="Horizontal">
+        <Button x:Name="RecognizeButton" Classes="primary region-action" Click="Recognize_Click" />
+        <Button x:Name="StopButton" Classes="region-action" IsVisible="False" Click="Stop_Click" />
+        <Button x:Name="UseButton" Classes="primary region-action" IsVisible="False" Click="Use_Click" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

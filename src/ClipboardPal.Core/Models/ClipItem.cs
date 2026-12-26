@@ -10,22 +10,45 @@ public sealed partial class ClipItem : ObservableObject
     /// <summary>Set at startup so type names follow the UI language.</summary>
     public static Func<string, string>? Localize { get; set; }
 
+    /// <summary>
+    /// Resolves card text even before the app has connected the localization provider
+    /// </summary>
+    /// <param name="key">The resource key for this card label</param>
+    /// <param name="fallback">The text to display when no localized value is available</param>
+    /// <returns>The localized value or the supplied fallback</returns>
     private static string L(string key, string fallback) => Localize?.Invoke(key) ?? fallback;
 
-    private string? _titleBeforeEdit;
+    [ObservableProperty]
+    [JsonIgnore]
+    public partial string? DraftTitle { get; set; }
 
-    /// <summary>Enter edit mode remembering the current title so Esc can revert it.</summary>
+    /// <summary>Keep keystrokes outside search and persistence until editing finishes.</summary>
     public void BeginEdit()
     {
-        _titleBeforeEdit = Title;
+        DraftTitle = Title;
         IsEditing = true;
     }
 
-    /// <summary>Leave edit mode discarding changes made since <see cref="BeginEdit"/>.</summary>
+    /// <summary>
+    /// Promotes the draft title into the saved card once, after clearing the editing state
+    /// </summary>
+    public void CommitEdit()
+    {
+        if (!IsEditing)
+            return;
+        var title = DraftTitle;
+        IsEditing = false;
+        DraftTitle = null;
+        Title = title;
+    }
+
+    /// <summary>
+    /// Discards the draft and keeps the card's previously saved title
+    /// </summary>
     public void CancelEdit()
     {
-        Title = _titleBeforeEdit;
         IsEditing = false;
+        DraftTitle = null;
     }
 
     /// <summary>
@@ -37,7 +60,13 @@ public sealed partial class ClipItem : ObservableObject
         OnPropertyChanged(nameof(DisplayTitle));
         OnPropertyChanged(nameof(CreatedAt));
         OnPropertyChanged(nameof(QueueTooltip));
+        OnPropertyChanged(nameof(OcrTooltip));
     }
+
+    /// <summary>
+    /// Notifies existing card bindings after the configured preview length changes
+    /// </summary>
+    internal void RefreshPreviewText() => OnPropertyChanged(nameof(PreviewText));
 
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -55,19 +84,51 @@ public sealed partial class ClipItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOcr))]
+    [NotifyPropertyChangedFor(nameof(PreviewText))]
     [NotifyPropertyChangedFor(nameof(DisplayOcrStatus))]
-    private string? _ocrText;
+    [NotifyPropertyChangedFor(nameof(IsOcrNoText))]
+    [NotifyPropertyChangedFor(nameof(OcrTooltip))]
+    public partial string? OcrText { get; set; }
+
+    /// <summary>Full-image search index retained when a manual crop replaces the card's text.</summary>
+    [ObservableProperty]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public partial string? FullImageOcrText { get; set; }
 
     [ObservableProperty]
-    [property: JsonIgnore]
+    [JsonIgnore]
     [NotifyPropertyChangedFor(nameof(DisplayOcrStatus))]
     [NotifyPropertyChangedFor(nameof(IsOcrRunning))]
     [NotifyPropertyChangedFor(nameof(IsOcrFailed))]
-    private OcrStatus _ocrStatus;
+    [NotifyPropertyChangedFor(nameof(IsOcrNoText))]
+    [NotifyPropertyChangedFor(nameof(OcrTooltip))]
+    public partial OcrStatus OcrStatus { get; set; }
+
+    // A region chosen by the user supersedes an earlier automatic pass on the same card.
+    internal int OcrGeneration { get; private set; }
+
+    /// <summary>
+    /// Marks recognition as running and advances the generation used to reject superseded results
+    /// </summary>
+    /// <returns>The generation number that identifies the new attempt</returns>
+    internal int BeginOcr()
+    {
+        OcrGeneration++;
+        OcrStatus = OcrStatus.Running;
+        return OcrGeneration;
+    }
 
     [ObservableProperty]
-    [property: JsonIgnore]
-    private string? _ocrError;
+    [JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OcrTooltip))]
+    public partial string? OcrError { get; set; }
+
+    /// <summary>0-1 average confidence from the engine that produced <see cref="OcrText"/>;
+    /// null when the engine doesn't report one.</summary>
+    [ObservableProperty]
+    [JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(IsOcrLowConfidence))]
+    public partial float? OcrConfidence { get; set; }
 
     public string? LinkUrl { get; set; }
 
@@ -81,34 +142,42 @@ public sealed partial class ClipItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayTitle))]
-    private string? _title;
+    public partial string? Title { get; set; }
 
     [ObservableProperty]
-    private bool _isPinned;
+    public partial bool IsPinned { get; set; }
 
     /// <summary>Persisted so the staged queue survives a restart (rebuilt from this flag on load).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(QueueTooltip))]
-    private bool _isQueued;
+    public partial bool IsQueued { get; set; }
 
     /// <summary>
-    /// When the clip was staged. Persisted separately from <see cref="CreatedAt"/> — which
-    /// MarkUsed rewrites on every paste — so the queue keeps its staging order across restarts.
+    /// When the clip was staged. It is separate from <see cref="CreatedAt"/>, which changes
+    /// when a clip is used, and supplies the original order in profiles without saved positions.
     /// </summary>
     public DateTime? QueuedAt { get; set; }
 
+    /// <summary>The saved queue position after ordering, independent of when the card was staged.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? QueuePosition { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SlotBadge))]
-    [property: JsonIgnore]
-    private int _slotNumber;
+    [JsonIgnore]
+    public partial int SlotNumber { get; set; }
 
     [ObservableProperty]
-    [property: JsonIgnore]
-    private bool _isEditing;
+    [JsonIgnore]
+    public partial bool IsEditing { get; set; }
 
     [ObservableProperty]
-    [property: JsonIgnore]
-    private bool _isSelected;
+    [JsonIgnore]
+    public partial bool IsSelected { get; set; }
+
+    [ObservableProperty]
+    [JsonIgnore]
+    public partial bool IsMarked { get; set; }
 
     [JsonIgnore]
     public string SlotBadge => SlotNumber == 10 ? "0" : SlotNumber.ToString();
@@ -135,21 +204,73 @@ public sealed partial class ClipItem : ObservableObject
     [JsonIgnore]
     public bool IsOcrFailed => DisplayOcrStatus == OcrStatus.Failed;
 
+    /// <summary>Checked and genuinely empty — distinct from "not tried yet", which looks the
+    /// same on the badge unless it is spelled out.</summary>
+    [JsonIgnore]
+    public bool IsOcrNoText => DisplayOcrStatus == OcrStatus.NoText;
+
+    /// <summary>
+    /// What the OCR badge says when hovered. The badge's colour alone cannot answer the only
+    /// question the user has — did it read anything, and what.
+    /// </summary>
+    [JsonIgnore]
+    public string OcrTooltip => DisplayOcrStatus switch
+    {
+        OcrStatus.Running => L("ocr.status.running", "Recognizing…"),
+        OcrStatus.Done => string.Format(
+            L("ocr.status.done", "Recognized: {0}"),
+            FirstLine(OcrText)),
+        OcrStatus.NoText => L("ocr.status.noText", "Checked — no text found"),
+        OcrStatus.Failed => OcrError is { Length: > 0 } error
+            ? error
+            : L("ocr.error.failed", "Text recognition failed"),
+        _ => L("ocr.status.idle", "Read text from a region of this picture")
+    };
+
+    /// <summary>
+    /// Uses the first nonempty OCR line segment and limits its excerpt to 80 characters before adding an ellipsis
+    /// </summary>
+    /// <param name="text">The full recognized text, which may contain line breaks</param>
+    /// <returns>The trimmed excerpt, or empty text for a blank input or an initial whitespace-only line</returns>
+    private static string FirstLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+        var line = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? text;
+        return line.Length <= 80 ? line : line[..80] + "…";
+    }
+
+    /// <summary>A technically-successful recognition that's likely garbled — worth a subtle hint,
+    /// not a full failure state.</summary>
+    [JsonIgnore]
+    public bool IsOcrLowConfidence => HasOcr && OcrConfidence is { } c && c < 0.6f;
+
     [JsonIgnore]
     public string QueueTooltip => IsQueued
         ? L("tip.queue.remove", "Remove from queue")
         : L("tip.queue.add", "Add to queue");
 
     [JsonIgnore]
-    public string DisplayTitle
+    public string DisplayTitle => ResolveDisplayTitle(out _);
+
+    /// <summary>Captures the title and its origin together, even when two fields have the same value.</summary>
+    internal string ResolveDisplayTitle(out bool fromSourceApp)
     {
-        get
+        fromSourceApp = false;
+        if (!string.IsNullOrWhiteSpace(Title))
         {
-            if (!string.IsNullOrWhiteSpace(Title)) return Title!;
-            if (!string.IsNullOrWhiteSpace(LinkPreviewTitle)) return LinkPreviewTitle!;
-            if (!string.IsNullOrWhiteSpace(SourceApp)) return SourceApp!;
-            return Type == ClipItemType.Text ? L("type.text", "Text") : L("type.image", "Image");
+            return Title;
         }
+        if (!string.IsNullOrWhiteSpace(LinkPreviewTitle))
+        {
+            return LinkPreviewTitle;
+        }
+        if (!string.IsNullOrWhiteSpace(SourceApp))
+        {
+            fromSourceApp = true;
+            return SourceApp;
+        }
+        return Type == ClipItemType.Text ? L("type.text", "Text") : L("type.image", "Image");
     }
 
     [JsonIgnore]
@@ -160,5 +281,54 @@ public sealed partial class ClipItem : ObservableObject
             var t = (Text ?? OcrText ?? LinkPreviewDescription ?? string.Empty).TrimStart('\r', '\n');
             return t.Length <= GlobalPreviewLength ? t : t[..GlobalPreviewLength];
         }
+    }
+}
+
+/// <summary>Captures persisted values without retaining a live card, its handlers, or copies of its immutable strings.</summary>
+/// <param name="clip">The card in the dispatcher turn that owns its current values</param>
+internal readonly struct ClipPersistenceSnapshot(ClipItem clip)
+{
+    public Guid Id { get; } = clip.Id;
+    public string? ImagePath { get; } = clip.ImagePath;
+    private string? Text { get; } = clip.Text;
+    private string Hash { get; } = clip.Hash;
+    private string? SourceApp { get; } = clip.SourceApp;
+    private string? OcrText { get; } = clip.OcrText;
+    private string? FullImageOcrText { get; } = clip.FullImageOcrText;
+    private string? LinkUrl { get; } = clip.LinkUrl;
+    private string? LinkPreviewTitle { get; } = clip.LinkPreviewTitle;
+    private string? LinkPreviewDescription { get; } = clip.LinkPreviewDescription;
+    private string? Title { get; } = clip.Title;
+    private DateTime CreatedAt { get; } = clip.CreatedAt;
+    private DateTime? TrashedAt { get; } = clip.TrashedAt;
+    private DateTime? QueuedAt { get; } = clip.QueuedAt;
+    private long? QueuePosition { get; } = clip.QueuePosition;
+    public ClipItemType Type { get; } = clip.Type;
+    private bool IsInTrash { get; } = clip.IsInTrash;
+    private bool IsPinned { get; } = clip.IsPinned;
+    private bool IsQueued { get; } = clip.IsQueued;
+
+    /// <summary>Populates the writer's private scratch card for immediate, synchronous serialization.</summary>
+    internal void PopulateWriterBuffer(ClipItem buffer)
+    {
+        buffer.Id = Id;
+        buffer.Type = Type;
+        buffer.ImagePath = ImagePath;
+        buffer.Text = Text;
+        buffer.Hash = Hash;
+        buffer.CreatedAt = CreatedAt;
+        buffer.SourceApp = SourceApp;
+        buffer.OcrText = OcrText;
+        buffer.FullImageOcrText = FullImageOcrText;
+        buffer.LinkUrl = LinkUrl;
+        buffer.LinkPreviewTitle = LinkPreviewTitle;
+        buffer.LinkPreviewDescription = LinkPreviewDescription;
+        buffer.IsInTrash = IsInTrash;
+        buffer.TrashedAt = TrashedAt;
+        buffer.Title = Title;
+        buffer.IsPinned = IsPinned;
+        buffer.IsQueued = IsQueued;
+        buffer.QueuedAt = QueuedAt;
+        buffer.QueuePosition = QueuePosition;
     }
 }

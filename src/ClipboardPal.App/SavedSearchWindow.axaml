@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClipboardPal.SavedSearchWindow"
+        Width="540" Height="470" MinWidth="350" MinHeight="330"
+        Background="{DynamicResource WindowBrush}" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="*,Auto,Auto" Margin="16" RowSpacing="10">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="12" Margin="0,0,6,0">
+        <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                CornerRadius="10" BorderThickness="1" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock x:Name="LibraryLabel" FontWeight="SemiBold" />
+            <ComboBox x:Name="SavedChoice" HorizontalAlignment="Stretch" SelectionChanged="Saved_Changed" />
+            <TextBlock x:Name="SavedConditions" TextWrapping="Wrap" />
+            <WrapPanel ItemSpacing="6" LineSpacing="4">
+              <Button x:Name="ApplyButton" Classes="primary" Click="Apply_Click" />
+              <Button x:Name="DeleteButton" Click="Delete_Click" />
+            </WrapPanel>
+            <StackPanel x:Name="DeletePrompt" Spacing="6" IsVisible="False">
+              <TextBlock x:Name="DeleteQuestion" TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="6" LineSpacing="4">
+                <Button x:Name="CancelDeleteButton" Click="CancelDelete_Click" />
+                <Button x:Name="ConfirmDeleteButton" Click="ConfirmDelete_Click" />
+              </WrapPanel>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border BorderBrush="{DynamicResource FieldBorderBrush}" CornerRadius="10" BorderThickness="1" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock x:Name="CurrentLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="CurrentConditions" TextWrapping="Wrap" />
+            <TextBlock x:Name="PrivacyHint" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+            <TextBlock x:Name="NameLabel" />
+            <TextBox x:Name="RuleName" TextChanging="Name_Changing" CopyingToClipboard="KeepDraftPrivate"
+                     CuttingToClipboard="KeepDraftPrivate" />
+            <Button x:Name="SaveButton" Click="Save_Click" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <TextBlock Grid.Row="1" x:Name="LibraryStatus" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+    <Button Grid.Row="2" x:Name="CloseButton" HorizontalAlignment="Right" Click="Close_Click" />
+  </Grid>
+</Window>

@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClipboardPal"
+        x:Class="ClipboardPal.TextToolsWindow"
+        Width="720" Height="500" MinWidth="490" MinHeight="350"
+        Background="{DynamicResource WindowBrush}" WindowStartupLocation="CenterScreen"
+        KeyDown="Editor_KeyDown">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="18" RowSpacing="12">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+      <local:ThemeGlyph Role="Text" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+      <TextBlock Grid.Column="1" x:Name="Header" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold"
+                 Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+      <StackPanel x:Name="JoinOptions" Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <ComboBox x:Name="SeparatorChoice" MinWidth="132" SelectionChanged="Separator_Changed"/>
+        <TextBox x:Name="CustomSeparator" IsVisible="False" Width="92" MaxLength="64"/>
+        <Button x:Name="JoinButton" Click="Join_Click"/>
+      </StackPanel>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+      <Button x:Name="ActionsButton" Click="Actions_Click"/>
+      <Button Grid.Column="1" x:Name="SuggestedAction" Click="SuggestedAction_Click" IsVisible="False" MaxWidth="300">
+        <TextBlock x:Name="SuggestedLabel" TextTrimming="CharacterEllipsis"/>
+      </Button>
+      <Button Grid.Column="2" x:Name="UndoActionButton" Click="UndoAction_Click" IsEnabled="False"/>
+    </Grid>
+    <TextBox Grid.Row="2" x:Name="Editor" AcceptsReturn="True" TextWrapping="Wrap" FontSize="14"
+             VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" Padding="12"
+             TextChanged="Draft_Changed" />
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="Message" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                 VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+      <Button Grid.Column="1" x:Name="CancelButton" Click="Cancel_Click"/>
+      <Button Grid.Column="2" x:Name="CopyButton" Classes="primary" Click="Copy_Click"/>
+    </Grid>
+  </Grid>
+</Window>

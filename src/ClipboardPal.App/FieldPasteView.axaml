@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClipboardPal.FieldPasteView"
+             Focusable="False" ClipToBounds="True" UseLayoutRounding="True">
+  <UserControl.Styles>
+    <Style Selector="Button.field-action">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="12,4" />
+      <Setter Property="MinHeight" Value="28" />
+    </Style>
+    <Style Selector="Button.field-action.quiet:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="FieldBody" IsVisible="False"
+        MaxWidth="720" MaxHeight="350" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="6">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="FieldQueueName" FontSize="15" FontWeight="SemiBold"
+                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                 Foreground="{DynamicResource TextBrush}" />
+      <Border x:Name="FieldProgressBadge" Grid.Column="1" CornerRadius="7" Padding="8,3"
+              VerticalAlignment="Center" Background="{DynamicResource AccentSoftBrush}">
+        <TextBlock x:Name="FieldProgress" FontSize="11.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource AccentBrush}" />
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="1" Background="{DynamicResource FieldBrush}"
+            BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1"
+            CornerRadius="9" ClipToBounds="True">
+      <ScrollViewer x:Name="FieldScroll" HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto" Focusable="False">
+        <Grid Margin="10,6" RowDefinitions="Auto,Auto">
+          <TextBlock x:Name="FieldLimit" IsVisible="False" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,5"
+                     Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock Grid.Row="1" x:Name="FieldValue" FontSize="14" LineHeight="18" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextBrush}" />
+          <TextBlock x:Name="FieldNotice" FontSize="13" LineHeight="18" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+      </ScrollViewer>
+    </Border>
+
+    <TextBlock x:Name="FieldHint" Grid.Row="2" FontSize="11.5" LineHeight="14"
+               TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"
+               AutomationProperties.LiveSetting="Polite" />
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+      <Button x:Name="FieldCancel" Classes="quiet field-action" TabIndex="1" />
+      <Button x:Name="FieldConfirm" Classes="primary field-action" TabIndex="0" />
+    </StackPanel>
+  </Grid>
+</UserControl>

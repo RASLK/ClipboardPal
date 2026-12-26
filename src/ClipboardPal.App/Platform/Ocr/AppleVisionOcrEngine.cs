@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Text.Json;
 
 namespace ClipboardPal.Platform.Ocr;
 
@@ -16,9 +17,14 @@ public sealed class AppleVisionOcrEngine : IOcrEngine
 
     public bool IsSupported => OperatingSystem.IsMacOS();
 
+    private const int TimeoutMs = 30_000;
+
     /// <summary>
-    /// Reads the image path from the environment so no quoting or escaping of user paths
-    /// is needed, and joins the recognized lines top to bottom.
+    /// Reads the image path from the environment so no quoting or escaping of user paths is
+    /// needed, joins the recognized lines top to bottom, and reports the average per-line
+    /// confidence alongside the text as JSON. Language is auto-detected (macOS 13+) instead of
+    /// a fixed list — a hardcoded set of languages meant text in any other script silently came
+    /// back as "no text found" even though Vision could have read it.
     /// </summary>
     private const string Script = """
         ObjC.import('Vision');
@@ -30,23 +36,41 @@ public sealed class AppleVisionOcrEngine : IOcrEngine
           const request = $.VNRecognizeTextRequest.alloc.init;
           request.recognitionLevel = 0;
           request.usesLanguageCorrection = true;
-          request.recognitionLanguages = ['ru-RU', 'en-US', 'uk-UA', 'de-DE', 'fr-FR'];
-          handler.performRequestsError($([request]), $());
+          if (request.respondsToSelector('setAutomaticallyDetectsLanguage:'))
+            request.automaticallyDetectsLanguage = true;
+          if (!handler.performRequestsError($([request]), $()))
+            throw new Error('Vision could not process this image');
           const results = request.results;
           if (!results) return '';
           const lines = [];
+          let total = 0;
+          let count = 0;
           for (let i = 0; i < results.count; i++) {
             const candidates = results.objectAtIndex(i).topCandidates(1);
-            if (candidates.count > 0) lines.push(ObjC.unwrap(candidates.objectAtIndex(0).string));
+            if (candidates.count > 0) {
+              const best = candidates.objectAtIndex(0);
+              lines.push(ObjC.unwrap(best.string));
+              total += best.confidence;
+              count++;
+            }
           }
-          return lines.join('\n');
+          return JSON.stringify({ text: lines.join('\n'), confidence: count > 0 ? total / count : null });
         }
         """;
 
-    public Task<OcrEngineResult> RecognizeAsync(string imagePath, CancellationToken cancellationToken) =>
-        Task.Run(() => Recognize(imagePath), cancellationToken);
+    /// <summary>Vision ships with macOS and needs no permission, so the only thing that can be
+    /// missing is the scripting bridge this engine talks through.</summary>
+    /// <param name="cancellationToken">Cancellation supplied by the caller; this file-presence check completes synchronously</param>
+    public Task<string?> ProbeAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(File.Exists("/usr/bin/osascript") ? null : "osascript not found");
 
-    private OcrEngineResult Recognize(string imagePath)
+    /// <summary>
+    /// Runs Vision in a bounded osascript child and maps its JSON or failure to an OCR outcome
+    /// </summary>
+    /// <param name="imagePath">The path passed to the child as an environment value</param>
+    /// <param name="cancellationToken">Cancellation for the child process and its streams</param>
+    /// <returns>Recognized text and confidence, no text, or an engine failure</returns>
+    public async Task<OcrEngineResult> RecognizeAsync(string imagePath, CancellationToken cancellationToken)
     {
         try
         {
@@ -65,34 +89,42 @@ public sealed class AppleVisionOcrEngine : IOcrEngine
             psi.ArgumentList.Add("-");
             psi.Environment["CLIPBOARDPAL_OCR_PATH"] = imagePath;
 
-            using var proc = Process.Start(psi);
-            if (proc is null)
-                return OcrEngineResult.Unavailable("could not start osascript");
+            var run = await OcrProcess.RunAsync(psi, Script, TimeSpan.FromMilliseconds(TimeoutMs), cancellationToken)
+                .ConfigureAwait(false);
+            if (run.TimedOut)
+                return OcrEngineResult.Failed(OcrErrorKeys.Timeout);
+            if (run.ExitCode != 0)
+                return OcrEngineResult.Failed(OcrErrorKeys.Failed);
 
-            proc.StandardInput.Write(Script);
-            proc.StandardInput.Close();
-
-            // Both pipes drained before waiting so a chatty stderr cannot deadlock the child.
-            var stdout = proc.StandardOutput.ReadToEndAsync();
-            var stderr = proc.StandardError.ReadToEndAsync();
-            if (!proc.WaitForExit(30_000))
-            {
-                try { proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-                return OcrEngineResult.Failed("timed out after 30s");
-            }
-
-            var text = stdout.GetAwaiter().GetResult().Trim();
+            var (text, confidence) = ParseOutput(run.StdOut);
             if (text.Length > 0)
-                return OcrEngineResult.Success(text);
+                return OcrEngineResult.Success(text, confidence);
 
-            var error = stderr.GetAwaiter().GetResult().Trim();
-            return error.Length == 0
+            return run.StdErr.Length == 0
                 ? OcrEngineResult.NoText()
-                : OcrEngineResult.Failed(OcrText.FirstLine(error));
+                : OcrEngineResult.Failed(OcrErrorKeys.Failed);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return OcrEngineResult.Failed(OcrText.Describe(ex));
         }
+    }
+
+    /// <summary>The script emits JSON ({"text","confidence"}) on a successful run, or an empty
+    /// string when Vision found nothing at all — that empty case is not valid JSON, so it's
+    /// handled before parsing rather than treated as a parse failure.</summary>
+    /// <param name="raw">The trimmed output from the osascript worker</param>
+    private static (string Text, float? Confidence) ParseOutput(string raw)
+    {
+        if (raw.Length == 0)
+            return (string.Empty, null);
+
+        using var doc = JsonDocument.Parse(raw);
+        var text = doc.RootElement.GetProperty("text").GetString() ?? "";
+        float? confidence = doc.RootElement.TryGetProperty("confidence", out var confEl) &&
+                             confEl.ValueKind == JsonValueKind.Number
+            ? (float)confEl.GetDouble()
+            : null;
+        return (text, confidence);
     }
 }

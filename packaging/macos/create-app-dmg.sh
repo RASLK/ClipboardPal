@@ -52,6 +52,11 @@ else
   /usr/libexec/PlistBuddy -c "Delete :CFBundleIconFile" "${APP_DIR}/Contents/Info.plist" 2>/dev/null || true
 fi
 
+# The published arm64 executable carries a standalone signature. Seal the finished
+# bundle, including Info.plist and its icon, before copying it into the disk image.
+codesign --force --sign - --timestamp=none "$APP_DIR"
+codesign --verify --strict "$APP_DIR"
+
 DMG_ROOT="${STAGE}/dmgroot"
 mkdir -p "$DMG_ROOT"
 cp -R "$APP_DIR" "$DMG_ROOT/"

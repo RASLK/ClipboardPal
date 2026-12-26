@@ -10,6 +10,11 @@ public static class PlainTextConverter
     private static readonly Regex WsRegex = new(@"[ \t]+\r?\n", RegexOptions.Compiled);
     private static readonly Regex MultiSpace = new(@"[ \t]{2,}", RegexOptions.Compiled);
 
+    /// <summary>
+    /// Decodes HTML entities, replaces tags with spaces, and normalizes whitespace for plain-text paste
+    /// </summary>
+    /// <param name="input">The captured text, which may contain simple HTML markup</param>
+    /// <returns>Trimmed plain text, or an empty string when the input contains no text</returns>
     public static string ToPlain(string? input)
     {
         if (string.IsNullOrEmpty(input))
@@ -23,6 +28,11 @@ public static class PlainTextConverter
         return text.Trim();
     }
 
+    /// <summary>
+    /// Uses common tags and entities to decide whether clipboard text should offer HTML cleanup
+    /// </summary>
+    /// <param name="text">The clipboard text to inspect</param>
+    /// <returns>True when the input contains one of the case-insensitive HTML markers</returns>
     public static bool LooksLikeHtml(string? text) =>
         !string.IsNullOrEmpty(text) &&
         (text.Contains("<html", StringComparison.OrdinalIgnoreCase) ||
@@ -38,6 +48,11 @@ public static class UrlDetector
         @"https?://[^\s<>""']+",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Finds the first HTTP or HTTPS address in clipboard text and removes common trailing punctuation
+    /// </summary>
+    /// <param name="text">The unstructured clipboard text to scan</param>
+    /// <returns>The matched URL candidate, or null when no address is found</returns>
     public static string? FirstUrl(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;

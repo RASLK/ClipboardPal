@@ -1,19 +1,16 @@
-# Packaging(macOS) — Flameshot-style: DMG with .app + sha256sum
-# Called from release.yml on tags; also runnable manually.
-
 name: Packaging (macOS)
 
 on:
   workflow_call:
     inputs:
       version:
-        description: Version without leading v (e.g. 2.0.1)
+        description: Stable version (for example 2.1.0)
         required: true
         type: string
   workflow_dispatch:
     inputs:
       version:
-        description: Version without leading v (e.g. 2.0.1)
+        description: Stable version (for example 2.1.0)
         required: true
         type: string
 
@@ -27,56 +24,66 @@ env:
 jobs:
   macos-pack:
     name: ${{ matrix.asset_stem }}
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - rid: osx-arm64
+            os: macos-15
+            arch: arm64
             asset_stem: macos-arm64
           - rid: osx-x64
+            os: macos-15-intel
+            arch: x86_64
             asset_stem: macos-intel
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
       - name: Resolve version
-        id: ver
-        shell: bash
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          V="${{ inputs.version }}"
-          echo "version=${V#v}" >> "$GITHUB_OUTPUT"
+          version=$(python3 -B packaging/release/packages.py version "$REQUESTED_VERSION")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RID: ${{ matrix.rid }}
         run: |
-          out="publish/${{ matrix.rid }}"
-          mkdir -p "$out" dist
-          dotnet publish "$PROJECT" -c Release -r "${{ matrix.rid }}" -o "$out" \
-            -p:Version="${{ steps.ver.outputs.version }}" \
-            -p:UseAppHost=true -p:DebugType=None -p:DebugSymbols=false \
-            --verbosity minimal
-          chmod +x "$out/ClipboardPal"
+          dotnet publish "$PROJECT" -c Release -r "$RID" -o "publish/$RID" \
+            -p:Version="$VERSION" -p:UseAppHost=true -p:DebugType=None -p:DebugSymbols=false
 
-      - name: Build DMG
+      - name: Build and verify the DMG
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          STEM: ${{ matrix.asset_stem }}
+          RID: ${{ matrix.rid }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          set -euo pipefail
-          VERSION="${{ steps.ver.outputs.version }}"
-          STEM="${{ matrix.asset_stem }}"
-          BIN="publish/${{ matrix.rid }}/ClipboardPal"
-          DMG="dist/ClipboardPal-${VERSION}-${STEM}.dmg"
-          chmod +x packaging/macos/create-app-dmg.sh
-          packaging/macos/create-app-dmg.sh "$BIN" "$VERSION" "$DMG" \
+          binary="publish/$RID/ClipboardPal"
+          dmg="dist/ClipboardPal-$VERSION-$STEM.dmg"
+          [[ "$(lipo -archs "$binary")" == "$ARCH" ]]
+          bash packaging/macos/create-app-dmg.sh "$binary" "$VERSION" "$dmg" \
             src/ClipboardPal.App/Assets/tray.png
-          (cd dist && sha256sum "$(basename "$DMG")" > "$(basename "$DMG").sha256sum")
-          ls -lh dist/
+          hdiutil verify "$dmg"
+          (cd dist && shasum -a 256 "${dmg##*/}" > "${dmg##*/}.sha256sum")
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ClipboardPal-macos-${{ matrix.asset_stem }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 14
+          compression-level: 0
+          overwrite: true
+          retention-days: 3

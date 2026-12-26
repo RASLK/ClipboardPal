@@ -1,0 +1,68 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClipboardPal.DiagnosticsWindow"
+        Width="580" Height="500" MinWidth="420" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource WindowBrush}">
+  <DockPanel Margin="18">
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" Spacing="8">
+      <TextBlock x:Name="ActionStatus" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"
+                 AutomationProperties.LiveSetting="Polite" />
+      <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="ProbeButton" Click="Probe_Click" Margin="0,0,8,6" />
+        <Button x:Name="ExportButton" Click="Export_Click" Margin="0,0,8,6" />
+        <Button x:Name="CloseButton" Click="Close_Click" Margin="0,0,0,6" />
+      </WrapPanel>
+    </StackPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14" Margin="0,0,8,0">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="UptimeLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="UptimeText" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="3">
+            <TextBlock x:Name="MemoryLabel" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="MemoryText" />
+          </StackPanel>
+        </Grid>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="ResponsivenessLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="ResponsivenessText" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="HotkeysLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="HotkeysText" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="OcrLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="OcrText" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="HistoryLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="HistoryText" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="OperationsLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="OperationsText" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="EventsLabel" FontWeight="SemiBold" />
+            <TextBlock x:Name="EventsText" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

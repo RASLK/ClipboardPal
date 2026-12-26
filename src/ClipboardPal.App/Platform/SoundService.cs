@@ -13,12 +13,20 @@ public sealed class SoundService : ISoundService
     private readonly object _gate = new();
     private bool _wavReady;
 
+    /// <summary>
+    /// Creates a profile-local directory for synthesized feedback tones
+    /// </summary>
+    /// <param name="store">The history store that supplies the data root</param>
     public SoundService(HistoryStore store)
     {
         _soundsDir = Path.Combine(store.RootDirectory, "sounds");
         Directory.CreateDirectory(_soundsDir);
     }
 
+    /// <summary>
+    /// Plays the selected copy cue on a best-effort basis
+    /// </summary>
+    /// <param name="kind">The configured feedback tone</param>
     public void PlayCopySound(CopySoundKind kind)
     {
         try
@@ -52,6 +60,9 @@ public sealed class SoundService : ISoundService
         }
     }
 
+    /// <summary>
+    /// Prepares the three tone files once per service without overwriting existing files
+    /// </summary>
     private void EnsureWavFiles()
     {
         lock (_gate)
@@ -66,6 +77,10 @@ public sealed class SoundService : ISoundService
         }
     }
 
+    /// <summary>
+    /// Starts the platform's WAV player, using a console beep if Linux players cannot be started
+    /// </summary>
+    /// <param name="wavPath">The WAV file to play</param>
     private static void PlayUnix(string wavPath)
     {
         if (OperatingSystem.IsMacOS())
@@ -84,6 +99,12 @@ public sealed class SoundService : ISoundService
         Console.Beep();
     }
 
+    /// <summary>
+    /// Starts an audio helper and releases the managed process wrapper without waiting for playback
+    /// </summary>
+    /// <param name="fileName">The helper executable</param>
+    /// <param name="args">The argument list passed without shell expansion</param>
+    /// <returns>True when a player process was started</returns>
     private static bool RunDetached(string fileName, params string[] args)
     {
         try
@@ -108,6 +129,13 @@ public sealed class SoundService : ISoundService
         }
     }
 
+    /// <summary>
+    /// Writes a short mono PCM tone with an amplitude ramp at its edges
+    /// </summary>
+    /// <param name="path">The destination file, which is preserved if it already exists</param>
+    /// <param name="frequencyHz">The tone frequency in hertz</param>
+    /// <param name="ms">The duration in milliseconds</param>
+    /// <param name="volume">The peak volume as a multiplier</param>
     private static void WriteToneWav(string path, double frequencyHz, int ms, double volume)
     {
         if (File.Exists(path))
@@ -137,6 +165,7 @@ public sealed class SoundService : ISoundService
         for (var i = 0; i < sampleCount; i++)
         {
             var t = (double)i / sampleRate;
+            // Ramp the sample amplitude near the start and end to avoid an abrupt waveform edge
             var envelope = Math.Min(1.0, Math.Min(i / 200.0, (sampleCount - i) / 400.0));
             var sample = Math.Sin(2 * Math.PI * frequencyHz * t) * volume * envelope;
             bw.Write((short)(sample * short.MaxValue));
@@ -147,6 +176,10 @@ public sealed class SoundService : ISoundService
 [SupportedOSPlatform("windows")]
 file static class WindowsSound
 {
+    /// <summary>
+    /// Maps the selected cue to a Windows system sound
+    /// </summary>
+    /// <param name="kind">The selected feedback tone</param>
     public static void Play(CopySoundKind kind)
     {
         switch (kind)

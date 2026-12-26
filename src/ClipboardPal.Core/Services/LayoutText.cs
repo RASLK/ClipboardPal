@@ -11,6 +11,12 @@ public static class LayoutText
     private static readonly Dictionary<char, char> EnToRu = BuildMap(En, Ru);
     private static readonly Dictionary<char, char> RuToEn = BuildMap(Ru, En);
 
+    /// <summary>
+    /// Pairs characters by their positions in two equal-length keyboard layout tables
+    /// </summary>
+    /// <param name="from">Characters produced by the source layout</param>
+    /// <param name="to">Characters on the same keys in the destination layout</param>
+    /// <returns>A lookup from source characters to their destination equivalents</returns>
     private static Dictionary<char, char> BuildMap(string from, string to)
     {
         if (from.Length != to.Length)
@@ -22,6 +28,11 @@ public static class LayoutText
         return map;
     }
 
+    /// <summary>
+    /// Keeps the typed query available for literal matching and adds keyboard-layout alternatives
+    /// </summary>
+    /// <param name="query">The original user input, with its case preserved for literal matching</param>
+    /// <returns>The original query followed by any layout conversions that change the lowercased input</returns>
     public static IReadOnlyList<string> SearchVariants(string query)
     {
         // Keep the typed casing for the literal variant so case-sensitive search still
@@ -41,9 +52,15 @@ public static class LayoutText
         return variants;
     }
 
+    /// <summary>
+    /// Translates each character that has a corresponding key in the destination layout
+    /// </summary>
+    /// <param name="s">The input to translate, already lowercased for the layout map</param>
+    /// <param name="map">The mapping from typed characters to another layout's characters</param>
+    /// <returns>The same-length text with unmapped characters copied through</returns>
     private static string Convert(string s, Dictionary<char, char> map)
     {
-        Span<char> buffer = stackalloc char[s.Length];
+        Span<char> buffer = s.Length <= 256 ? stackalloc char[s.Length] : new char[s.Length];
         for (var i = 0; i < s.Length; i++)
             buffer[i] = map.TryGetValue(s[i], out var mapped) ? mapped : s[i];
         return new string(buffer);

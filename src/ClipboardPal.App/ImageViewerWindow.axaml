@@ -1,0 +1,99 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClipboardPal"
+        x:Class="ClipboardPal.ImageViewerWindow"
+        Title="ClipboardPal"
+        Width="1000" Height="700"
+        MinWidth="520" MinHeight="380"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBrush}"
+        KeyDown="Window_KeyDown">
+
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <!-- Toolbar. Actions live at the top because the picture is what the eye goes to, and a
+         floating bar over the image would cover the very thing being inspected. -->
+    <Border Grid.Row="0" Padding="14,10"
+            Background="{DynamicResource SectionBrush}"
+            BorderBrush="{DynamicResource CardBorderBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <local:ThemeGlyph Role="Emblem" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TextBrush}"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="380" />
+          <Border Background="{DynamicResource ChipBrush}" CornerRadius="6" Padding="7,2"
+                  VerticalAlignment="Center">
+            <TextBlock x:Name="SizeText" FontSize="11"
+                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <ToggleButton IsChecked="{Binding $parent[Window].Topmost, Mode=TwoWay}" x:Name="TopmostButton" Padding="9,7">
+            <local:ThemeGlyph Role="Pin" Width="18" Height="18" Foreground="{DynamicResource TextBrush}" />
+          </ToggleButton>
+          <Button x:Name="CopyButton" Classes="icon-btn" Padding="9,7" Click="Copy_Click">
+            <local:ThemeGlyph Role="Copy" Width="18" Height="18" Foreground="{DynamicResource TextBrush}" />
+          </Button>
+          <Button x:Name="OcrButton" Classes="icon-btn" Padding="9,7" Click="Ocr_Click">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <local:ThemeGlyph Role="Ocr" Width="18" Height="18" Foreground="{DynamicResource TextBrush}" />
+              <TextBlock x:Name="OcrButtonText" FontSize="12" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextBrush}" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="SaveButton" Classes="icon-btn" Padding="9,7" Click="Save_Click">
+            <local:ThemeGlyph Role="Save" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Checkerboard-free plain surface: a screenshot with transparency is rare, and a busy
+         backdrop makes the picture itself harder to read. -->
+    <Border Grid.Row="1" x:Name="Viewport"
+            Background="{DynamicResource WindowBrush}"
+            ClipToBounds="True"
+            PointerPressed="Viewport_PointerPressed"
+            PointerMoved="Viewport_PointerMoved"
+            PointerReleased="Viewport_PointerReleased"
+            PointerWheelChanged="Viewport_PointerWheelChanged">
+      <Image x:Name="Picture"
+             HorizontalAlignment="Center" VerticalAlignment="Center"
+             RenderOptions.BitmapInterpolationMode="HighQuality" />
+    </Border>
+
+    <Border Grid.Row="2" Padding="14,8"
+            Background="{DynamicResource SectionBrush}"
+            BorderBrush="{DynamicResource CardBorderBrush}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button Classes="icon-btn" Padding="7,5" Click="ZoomOut_Click">
+            <PathIcon Width="13" Height="13" Foreground="{DynamicResource TextBrush}"
+                      Data="M19,13H5V11H19V13Z" />
+          </Button>
+          <Border Background="{DynamicResource ChipBrush}" CornerRadius="6" Padding="8,3"
+                  MinWidth="58" VerticalAlignment="Center">
+            <TextBlock x:Name="ZoomText" FontSize="11.5" TextAlignment="Center"
+                       Foreground="{DynamicResource TextMutedBrush}" />
+          </Border>
+          <Button Classes="icon-btn" Padding="7,5" Click="ZoomIn_Click">
+            <PathIcon Width="13" Height="13" Foreground="{DynamicResource TextBrush}"
+                      Data="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" />
+          </Button>
+          <Button x:Name="FitButton" Classes="icon-btn" Padding="9,5" Click="Fit_Click" />
+          <Button x:Name="ActualButton" Classes="icon-btn" Padding="9,5" Click="Actual_Click" />
+        </StackPanel>
+
+        <TextBlock x:Name="HintText" Grid.Column="1" Classes="hint-label"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+        <Button x:Name="CloseButton" Grid.Column="2" Classes="icon-btn" Padding="12,5"
+                Click="Close_Click" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

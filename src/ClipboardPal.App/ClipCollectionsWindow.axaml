@@ -1,0 +1,165 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClipboardPal"
+        xmlns:services="using:ClipboardPal.Core.Services"
+        x:Class="ClipboardPal.ClipCollectionsWindow"
+        Width="488" Height="434" MinWidth="320" MinHeight="290"
+        Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Border.collection-list">
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.collection-list:focus-within">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Margin" Value="0,0,0,3" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem /template/ ContentPresenter">
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter, ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem local|ThemeGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected local|ThemeGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="10,5" />
+    </Style>
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
+    </Style>
+    <Style Selector="Button.secondary:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.collection-icon">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.status">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status.error">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="7" Margin="12"
+        KeyboardNavigation.TabNavigation="Cycle">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+      <Border Width="32" Height="32" VerticalAlignment="Center" Background="{DynamicResource AccentSoftBrush}" CornerRadius="8">
+        <local:ThemeGlyph Role="Panel" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <TextBlock Grid.Column="1" x:Name="LibraryLabel" FontSize="19" FontWeight="SemiBold"
+                 TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Button Grid.Column="2" x:Name="NewButton" Classes="secondary" Click="New_Click" VerticalAlignment="Center" MaxWidth="155">
+        <TextBlock x:Name="NewLabel" TextWrapping="Wrap" />
+      </Button>
+    </Grid>
+    <Border Grid.Row="1" x:Name="LibraryPanel" Background="{DynamicResource SectionBrush}"
+            BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+      <Grid RowDefinitions="*,Auto">
+        <Border Classes="collection-list" CornerRadius="8" BorderThickness="1.5" Margin="2">
+          <ListBox x:Name="CollectionsList" Focusable="True" FocusAdorner="{x:Null}" AutoScrollToSelectedItem="True"
+                   Background="Transparent" Padding="4,4,4,1"
+                   SelectionChanged="Collection_Changed" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="services:ClipList">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" ToolTip.Tip="{Binding Name}">
+                  <local:ThemeGlyph Role="Copy" Width="15" Height="15" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+        <TextBlock x:Name="EmptyLabel" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
+                   VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="260" Margin="14" />
+        <Border Grid.Row="1" x:Name="CollectionActions" BorderBrush="{DynamicResource FieldBorderBrush}"
+                Background="{DynamicResource FieldBrush}" BorderThickness="0,1,0,0" Padding="10,8">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+              <Button x:Name="OpenButton" Classes="primary" Click="Open_Click" MinHeight="34" MinWidth="80" HorizontalContentAlignment="Center" />
+              <Button Grid.Column="2" x:Name="RenameButton" Classes="icon-btn collection-icon" Click="Rename_Click">
+                <local:ThemeGlyph Role="Edit" Width="17" Height="17" />
+              </Button>
+              <Button Grid.Column="3" x:Name="DeleteButton" Classes="icon-btn collection-icon" Click="Delete_Click">
+                <local:ThemeGlyph Role="Delete" Width="17" Height="17" />
+              </Button>
+            </Grid>
+            <Button x:Name="ToggleCardButton" Classes="secondary" Click="ToggleCard_Click"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+              <TextBlock x:Name="MembershipLabel" TextWrapping="Wrap" />
+            </Button>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" x:Name="NameEditor" IsVisible="False" Background="{DynamicResource SectionBrush}"
+            BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10">
+      <Grid RowDefinitions="*,Auto" RowSpacing="8">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="NameHeading" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBox x:Name="CollectionName" TextChanging="Name_Changing" CopyingToClipboard="KeepDraftPrivate"
+                     CuttingToClipboard="KeepDraftPrivate" />
+            <CheckBox x:Name="IncludeCard" MinHeight="26" HorizontalAlignment="Stretch">
+              <TextBlock x:Name="IncludeCardLabel" FontSize="13" TextWrapping="Wrap" />
+            </CheckBox>
+          </StackPanel>
+        </ScrollViewer>
+        <WrapPanel Grid.Row="1" ItemSpacing="6" LineSpacing="5">
+          <Button x:Name="SaveButton" Classes="primary" Click="Save_Click" MinHeight="34" />
+          <Button x:Name="CancelEditButton" Classes="secondary" Click="CancelEdit_Click" />
+        </WrapPanel>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" x:Name="DeletePrompt" IsVisible="False" Background="{DynamicResource SectionBrush}"
+            BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="11">
+      <Grid RowDefinitions="*,Auto" RowSpacing="8">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="7">
+            <TextBlock x:Name="DeleteHeading" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="DeleteQuestion" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+        <WrapPanel Grid.Row="1" ItemSpacing="6" LineSpacing="5">
+          <Button x:Name="CancelDeleteButton" Classes="secondary" Click="CancelEdit_Click" />
+          <Button x:Name="ConfirmDeleteButton" Classes="danger" Click="ConfirmDelete_Click" MinHeight="34" />
+        </WrapPanel>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <StackPanel Spacing="4" VerticalAlignment="Center">
+        <TextBlock x:Name="LibraryStatus" Classes="status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button x:Name="ReloadButton" HorizontalAlignment="Left" Click="Reload_Click" />
+      </StackPanel>
+      <Button Grid.Column="1" x:Name="CloseButton" Classes="secondary" VerticalAlignment="Bottom" Click="Close_Click" />
+    </Grid>
+  </Grid>
+</Window>

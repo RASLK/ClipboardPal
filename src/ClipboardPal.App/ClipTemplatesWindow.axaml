@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClipboardPal.ClipTemplatesWindow"
+        Width="540" Height="620" MinWidth="350" MinHeight="380"
+        Background="{DynamicResource WindowBrush}" WindowStartupLocation="CenterScreen">
+  <Grid RowDefinitions="*,Auto,Auto" Margin="16" RowSpacing="10">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="8" Margin="0,0,6,0">
+        <StackPanel x:Name="LibraryEditor" Spacing="8">
+          <TextBlock x:Name="LibraryLabel" />
+          <ComboBox x:Name="SavedChoice" HorizontalAlignment="Stretch" SelectionChanged="Saved_Changed" />
+          <WrapPanel ItemSpacing="6" LineSpacing="4">
+            <Button x:Name="NewButton" Click="New_Click" />
+            <Button x:Name="SaveButton" Click="Save_Click" />
+            <Button x:Name="DeleteButton" Click="Delete_Click" />
+          </WrapPanel>
+          <TextBlock x:Name="LibraryMessage" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" IsVisible="False" />
+          <TextBlock x:Name="NameLabel" />
+          <TextBox x:Name="TemplateName" TextChanging="Name_Changing"
+                   CopyingToClipboard="KeepDraftPrivate" CuttingToClipboard="KeepDraftPrivate" />
+          <TextBlock x:Name="BodyLabel" />
+          <TextBox x:Name="TemplateBody" MinHeight="96" MaxHeight="170" AcceptsReturn="True" TextWrapping="Wrap"
+                   TextChanging="Body_Changing" VerticalContentAlignment="Top"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto" CopyingToClipboard="KeepDraftPrivate"
+                   CuttingToClipboard="KeepDraftPrivate" />
+          <TextBlock x:Name="SyntaxHint" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" />
+          <StackPanel x:Name="Fields" Spacing="8" />
+        </StackPanel>
+        <StackPanel x:Name="DeletePrompt" Spacing="8" IsVisible="False">
+          <TextBlock x:Name="DeleteQuestion" TextWrapping="Wrap" />
+          <WrapPanel ItemSpacing="6" LineSpacing="4">
+            <Button x:Name="CancelDeleteButton" Click="CancelDelete_Click" />
+            <Button x:Name="ConfirmDeleteButton" Click="ConfirmDelete_Click" />
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <StackPanel Grid.Row="1" Spacing="6">
+      <TextBlock x:Name="PreviewLabel" FontWeight="SemiBold" />
+      <TextBox x:Name="PreviewText" Height="86" IsReadOnly="True" TextWrapping="Wrap"
+               VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto"
+               CopyingToClipboard="KeepDraftPrivate" CuttingToClipboard="KeepDraftPrivate" />
+      <TextBlock x:Name="PreviewMessage" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+    <WrapPanel Grid.Row="2" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+      <Button x:Name="CancelButton" Click="Cancel_Click" />
+      <Button x:Name="CopyButton" Classes="primary" Click="Copy_Click" />
+    </WrapPanel>
+  </Grid>
+</Window>

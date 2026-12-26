@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClipboardPal" x:Class="ClipboardPal.ClipExchangeWindow"
+        Width="528" Height="548" MinWidth="360" MinHeight="360"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowBrush}"
+        Foreground="{DynamicResource TextBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="16,6" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14" Margin="20" KeyboardNavigation.TabNavigation="Cycle">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <Border Width="40" Height="40" Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" VerticalAlignment="Center">
+        <local:ThemeGlyph Role="Copy" Width="21" Height="21" Foreground="{DynamicResource AccentBrush}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <StackPanel Grid.Column="1" Spacing="3">
+        <TextBlock Name="Header" FontSize="20" FontWeight="SemiBold" />
+        <TextBlock Name="PrivacyNote" Classes="hint" />
+      </StackPanel>
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" Margin="0,2,6,2">
+        <StackPanel Name="SourceFields" Spacing="10">
+          <ComboBox Name="Route" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" />
+          <TextBlock Name="RouteHint" Classes="hint" />
+          <StackPanel Name="LanFields" Spacing="6" IsVisible="False">
+            <TextBlock Name="NetworkLabel" FontWeight="SemiBold" />
+            <ComboBox Name="LocalAddress" HorizontalAlignment="Stretch" />
+            <TextBox Name="PairCode" MaxLength="120" TextWrapping="Wrap" IsUndoEnabled="False" />
+          </StackPanel>
+          <StackPanel Name="ServerFields" Spacing="6" IsVisible="False">
+            <TextBlock Name="HostLabel" FontWeight="SemiBold" />
+            <TextBox Name="ServerFolder" MaxLength="2048" IsUndoEnabled="False" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <TextBox Name="ServerUser" MaxLength="256" IsUndoEnabled="False" />
+              <TextBox Grid.Column="1" Name="ServerSecret" PasswordChar="●" MaxLength="1024" IsUndoEnabled="False" />
+            </Grid>
+            <TextBox Name="ObjectCode" IsUndoEnabled="False" MaxLength="64" />
+          </StackPanel>
+        </StackPanel>
+        <Border Name="MessageFrame" Background="{DynamicResource SectionBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                CornerRadius="10" BorderThickness="1" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock Name="PreviewTitle" Classes="hint" />
+            <ScrollViewer MaxHeight="160" HorizontalScrollBarVisibility="Disabled">
+              <TextBlock Name="PreviewText" TextWrapping="Wrap" Margin="4" />
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+        <StackPanel Name="Offer" IsVisible="False" Spacing="6">
+          <TextBlock Name="OfferHint" FontWeight="SemiBold" />
+          <TextBlock Name="OutgoingCode" TextWrapping="Wrap" />
+          <Button Name="CopyCode" Click="CopyCode_Click" HorizontalAlignment="Stretch" />
+          <TextBlock Name="PeerPrompt" />
+          <Button Name="ApprovePeer" Classes="primary" Click="Approve_Click" HorizontalAlignment="Stretch" />
+        </StackPanel>
+        <Button Name="ChangeSource" Click="ChangeSource_Click" HorizontalAlignment="Stretch" />
+      </StackPanel>
+    </ScrollViewer>
+    <StackPanel Grid.Row="2" Spacing="10">
+      <TextBlock Name="Status" />
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+        <Button Name="DismissButton" Click="Dismiss_Click" />
+        <Button Name="ProceedButton" Grid.Column="1" Classes="primary" Click="Proceed_Click"
+                HorizontalAlignment="Stretch">
+          <TextBlock Name="ActionText" TextAlignment="Center" />
+        </Button>
+      </Grid>
+    </StackPanel>
+  </Grid>
+</Window>

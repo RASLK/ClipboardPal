@@ -1,0 +1,42 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="PanelBrush" Color="#FA232528" />
+  <SolidColorBrush x:Key="PanelBorderBrush" Color="#6778838D" />
+  <SolidColorBrush x:Key="CardBrush" Color="#FF2D3034" />
+  <SolidColorBrush x:Key="CardHoverBrush" Color="#FF363B40" />
+  <SolidColorBrush x:Key="CardBorderBrush" Color="#5578838D" />
+  <SolidColorBrush x:Key="ThemeDetailBrush" Color="#FFD9C6A7" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#22D4DEE9" />
+  <SolidColorBrush x:Key="AccentTextBrush" Color="#FF20262D" />
+  <SolidColorBrush x:Key="TextBrush" Color="#FFF1F4F7" />
+  <SolidColorBrush x:Key="TextMutedBrush" Color="#FFC2CBD4" />
+  <SolidColorBrush x:Key="FieldBrush" Color="#FF1D2023" />
+  <SolidColorBrush x:Key="FieldBorderBrush" Color="#9087929E" />
+  <SolidColorBrush x:Key="HoverBrush" Color="#17D4DEE9" />
+  <SolidColorBrush x:Key="ErrorBrush" Color="#FFFFAEB6" />
+  <SolidColorBrush x:Key="WindowBrush" Color="#FF1F2124" />
+  <SolidColorBrush x:Key="SectionBrush" Color="#FF292D31" />
+  <SolidColorBrush x:Key="CardSelectedBrush" Color="#FF3C4652" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFE9F0F7" />
+  <SolidColorBrush x:Key="ChipBrush" Color="#2678838D" />
+  <SolidColorBrush x:Key="TextFaintBrush" Color="#FFAAB8C6" />
+
+  <Color x:Key="SystemAccentColor">#FFD4DEE9</Color>
+  <Color x:Key="SystemAccentColorLight1">#FFD9E2EC</Color>
+  <Color x:Key="SystemAccentColorLight2">#FFDFE7EF</Color>
+  <Color x:Key="SystemAccentColorLight3">#FFE6ECF2</Color>
+  <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="#FFD4DEE9" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FF20262D" />
+  <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#FF20262D" />
+
+  <SolidColorBrush x:Key="FeedbackCardBrush" Color="#FF292D31" />
+  <SolidColorBrush x:Key="FeedbackBorderBrush" Color="#FF78838D" />
+  <SolidColorBrush x:Key="FeedbackSeatBrush" Color="#FF404B56" />
+  <SolidColorBrush x:Key="FeedbackGlyphBrush" Color="#FFD4DEE9" />
+</ResourceDictionary>

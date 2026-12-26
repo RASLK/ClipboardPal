@@ -1,0 +1,427 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using ClipboardPal.Core.Models;
+using ClipboardPal.Core.Services;
+using ClipboardPal.Core.ViewModels;
+
+namespace ClipboardPal;
+
+public partial class MainWindow
+{
+    private const int MaxPreviewCharacters = SearchHighlights.MaxCharacters;
+    private const int MaxPreviewPixels = 960;
+    private readonly SemaphoreSlim _previewDecoder = new(1, 1);
+    private (PanelViewMode Mode, CardDensity Density, bool Vertical, bool Beside, bool Compact, bool Tight, bool Narrow, bool ShortPreview)? _panelView;
+    private PanelScrollAnchor? _pendingViewAnchor;
+    private ClipItem? _previewItem;
+    private CancellationTokenSource? _pendingPreview;
+
+    /// <summary>A visible clip and the portion of it already scrolled past the viewport.</summary>
+    private sealed record PanelScrollAnchor(ClipItem Clip, double ScrolledFraction, ClipItem? VisibleSelection);
+
+    private PanelViewMode CurrentPanelViewMode => _settings.PanelViewMode is PanelViewMode.Rows or PanelViewMode.Preview
+        ? _settings.PanelViewMode : PanelViewMode.Cards;
+
+    /// <summary>Returns focus to search before the next view can remove the focused clip control.</summary>
+    private void CyclePanelViewMode()
+    {
+        SearchBox.Focus();
+        _settings.PanelViewMode = CurrentPanelViewMode switch
+        {
+            PanelViewMode.Cards => PanelViewMode.Rows,
+            PanelViewMode.Rows => PanelViewMode.Preview,
+            _ => PanelViewMode.Cards
+        };
+    }
+
+    /// <summary>Builds the checked view choices at the top of the options menu.</summary>
+    private MenuItem BuildPanelViewMenu(MenuFlyout owner)
+    {
+        var view = new MenuItem { Header = _l10n["panel.layout.title"] };
+        (PanelViewMode Mode, string Caption)[] choices =
+        [
+            (PanelViewMode.Cards, "panel.layout.cards"),
+            (PanelViewMode.Rows, "panel.layout.rows"),
+            (PanelViewMode.Preview, "panel.layout.preview")
+        ];
+        foreach (var (mode, caption) in choices)
+        {
+            view.Items.Add(Choice(_l10n[caption], () =>
+            {
+                owner.Hide();
+                _settings.PanelViewMode = mode;
+                SearchBox.Focus();
+            }, CurrentPanelViewMode == mode));
+        }
+
+        return view;
+    }
+
+    /// <summary>Updates the active view and disarms a gesture whose target is about to reflow.</summary>
+    private void PanelViewModeChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (nameof(AppSettings.PanelViewMode) or nameof(AppSettings.CardDensity)) || !IsPanelOnScreen)
+        {
+            return;
+        }
+
+        ResetCardPress();
+        _clipActions.Cancel();
+        var sideDock = _settings.PanelDock is PanelDock.Left or PanelDock.Right;
+        ApplyPanelViewMode(sideDock, ClientSize.Width, ClientSize.Height, preserveScroll: true);
+        RefreshPanelPreview();
+    }
+
+    /// <summary>Adapts the virtualized list and preview to the window's available width and height.</summary>
+    private void ApplyPanelViewMode(bool sideDock, double width, double height, bool preserveScroll)
+    {
+        var mode = CurrentPanelViewMode;
+        var rows = mode != PanelViewMode.Cards;
+        var preview = mode == PanelViewMode.Preview;
+        // A short horizontal dock has no footer and cannot scroll vertically. Keep the action strip clear.
+        Grid.SetRow(PanelNotice, sideDock || rows || HintBar.IsVisible ? 2 : 1);
+        // On a short horizontal panel, putting the preview below the list leaves neither a
+        // complete row nor a readable preview. Narrow columns instead use two-line rows.
+        var beside = preview && (width >= 760 || height < 300);
+        var listWidth = (width - 30) * (beside ? 0.50 : 1);
+        var fullCardHeight = ChooseHeaderLayout(sideDock, width, height) switch
+        {
+            HeaderLayout.Stacked => 350,
+            HeaderLayout.Compact => 300,
+            _ => 260
+        };
+        var shape = (Mode: mode, Density: _settings.CardDensity, Vertical: sideDock || rows, Beside: beside,
+            Compact: !rows && !sideDock && height < fullCardHeight, Tight: rows && listWidth < 410,
+            Narrow: rows && listWidth < 260, ShortPreview: preview && width < 440 && height < 250);
+        if (_panelView == shape)
+        {
+            return;
+        }
+
+        CancelPanelMotion();
+        if (preserveScroll && _pendingViewAnchor is null && !_viewModel.IsSearching &&
+            CapturePanelScrollAnchor() is { } anchor)
+        {
+            _pendingViewAnchor = anchor;
+            Dispatcher.UIThread.Post(() => RestorePanelScrollAnchor(anchor), DispatcherPriority.Loaded);
+        }
+
+        _panelView = shape;
+        ApplyClipsOrientation(shape.Vertical);
+        ClipsList.Classes.Set("compact", shape.Compact);
+        ClipsList.Classes.Set("rows", rows);
+        ClipsList.Classes.Set("rows-tight", shape.Tight);
+        ClipsList.Classes.Set("rows-narrow", shape.Narrow);
+        ClipsList.Classes.Set("preview", preview);
+        ClipsList.Classes.Set("density-compact", shape.Density == CardDensity.Compact);
+        ClipsList.Classes.Set("density-spacious", shape.Density == CardDensity.Spacious);
+
+        ClipsArea.ColumnDefinitions[1].Width = beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        ClipsArea.RowDefinitions[0].Height = new GridLength(preview && !beside ? 0.85 : 1, GridUnitType.Star);
+        ClipsArea.RowDefinitions[1].Height = preview && !beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(PreviewPane, beside ? 0 : 1);
+        Grid.SetColumn(PreviewPane, beside ? 1 : 0);
+        PreviewPane.Margin = shape.ShortPreview ? new Thickness(5, 5, 2, 3)
+            : beside ? new Thickness(7, 10, 2, 5) : new Thickness(10, 4, 2, 5);
+        PreviewPane.Padding = shape.ShortPreview ? new Thickness(3) : new Thickness(10, 6);
+        PreviewHeader.IsVisible = !shape.ShortPreview;
+        PreviewType.IsVisible = !shape.Narrow;
+    }
+
+    /// <summary>Records the leading visible clip using its identity and its relative viewport position.</summary>
+    private PanelScrollAnchor? CapturePanelScrollAnchor()
+    {
+        var viewport = ClipsList.FindAncestorOfType<ScrollContentPresenter>();
+        if (viewport is null)
+        {
+            return null;
+        }
+
+        ClipItem? leading = null;
+        ClipItem? visibleSelection = null;
+        var firstStart = double.PositiveInfinity;
+        var fraction = 0d;
+        var visibleLength = ClipAxisLength(viewport);
+        foreach (var container in ClipsList.GetRealizedContainers())
+        {
+            if (container.DataContext is not ClipItem clip || container.TranslatePoint(default, viewport) is not { } position)
+            {
+                continue;
+            }
+
+            var start = ClipAxis(position);
+            var length = ClipAxisLength(container);
+            if (length <= 0 || start + length <= 0 || start >= visibleLength)
+            {
+                continue;
+            }
+
+            if (start < firstStart)
+            {
+                leading = clip;
+                firstStart = start;
+                fraction = Math.Max(0, -start / length);
+            }
+            if (clip.IsSelected && start >= -1 && start + length <= visibleLength + 1)
+            {
+                visibleSelection = clip;
+            }
+        }
+
+        return leading is null ? null : new PanelScrollAnchor(leading, fraction, visibleSelection);
+    }
+
+    /// <summary>Restores the same part of the list once the new virtualizing layout has measured it.</summary>
+    private void RestorePanelScrollAnchor(PanelScrollAnchor anchor)
+    {
+        if (!ReferenceEquals(_pendingViewAnchor, anchor))
+        {
+            return;
+        }
+
+        _pendingViewAnchor = null;
+        var index = _viewModel.FilteredItems.IndexOf(anchor.Clip);
+        if (!IsPanelOnScreen || _viewModel.IsSearching || index < 0)
+        {
+            return;
+        }
+
+        UpdateLayout();
+        if (index == 0 && anchor.ScrolledFraction == 0)
+        {
+            ClipsScroll.Offset = default;
+        }
+        else
+        {
+            ClipsList.ScrollIntoView(index);
+            UpdateLayout();
+            if (ClipsList.FindAncestorOfType<ScrollContentPresenter>() is { } viewport &&
+                ClipsList.ContainerFromIndex(index) is { } container &&
+                container.TranslatePoint(default, viewport) is { } position)
+            {
+                var vertical = _clipsVertical == true;
+                var oldOffset = vertical ? ClipsScroll.Offset.Y : ClipsScroll.Offset.X;
+                var offset = Math.Max(0, oldOffset + ClipAxis(position) + anchor.ScrolledFraction * ClipAxisLength(container));
+                ClipsScroll.Offset = vertical ? new Vector(0, offset) : new Vector(offset, 0);
+            }
+        }
+
+        if (anchor.VisibleSelection is { IsSelected: true } selected)
+        {
+            var selectedIndex = _viewModel.FilteredItems.IndexOf(selected);
+            if (selectedIndex >= 0)
+            {
+                UpdateLayout();
+                ClipsList.ScrollIntoView(selectedIndex);
+            }
+        }
+    }
+
+    /// <summary>Returns a point's coordinate along the clip flow.</summary>
+    private double ClipAxis(Point point) => _clipsVertical == true ? point.Y : point.X;
+
+    /// <summary>Returns a control's arranged size along the clip flow.</summary>
+    private double ClipAxisLength(Control control) =>
+        _clipsVertical == true ? control.Bounds.Height : control.Bounds.Width;
+
+    /// <summary>Selects a row for inspection without triggering the row's paste or restore gesture.</summary>
+    private void PreviewClip_Click(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (!IsPanelOnScreen || _viewModel.IsSearching || sender is not Control { Tag: ClipItem clip })
+        {
+            return;
+        }
+
+        _clipActions.Cancel();
+        _viewModel.QuickModeReset();
+        _viewModel.SelectItem(clip);
+        SearchBox.Focus();
+    }
+
+    /// <summary>Refreshes content and lets a newer search or selection outrank a pending scroll restore.</summary>
+    private void PanelPreviewStateChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(MainViewModel.SelectedClip) or nameof(MainViewModel.SearchText) or
+            nameof(MainViewModel.HasFilters) or nameof(MainViewModel.UseRegex) or nameof(MainViewModel.Space) ||
+            args.PropertyName == nameof(MainViewModel.IsSearching) && _viewModel.IsSearching)
+        {
+            _pendingViewAnchor = null;
+            CancelPanelMotion();
+        }
+        else if (args.PropertyName is nameof(MainViewModel.QueueCount) or nameof(MainViewModel.QueueTitle) &&
+                 PanelEffectsLayer.ActiveKind == PanelMotionKind.Queue)
+        {
+            CancelPanelMotion();
+        }
+
+        if (args.PropertyName is nameof(MainViewModel.SelectedClip) or nameof(MainViewModel.IsEmpty))
+        {
+            RefreshPanelPreview();
+        }
+    }
+
+    /// <summary>Installs the current result and keeps the image decode separate from card thumbnails.</summary>
+    private void RefreshPanelPreview()
+    {
+        var item = IsPanelOnScreen && CurrentPanelViewMode == PanelViewMode.Preview && !_viewModel.IsSearching
+            ? _viewModel.SelectedOrFirst() : null;
+        if (ReferenceEquals(item, _previewItem))
+        {
+            return;
+        }
+
+        ClearPanelPreview();
+        if (item is null)
+        {
+            return;
+        }
+
+        _previewItem = item;
+        PreviewTitle.HighlightClip = item;
+        PreviewText.HighlightClip = item;
+        item.PropertyChanged += PreviewClipChanged;
+        UpdatePreviewHeading(item);
+        PreviewPane.IsVisible = true;
+        PreviewTextScroll.IsVisible = !item.IsImage;
+        if (item.IsImage)
+        {
+            _ = LoadPanelPreviewAsync(item.ImagePath);
+        }
+        else
+        {
+            var text = item.Text ?? item.LinkUrl ?? string.Empty;
+            if (text.Length > MaxPreviewCharacters)
+            {
+                var limit = char.IsHighSurrogate(text[MaxPreviewCharacters - 1])
+                    ? MaxPreviewCharacters - 1 : MaxPreviewCharacters;
+                text = text[..limit] + "…";
+            }
+
+            PreviewText.Text = text;
+        }
+        SchedulePanelMotion(PanelMotionKind.Preview, item.Id);
+    }
+
+    /// <summary>Updates the localized heading when a clip is renamed or the language changes.</summary>
+    private void PreviewClipChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (sender is ClipItem clip && args.PropertyName == nameof(ClipItem.DisplayTitle))
+        {
+            UpdatePreviewHeading(clip);
+        }
+    }
+
+    /// <summary>Writes the selected clip's type and title into the preview header.</summary>
+    private void UpdatePreviewHeading(ClipItem clip)
+    {
+        PreviewTitle.Text = clip.DisplayTitle;
+        PreviewType.Text = _l10n[clip.IsImage ? "type.image" : string.IsNullOrEmpty(clip.LinkUrl) ? "type.text" : "type.link"];
+    }
+
+    /// <summary>Decodes one managed image at a time and publishes only the current preview request.</summary>
+    private async Task LoadPanelPreviewAsync(string? path)
+    {
+        using var request = new CancellationTokenSource();
+        _pendingPreview = request;
+        Bitmap? bitmap = null;
+        try
+        {
+            await _previewDecoder.WaitAsync(request.Token);
+            try
+            {
+                bitmap = await Task.Run(() => DecodePanelPreview(path, request.Token), request.Token);
+            }
+            finally
+            {
+                _previewDecoder.Release();
+            }
+
+            if (ReferenceEquals(_pendingPreview, request) && !request.IsCancellationRequested)
+            {
+                PreviewImage.Source = bitmap;
+                PreviewImage.IsVisible = bitmap is not null;
+                PreviewStatus.IsVisible = bitmap is null;
+                bitmap = null;
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+                                       InvalidOperationException or NotSupportedException)
+        {
+            if (ReferenceEquals(_pendingPreview, request))
+            {
+                PreviewStatus.IsVisible = true;
+            }
+        }
+        finally
+        {
+            bitmap?.Dispose();
+            if (ReferenceEquals(_pendingPreview, request))
+            {
+                _pendingPreview = null;
+            }
+        }
+    }
+
+    /// <summary>Reads the profile's stored PNG without resolving links or contacting a preview service.</summary>
+    private static Bitmap? DecodePanelPreview(string? path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (string.IsNullOrEmpty(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
+            !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var managedPath = Path.Combine(AppDataPaths.ImagesDirectory, Path.GetFileName(path));
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.Equals(path, managedPath, pathComparison) ||
+            (File.GetAttributes(managedPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+        {
+            return null;
+        }
+
+        using var stream = File.OpenRead(managedPath);
+        return ImagePreview.Decode(stream, MaxPreviewPixels, token);
+    }
+
+    /// <summary>Invalidates queued layout work and releases any content held by a hidden or closed window.</summary>
+    private void ReleasePanelView()
+    {
+        _pendingViewAnchor = null;
+        CancelPanelMotion();
+        ClearPanelPreview();
+    }
+
+    /// <summary>Cancels a decode, detaches clip events and releases the current image before changing selection.</summary>
+    private void ClearPanelPreview()
+    {
+        _pendingPreview?.Cancel();
+        _pendingPreview = null;
+        if (_previewItem is not null)
+        {
+            _previewItem.PropertyChanged -= PreviewClipChanged;
+            _previewItem = null;
+        }
+
+        PreviewPane.IsVisible = false;
+        var bitmap = PreviewImage.Source as Bitmap;
+        PreviewImage.Source = null;
+        bitmap?.Dispose();
+        PreviewImage.IsVisible = false;
+        PreviewStatus.IsVisible = false;
+        PreviewTextScroll.Offset = default;
+        PreviewText.HighlightClip = null;
+        PreviewTitle.HighlightClip = null;
+        PreviewText.Text = null;
+        PreviewTitle.Text = null;
+        PreviewType.Text = null;
+    }
+}

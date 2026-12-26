@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+
+jobs:
+  verify:
+    name: .NET 10 (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify the SDK selected by global.json
+        run: dotnet --version
+
+      - name: Install Linux smoke and codec dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth openbox xdotool xclip x11-utils scrot \
+            libxres1 libxfixes3 libxtst6 libice6 libsm6 libfontconfig1 \
+            fonts-dejavu-core python3-gi gir1.2-gtk-3.0 ffmpeg
+          test -x /usr/bin/ffmpeg
+          test -x /usr/bin/ffprobe
+          echo 'CLIPBOARDPAL_TEST_FFMPEG=/usr/bin/ffmpeg' >> "$GITHUB_ENV"
+          echo 'CLIPBOARDPAL_TEST_FFPROBE=/usr/bin/ffprobe' >> "$GITHUB_ENV"
+
+      - name: Test release scripts with synthetic packages
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B tests/release/test_release.py
+          python3 -B tests/release/test_guides.py
+
+      - name: Run Debug tests
+        run: >-
+          dotnet test ClipboardPal.sln -c Debug --logger 'trx;LogFileName=debug.trx'
+          --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Run Release tests
+        run: >-
+          dotnet test ClipboardPal.sln -c Release --logger 'trx;LogFileName=release.trx'
+          --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-${{ matrix.rid }}
+          path: TestResults/*.trx
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Build a self-contained executable
+        run: >-
+          dotnet publish src/ClipboardPal.App/ClipboardPal.App.csproj
+          -c Release -r ${{ matrix.rid }} -o build/${{ matrix.rid }}
+          --self-contained true
+
+      - name: Run X11 clipboard and screenshot smoke tests
+        if: runner.os == 'Linux'
+        env:
+          # Use Ubuntu's Python with the matching apt-installed GTK bindings.
+          PATH: /usr/bin:/bin
+        run: |
+          binary=build/${{ matrix.rid }}/ClipboardPal
+          bash tests/linux/clipboard-smoke.sh "$binary"
+          bash tests/linux/clipboard-source-smoke.sh "$binary"
+          bash tests/linux/screenshot-smoke.sh "$binary"
+
+      - name: Verify the bundled Linux OCR models
+        if: runner.os == 'Linux'
+        env:
+          CLIPBOARDPAL_DATA_DIR: ${{ runner.temp }}/ocr-profile
+          DOTNET_BUNDLE_EXTRACT_BASE_DIR: ${{ runner.temp }}/ocr-extract
+        run: |
+          probe=$(timeout -k 3 45 build/${{ matrix.rid }}/ClipboardPal --ocr-doctor)
+          grep -Fxq '  [ok]   PP-OCRv5 (built-in)' <<< "$probe" || {
+            echo 'The bundled ONNX OCR models did not initialize.' >&2
+            exit 1
+          }
+
+      - name: Archive the PR build
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: tar -czf ClipboardPal-${{ matrix.rid }}.tar.gz -C build ${{ matrix.rid }}
+
+      - name: Upload the PR build
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-build-${{ matrix.rid }}
+          path: ClipboardPal-${{ matrix.rid }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7

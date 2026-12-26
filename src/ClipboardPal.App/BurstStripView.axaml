@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:ClipboardPal"
+             x:Class="ClipboardPal.BurstStripView"
+             Focusable="True" IsTabStop="False" KeyboardNavigation.TabNavigation="Cycle"
+             ClipToBounds="True" UseLayoutRounding="True" SizeChanged="Strip_SizeChanged">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.strip-caption">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.strip-status.error">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="Button.strip-action">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Button.strip-frame">
+      <Setter Property="Width" Value="100" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.strip-frame.in-range">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Button.strip-frame.boundary">
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeDetailBrush}" />
+    </Style>
+    <Style Selector="Button.strip-frame.current">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.strip-frame:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeDetailBrush}" />
+    </Style>
+    <Style Selector="Button.strip-frame.current:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.strip-frame-index">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.strip-frame.current TextBlock.strip-frame-index">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.strip-format">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border x:Name="StripPanel" IsVisible="False"
+          Background="{DynamicResource WindowBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
+          BorderThickness="1" CornerRadius="16" ClipToBounds="True">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid Margin="16,10,16,8" ColumnDefinitions="Auto,*" ColumnSpacing="9">
+        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="6"
+                VerticalAlignment="Center">
+          <local:ThemeGlyph Role="Emblem" Width="18" Height="18"
+                            Foreground="{DynamicResource ThemeDetailBrush}" />
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+          <TextBlock x:Name="StripTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextBrush}" />
+          <TextBlock x:Name="InterruptedNotice" Classes="strip-caption" IsVisible="False" />
+        </StackPanel>
+      </Grid>
+      <ScrollViewer Grid.Row="1" x:Name="ContentScroll"
+                    HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="16,0,16,8" Spacing="8">
+          <Border x:Name="PreviewStage" Height="210" Padding="5"
+                  Background="{DynamicResource SectionBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
+                  BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+            <Grid>
+              <Image x:Name="PreviewImage" Stretch="Uniform" />
+              <TextBlock x:Name="PreviewStatus" Classes="strip-caption strip-status"
+                         Margin="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         TextAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
+          </Border>
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <TextBlock x:Name="FrameCaption" TextWrapping="Wrap" FontSize="13"
+                         FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                         AutomationProperties.LiveSetting="Polite" />
+              <TextBlock x:Name="KeyboardHint" Grid.Column="1" Classes="strip-caption"
+                         TextAlignment="Right" HorizontalAlignment="Right" />
+            </Grid>
+            <ScrollViewer x:Name="FilmstripScroll" Focusable="False" BringIntoViewOnFocusChange="False"
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                          ScrollChanged="Filmstrip_ScrollChanged">
+              <StackPanel x:Name="FrameStrip" Orientation="Horizontal" Spacing="5" Margin="2,2,2,4"
+                          KeyboardNavigation.TabNavigation="Once" />
+            </ScrollViewer>
+          </StackPanel>
+          <Border Padding="10,8" CornerRadius="9" Background="{DynamicResource SectionBrush}"
+                  BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
+            <StackPanel Spacing="5">
+              <TextBlock x:Name="RangeSummary" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite" />
+              <WrapPanel ItemSpacing="5" LineSpacing="4">
+                <Button x:Name="StartHereButton" Classes="quiet strip-action" Click="StartHere_Click" />
+                <Button x:Name="EndHereButton" Classes="quiet strip-action" Click="EndHere_Click" />
+                <Button x:Name="ResetRangeButton" Classes="quiet strip-action" Click="ResetRange_Click" />
+              </WrapPanel>
+              <WrapPanel ItemSpacing="12" LineSpacing="4">
+                <RadioButton x:Name="GifButton" GroupName="BurstStripFormat" Tag="GIF"
+                             Classes="strip-format" Content="GIF" Click="Format_Click" />
+                <RadioButton x:Name="WebpButton" GroupName="BurstStripFormat" Tag="WebP"
+                             Classes="strip-format" Content="WebP" Click="Format_Click" />
+                <RadioButton x:Name="Mp4Button" GroupName="BurstStripFormat" Tag="MP4"
+                             Classes="strip-format" Content="MP4" Click="Format_Click" />
+                <Grid x:Name="QualityControls" ColumnDefinitions="Auto,82,Auto"
+                      ColumnSpacing="6" VerticalAlignment="Center">
+                  <TextBlock x:Name="QualityLabel" Classes="strip-caption" VerticalAlignment="Center" />
+                  <Slider x:Name="QualitySlider" Grid.Column="1" Minimum="1" Maximum="100"
+                          Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                          SmallChange="1" LargeChange="10" VerticalAlignment="Center"
+                          ValueChanged="Quality_Changed" />
+                  <TextBlock x:Name="QualityValue" Grid.Column="2" Classes="strip-caption"
+                             MinWidth="34" TextAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </WrapPanel>
+              <TextBlock x:Name="Mp4Hint" Classes="strip-caption" IsVisible="False" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="2" Padding="16,8,16,9" Background="{DynamicResource WindowBrush}"
+              BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="ExportStatus" Classes="strip-caption strip-status"
+                     IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <Button x:Name="BackButton" Classes="quiet strip-action" Click="Back_Click" />
+            <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="4" HorizontalAlignment="Right">
+              <Button x:Name="UseFrameButton" Classes="quiet strip-action" Click="UseFrame_Click" />
+              <Button x:Name="ExportButton" Classes="primary strip-action" Click="Export_Click" />
+            </WrapPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

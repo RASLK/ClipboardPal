@@ -45,6 +45,11 @@ public partial class RegionPickerWindow : Window
     /// <summary>Chosen region in source pixels, or null when the window was dismissed.</summary>
     public PixelRect? Result { get; private set; }
 
+    /// <summary>
+    /// Sets up a source-resolution crop picker that fits the image after layout and owns its selection and focus state
+    /// </summary>
+    /// <param name="bitmap">Caller-owned image displayed in the picker</param>
+    /// <param name="l10n">Translations for the crop controls</param>
     public RegionPickerWindow(Bitmap bitmap, ILocalizationService l10n)
     {
         InitializeComponent();
@@ -87,13 +92,23 @@ public partial class RegionPickerWindow : Window
             else
                 FitWholeImage();
         };
+        Opened += (_, _) => Surface.Focus();
+        Surface.PointerCaptureLost += (_, _) => EndGesture();
     }
 
     // ---- coordinate mapping -------------------------------------------------
 
+    /// <summary>
+    /// Inverts the preview's pan and zoom to translate a surface point into source-image space
+    /// </summary>
+    /// <param name="screen">Pointer or anchor on the picker surface</param>
     private Point ToImage(Point screen) =>
         new((screen.X - _pan.X) / _zoom, (screen.Y - _pan.Y) / _zoom);
 
+    /// <summary>
+    /// Projects a source-image point through zoom and pan for rendering or hit testing
+    /// </summary>
+    /// <param name="image">Point in the original image's pixel space</param>
     private Point ToScreen(Point image) =>
         new(image.X * _zoom + _pan.X, image.Y * _zoom + _pan.Y);
 
@@ -103,6 +118,9 @@ public partial class RegionPickerWindow : Window
 
     // ---- zoom and pan -------------------------------------------------------
 
+    /// <summary>
+    /// Centers the full image at the largest zoom that fits inside the viewport, subject to zoom limits
+    /// </summary>
     private void FitWholeImage()
     {
         var view = ViewportSize;
@@ -130,6 +148,10 @@ public partial class RegionPickerWindow : Window
         CenterOn(_selection.Center);
     }
 
+    /// <summary>
+    /// Moves the requested image point toward the viewport center while keeping the preview within its pan limits
+    /// </summary>
+    /// <param name="imagePoint">Source-image point to center</param>
     private void CenterOn(Point imagePoint)
     {
         var view = ViewportSize;
@@ -140,6 +162,11 @@ public partial class RegionPickerWindow : Window
         ApplyLayout();
     }
 
+    /// <summary>
+    /// Adjusts zoom around a surface anchor and clamps the resulting pan to the image bounds
+    /// </summary>
+    /// <param name="zoom">Requested scale from source pixels to viewport units</param>
+    /// <param name="anchorScreen">Surface point whose source position should remain under the cursor</param>
     private void SetZoom(double zoom, Point anchorScreen)
     {
         var before = ToImage(anchorScreen);
@@ -169,6 +196,9 @@ public partial class RegionPickerWindow : Window
 
     // ---- rendering ----------------------------------------------------------
 
+    /// <summary>
+    /// Projects the image, marquee, and handles onto the surface and shows dimensions in source pixels
+    /// </summary>
     private void ApplyLayout()
     {
         Preview.Width = _bitmap.PixelSize.Width * _zoom;
@@ -218,10 +248,15 @@ public partial class RegionPickerWindow : Window
         SelectionText.Text = $"{rect.Width} × {rect.Height}";
     }
 
+    /// <summary>
+    /// Rounds a selection to source pixels and limits the size to the remaining image past the rounded origin
+    /// </summary>
+    /// <param name="selection">Selection rectangle before pixel rounding</param>
     private PixelRect ToPixelRect(Rect selection)
     {
         var x = (int)Math.Round(Math.Clamp(selection.X, 0, _bitmap.PixelSize.Width));
         var y = (int)Math.Round(Math.Clamp(selection.Y, 0, _bitmap.PixelSize.Height));
+        // Bound the size by the pixels remaining after the rounded origin
         var width = (int)Math.Round(Math.Clamp(selection.Width, 0, _bitmap.PixelSize.Width - x));
         var height = (int)Math.Round(Math.Clamp(selection.Height, 0, _bitmap.PixelSize.Height - y));
         return new PixelRect(x, y, width, height);
@@ -229,6 +264,10 @@ public partial class RegionPickerWindow : Window
 
     // ---- hit testing --------------------------------------------------------
 
+    /// <summary>
+    /// Chooses a resize handle before a move or new selection using a fixed surface-space tolerance
+    /// </summary>
+    /// <param name="screen">Pointer position on the picker surface</param>
     private Grip HitTest(Point screen)
     {
         if (_selection is not { Width: > 0, Height: > 0 })
@@ -255,6 +294,10 @@ public partial class RegionPickerWindow : Window
         return new Rect(topLeft, bottomRight).Contains(screen) ? Grip.Move : Grip.NewSelection;
     }
 
+    /// <summary>
+    /// Selects the cursor for the hovered drag operation or resize direction
+    /// </summary>
+    /// <param name="grip">Picker grip determined by hit testing</param>
     private static Cursor CursorFor(Grip grip) => new(grip switch
     {
         Grip.Move => StandardCursorType.SizeAll,
@@ -267,8 +310,15 @@ public partial class RegionPickerWindow : Window
 
     // ---- pointer input ------------------------------------------------------
 
+    /// <summary>
+    /// Starts a pan or snapshots the current selection so later motion can edit it in source space
+    /// </summary>
+    /// <param name="sender">Picker surface receiving the press</param>
+    /// <param name="e">Pointer, buttons, and position at press time</param>
     private void Surface_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // Enter should accept the region after a drag, even if a zoom button had focus.
+        Surface.Focus();
         var point = e.GetCurrentPoint(Surface);
         var position = point.Position;
 
@@ -295,8 +345,14 @@ public partial class RegionPickerWindow : Window
         e.Pointer.Capture(Surface);
     }
 
+    /// <summary>
+    /// Updates pan or changes the crop according to the active gesture while keeping it within the source image
+    /// </summary>
+    /// <param name="sender">Picker surface receiving motion</param>
+    /// <param name="e">Current pointer position</param>
     private void Surface_PointerMoved(object? sender, PointerEventArgs e)
     {
+        TrackPointer(sender, e);
         var position = e.GetPosition(Surface);
 
         if (_panning)
@@ -319,7 +375,7 @@ public partial class RegionPickerWindow : Window
 
         if (_grip == Grip.NewSelection)
         {
-            _selection = Normalize(origin, current);
+            _selection = Normalize(ClampToImage(origin), ClampToImage(current));
         }
         else if (_grip == Grip.Move)
         {
@@ -337,28 +393,75 @@ public partial class RegionPickerWindow : Window
         ApplyLayout();
     }
 
+
+    /// <summary>
+    /// Screen position of the pointer, kept current while this window is up. The result flash is
+    /// drawn here: by the time recognition finishes this window is gone, and the user's eyes are
+    /// still where they last clicked.
+    /// </summary>
+    public ScreenPoint? PointerAnchor { get; private set; }
+
+    /// <summary>
+    /// Records the current pointer in desktop pixels for feedback that may outlive the picker
+    /// </summary>
+    /// <param name="sender">Control receiving pointer input</param>
+    /// <param name="e">Pointer event with the current position</param>
+    private void TrackPointer(object? sender, PointerEventArgs e)
+    {
+        var screen = this.PointToScreen(e.GetPosition(this));
+        PointerAnchor = new ScreenPoint(screen.X, screen.Y);
+    }
+
+    /// <summary>
+    /// Records the final feedback anchor and releases the active pointer gesture
+    /// </summary>
+    /// <param name="sender">Picker surface receiving the release</param>
+    /// <param name="e">Released pointer and final position</param>
     private void Surface_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        TrackPointer(sender, e);
+        EndGesture();
+        e.Pointer.Capture(null);
+    }
+
+    /// <summary>
+    /// Clears capture state and fits a valid selection only after the adjustment settles
+    /// </summary>
+    private void EndGesture()
     {
         var wasAdjusting = _grip is not Grip.None;
         _panning = false;
         _grip = Grip.None;
-        e.Pointer.Capture(null);
 
         // Zoom follows the selection once the drag settles, rather than jumping on every pixel.
         if (wasAdjusting && _selection is { Width: >= 4, Height: >= 4 })
             FitSelection();
     }
 
+    /// <summary>
+    /// Zooms around the wheel location and consumes the wheel event
+    /// </summary>
+    /// <param name="sender">Picker surface receiving the wheel event</param>
+    /// <param name="e">Wheel delta and pointer anchor</param>
     private void Surface_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         SetZoom(_zoom * (e.Delta.Y > 0 ? 1.15 : 1 / 1.15), e.GetPosition(Surface));
         e.Handled = true;
     }
 
+    /// <summary>
+    /// Limits source coordinates to the image edges, including the bottom and right crop boundaries
+    /// </summary>
+    /// <param name="image">Position in source-image space</param>
     private Point ClampToImage(Point image) => new(
         Math.Clamp(image.X, 0, _bitmap.PixelSize.Width),
         Math.Clamp(image.Y, 0, _bitmap.PixelSize.Height));
 
+    /// <summary>
+    /// Builds positive bounds from two drag corners regardless of drag direction
+    /// </summary>
+    /// <param name="a">First corner of the drag</param>
+    /// <param name="b">Opposite corner of the drag</param>
     private static Rect Normalize(Point a, Point b) => new(
         Math.Min(a.X, b.X), Math.Min(a.Y, b.Y),
         Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
@@ -381,14 +484,34 @@ public partial class RegionPickerWindow : Window
 
     // ---- buttons and keys ---------------------------------------------------
 
+    /// <summary>
+    /// Magnifies the image by one toolbar step around the viewport center
+    /// </summary>
+    /// <param name="sender">Zoom-in button raising the event</param>
+    /// <param name="e">Routed click event</param>
     private void ZoomIn_Click(object? sender, RoutedEventArgs e) =>
         SetZoom(_zoom * 1.25, new Point(ViewportSize.Width / 2, ViewportSize.Height / 2));
 
+    /// <summary>
+    /// Reduces zoom by one toolbar step around the viewport center
+    /// </summary>
+    /// <param name="sender">Zoom-out button raising the event</param>
+    /// <param name="e">Routed click event</param>
     private void ZoomOut_Click(object? sender, RoutedEventArgs e) =>
         SetZoom(_zoom / 1.25, new Point(ViewportSize.Width / 2, ViewportSize.Height / 2));
 
+    /// <summary>
+    /// Restores the centered fit of the complete image
+    /// </summary>
+    /// <param name="sender">Fit button raising the event</param>
+    /// <param name="e">Routed click event</param>
     private void Fit_Click(object? sender, RoutedEventArgs e) => FitWholeImage();
 
+    /// <summary>
+    /// Closes with the rounded source-pixel region after checking that both dimensions are at least four pixels
+    /// </summary>
+    /// <param name="sender">Accept button or keyboard route initiating confirmation</param>
+    /// <param name="e">Routed input event</param>
     private void Accept_Click(object? sender, RoutedEventArgs e)
     {
         var rect = ToPixelRect(_selection);
@@ -399,14 +522,29 @@ public partial class RegionPickerWindow : Window
         Close();
     }
 
+    /// <summary>
+    /// Chooses all source pixels and closes the picker
+    /// </summary>
+    /// <param name="sender">Whole-image button raising the event</param>
+    /// <param name="e">Routed click event</param>
     private void Whole_Click(object? sender, RoutedEventArgs e)
     {
         Result = new PixelRect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height);
         Close();
     }
 
+    /// <summary>
+    /// Closes without assigning a completed crop region
+    /// </summary>
+    /// <param name="sender">Cancel button raising the event</param>
+    /// <param name="e">Routed click event</param>
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 
+    /// <summary>
+    /// Routes Escape, Enter, and zoom keys and consumes only shortcuts handled by the picker
+    /// </summary>
+    /// <param name="sender">Picker window receiving keyboard input</param>
+    /// <param name="e">Key and routed input state</param>
     private void Window_KeyDown(object? sender, KeyEventArgs e)
     {
         switch (e.Key)

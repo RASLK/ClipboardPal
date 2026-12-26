@@ -1,0 +1,49 @@
+name: Build release packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      rehearsal:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-pack.yml
+    with:
+      version: ${{ inputs.version }}
+
+  macos:
+    uses: ./.github/workflows/macos-pack.yml
+    with:
+      version: ${{ inputs.version }}
+
+  linux:
+    uses: ./.github/workflows/linux-pack.yml
+    with:
+      version: ${{ inputs.version }}
+
+  verify:
+    name: Verify the rehearsal packages
+    needs: [windows, macos, linux]
+    if: inputs.rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: ClipboardPal-*
+      - name: Verify all eight packages and their checksums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 packaging/release/packages.py verify "$VERSION" artifacts

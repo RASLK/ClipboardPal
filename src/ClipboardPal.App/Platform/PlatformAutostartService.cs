@@ -34,6 +34,10 @@ public sealed class PlatformAutostartService : IAutostartService
         }
     }
 
+    /// <summary>
+    /// Updates the current user's startup registration for the platform
+    /// </summary>
+    /// <param name="enabled">Whether to create or remove the registration</param>
     public void SetEnabled(bool enabled)
     {
         if (OperatingSystem.IsWindows())
@@ -97,11 +101,19 @@ public sealed class PlatformAutostartService : IAutostartService
         }
     }
 
+    /// <summary>
+    /// Resolves the per-user Linux desktop autostart entry
+    /// </summary>
+    /// <returns>The clipboardpal.desktop path under the user profile</returns>
     private static string LinuxDesktopPath() =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".config", "autostart", "clipboardpal.desktop");
 
+    /// <summary>
+    /// Resolves the per-user macOS LaunchAgent entry
+    /// </summary>
+    /// <returns>The ClipboardPal plist path under the user profile</returns>
     private static string MacPlistPath() =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

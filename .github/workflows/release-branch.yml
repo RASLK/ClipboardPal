@@ -1,17 +1,3 @@
-# Auto-release on push to the `release` branch.
-#
-# Usage: just merge/push into `release` — no manual `git tag` needed.
-#   git checkout release
-#   git merge main
-#   git push
-#
-# The workflow looks at the latest `vX.Y.Z` tag, bumps the patch number,
-# tags the commit, and runs the same build + publish pipeline as a manual
-# `git tag vX.Y.Z && git push --tags` would.
-#
-# To bump major/minor instead, tag manually first (e.g. `git tag v2.1.0 &&
-# git push --tags`) — the next branch push will then continue from v2.1.x.
-
 name: Release (auto-tag on branch push)
 
 on:
@@ -20,72 +6,70 @@ on:
       - release
 
 concurrency:
-  group: release-branch
-  cancel-in-progress: false
+  group: clipboardpal-release
+  queue: max
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  version:
-    name: Bump version and tag
-    runs-on: ubuntu-latest
+  preflight:
+    name: Check release branch commit and version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
-      version: ${{ steps.bump.outputs.version }}
-      tag: ${{ steps.bump.outputs.tag }}
+      ready: ${{ steps.plan.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm eligibility for a new release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/release/branch.sh plan
+
+  checks:
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: Resolve or reuse a patch tag for this commit
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Compute next patch version and push tag
-        id: bump
-        run: |
-          set -euo pipefail
+      - name: Reserve the tag or confirm the existing release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/release/branch.sh reserve
 
-          git fetch --tags --force
-          LATEST="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)"
-
-          if [[ -z "$LATEST" ]]; then
-            NEXT="v1.0.0"
-          else
-            V="${LATEST#v}"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$V"
-            NEXT="v${MAJOR}.${MINOR}.$((PATCH + 1))"
-          fi
-
-          echo "Latest tag: ${LATEST:-<none>} -> next tag: ${NEXT}"
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag "$NEXT"
-          git push origin "$NEXT"
-
-          echo "tag=${NEXT}" >> "$GITHUB_OUTPUT"
-          echo "version=${NEXT#v}" >> "$GITHUB_OUTPUT"
-
-  windows:
+  packages:
     needs: version
-    uses: ./.github/workflows/windows-pack.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-
-  macos:
-    needs: version
-    uses: ./.github/workflows/macos-pack.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-
-  linux:
-    needs: version
-    uses: ./.github/workflows/linux-pack.yml
+    if: needs.version.outputs.tag != ''
+    uses: ./.github/workflows/release-pack.yml
     with:
       version: ${{ needs.version.outputs.version }}
 
   release:
-    needs: [version, windows, macos, linux]
+    name: Publish the stable release
+    needs: [version, packages]
+    permissions:
+      contents: write
+    # A tag pushed with GITHUB_TOKEN does not start another Actions run.
     uses: ./.github/workflows/release-publish.yml
     with:
-      version: ${{ needs.version.outputs.version }}
       tag: ${{ needs.version.outputs.tag }}
-    secrets: inherit

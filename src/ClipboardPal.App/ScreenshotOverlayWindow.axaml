@@ -1,0 +1,763 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClipboardPal"
+        xmlns:platform="using:ClipboardPal.Platform"
+        x:Class="ClipboardPal.ScreenshotOverlayWindow"
+        Focusable="True">
+
+  <UserControl.Resources>
+    <ControlTheme x:Key="CaptureMenu" TargetType="FlyoutPresenter" BasedOn="{StaticResource {x:Type FlyoutPresenter}}">
+      <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Padding" Value="14" />
+    </ControlTheme>
+    <ControlTheme x:Key="FormatButton" TargetType="RadioButton">
+        <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="{TemplateBinding Background}" CornerRadius="7" Height="34">
+              <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+      </Style>
+      <Style Selector="^:checked">
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      </Style>
+    </ControlTheme>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="Popup">
+      <Setter Property="ShouldUseOverlayLayer" Value="True" />
+    </Style>
+    <Style Selector="Button.icon-btn">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.shot-command">
+      <Setter Property="Height" Value="34" />
+      <Setter Property="MinWidth" Value="32" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="RadioButton.shot-tool">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Height" Value="50" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border CornerRadius="10" Background="{TemplateBinding Background}"
+                  BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+            <Grid IsHitTestVisible="False">
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <ContentPresenter Name="ToolSymbol" Content="{TemplateBinding Content}" HorizontalAlignment="Center"
+                                  Foreground="{TemplateBinding Foreground}" />
+                <TextBlock Classes="tool-label" Text="{TemplateBinding Tag}" FontSize="12"
+                           Foreground="{TemplateBinding Foreground}" FontWeight="Medium" TextAlignment="Center" />
+              </StackPanel>
+              <Border Name="ToolCheck" Width="14" Height="14" Background="{DynamicResource ThemeDetailBrush}"
+                      Opacity="0" CornerRadius="7" HorizontalAlignment="Right" VerticalAlignment="Top"
+                      Margin="0,3,3,0" RenderTransform="scale(0.55)">
+                <Path Data="M1 4L3.5 6.5L8 1.5" Stroke="{DynamicResource WindowBrush}" StrokeThickness="1.5"
+                      Width="9" Height="8" StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.shot-tool:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="RadioButton.shot-tool:checked">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.shot-tool:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeDetailBrush}" />
+    </Style>
+    <Style Selector="RadioButton.shot-tool:checked /template/ Border#ToolCheck">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector=":is(UserControl):not(.reduced) RadioButton.shot-tool /template/ Border#ToolCheck,
+                     :is(UserControl):not(.reduced) RadioButton.shot-tool /template/ ContentPresenter#ToolSymbol">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.19" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.shot-tool:pointerover /template/ ContentPresenter#ToolSymbol,
+                     RadioButton.shot-tool:checked /template/ ContentPresenter#ToolSymbol">
+      <Setter Property="RenderTransform" Value="scale(1.14)" />
+    </Style>
+    <Style Selector="RadioButton.ink">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Width" Value="27" />
+      <Setter Property="Height" Value="27" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent" CornerRadius="14" BorderThickness="1.5" BorderBrush="{TemplateBinding BorderBrush}">
+            <Border Width="18" Height="18" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource FieldBorderBrush}"
+                    Background="{TemplateBinding Background}">
+              <Path Name="InkCheck" Data="M1 5L4 8L10 2" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"
+                    Opacity="0" Width="11" Height="10" StrokeLineCap="Round" StrokeJoin="Round"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="RadioButton.ink:checked, RadioButton.ink:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="RadioButton.ink:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.ink:checked /template/ Path#InkCheck">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.goal">
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="9,6" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.goal.active">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.goal Path">
+      <Setter Property="Stroke" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="Button.goal.active Path">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.goal.active TextBlock.goal-title">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.goal-title">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.goal-detail">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+    <Style Selector="Border.compact Button.goal">
+      <Setter Property="Padding" Value="5,3" />
+    </Style>
+    <Style Selector="Border.tiny Button.goal Path">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.tiny Button.goal TextBlock.goal-title">
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.output">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.output.primary">
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="Button.output TextBlock, Button.shot-command TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- Fluent centers a 20 DIP thumb in a 50 DIP track. Trim the empty space outside the slider. -->
+    <Style Selector="Slider">
+      <Setter Property="Margin" Value="0,-8" />
+    </Style>
+    <Style Selector="Border.compact.tiny RadioButton.shot-tool">
+      <Setter Property="Height" Value="29" />
+      <Setter Property="MinHeight" Value="28" />
+    </Style>
+    <Style Selector="Border.compact Button.shot-command">
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Height" Value="29" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="MinWidth" Value="28" />
+    </Style>
+    <Style Selector="Border#Toolbar">
+      <Setter Property="Padding" Value="8,5,8,8" />
+    </Style>
+    <Style Selector="Border#Toolbar.compact">
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="Border.tiny RadioButton.shot-tool /template/ TextBlock.tool-label, Border.compact RadioButton.shot-tool /template/ Border#ToolCheck,
+                     Border.compact local|ThemeGlyph.action-icon, Border.compact Grid.record-icon">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.tiny Border#EscKey, TextBlock#RecordFormat">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border#Toolbar Button.output">
+      <Setter Property="Padding" Value="5,3" />
+    </Style>
+    <Style Selector=":is(UserControl):not(.reduced) Border#Toolbar.arriving">
+      <Style.Animations>
+        <Animation Duration="0:0:0.20" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.45" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector=":is(UserControl):not(.reduced) Border#HintCard.showing">
+      <Style.Animations>
+        <Animation Duration="0:0:0.14" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Path.shot-glyph">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Stretch" Value="None" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Stroke" Value="{CompiledBinding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=ContentPresenter}}" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <Style Selector="Button.icon-btn:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Button.icon-btn.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="Button.icon-btn:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="Opacity" Value="0.48" />
+    </Style>
+    <Style Selector="Button.icon-btn:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.icon-btn.primary:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.loupe-toggle:checked /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid>
+    <Image x:Name="FrozenFrame" IsVisible="False" IsHitTestVisible="False" Stretch="Fill" />
+  <Canvas x:Name="Surface"
+          Background="Transparent"
+          PointerPressed="Surface_PointerPressed"
+          PointerMoved="Surface_PointerMoved"
+          PointerReleased="Surface_PointerReleased">
+
+    <!-- Only the exterior is dimmed. Native hosts still need a hit surface inside the crop. -->
+    <local:CaptureShade x:Name="Shade" IsHitTestVisible="False" />
+    <Panel x:Name="AnnotationLayer" IsHitTestVisible="False" />
+
+    <!-- A source pixel can be smaller than a host pixel. Keep the outlines on the crop coordinates. -->
+    <Rectangle x:Name="MarqueeOutline" Stroke="#CE0D1C2A" StrokeThickness="3" UseLayoutRounding="False"
+               IsVisible="False" IsHitTestVisible="False" />
+    <Rectangle x:Name="Marquee" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" UseLayoutRounding="False"
+               Fill="Transparent" IsVisible="False" IsHitTestVisible="False" />
+
+    <Rectangle x:Name="SelectedMarkOutline" ZIndex="1" Stroke="{DynamicResource AccentBrush}"
+               StrokeThickness="1.5" StrokeDashArray="3,2" UseLayoutRounding="False"
+               IsVisible="False" IsHitTestVisible="False" />
+
+    <Border x:Name="StartGuide" Background="{DynamicResource WindowBrush}" CornerRadius="16"
+            BoxShadow="0 6 22 0 #45050F1D" ClipToBounds="True">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <local:ThemeScene x:Name="GuideArt" Placement="Capture" Width="110" Height="70" />
+        <StackPanel Grid.Column="1" Margin="16,10" Spacing="4" VerticalAlignment="Center">
+          <TextBlock x:Name="GuideTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock x:Name="GuideMode" VerticalAlignment="Center" Foreground="{DynamicResource ThemeDetailBrush}" FontSize="12.5" />
+            <Border Width="1" Height="12" Background="{DynamicResource FieldBorderBrush}" />
+            <TextBlock x:Name="GuideDismiss" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Margin="0,8,14,8" Spacing="2" VerticalAlignment="Center">
+          <Button x:Name="FullScreenButton" Classes="icon-btn shot-command" HorizontalAlignment="Stretch"
+                  Background="{DynamicResource AccentSoftBrush}" Foreground="{DynamicResource AccentBrush}" Click="FullScreen_Click">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="shot-glyph" Data="M2,7V3H6 M12,3H16V7 M16,11V15H12 M6,15H2V11 M6,7H12V11H6Z" />
+              <TextBlock x:Name="FullScreenLabel" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="RepeatSelectionButton" Classes="icon-btn shot-command" IsVisible="False"
+                  HorizontalAlignment="Stretch" Click="RepeatSelection_Click" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border x:Name="SizeLabel" ZIndex="1" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource WindowBrush}"
+            CornerRadius="9" Padding="10,6" BoxShadow="0 3 10 0 #45050F1D">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <local:ThemeGlyph Role="Emblem" Width="16" Height="16" Foreground="{DynamicResource ThemeDetailBrush}" />
+        <TextBlock x:Name="SizeText" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" />
+        <TextBlock x:Name="ModeLabel" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="Toolbar" ZIndex="2" IsVisible="False" Background="{DynamicResource WindowBrush}"
+            CornerRadius="16" BoxShadow="0 7 24 0 #50050F1D">
+      <StackPanel x:Name="CommandRows" Spacing="4">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
+          <Border x:Name="DragHandle" Width="28" Height="32" Cursor="SizeAll" Background="Transparent"
+                  PointerPressed="DragHandle_Pressed" PointerMoved="DragHandle_Moved"
+                  PointerReleased="DragHandle_Released">
+            <Path Data="M2,2h0.1 M8,2h0.1 M2,8h0.1 M8,8h0.1 M2,14h0.1 M8,14h0.1"
+                  StrokeThickness="2.8" StrokeLineCap="Round" Stroke="{DynamicResource TextMutedBrush}"
+                  Width="10" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <WrapPanel Grid.Column="1" x:Name="FrameBar" VerticalAlignment="Center" IsVisible="False" ItemSpacing="5" LineSpacing="2">
+            <TextBlock x:Name="FrameTitle" Foreground="{DynamicResource ThemeDetailBrush}" FontSize="12.5"
+                       FontWeight="SemiBold" Margin="8,0" VerticalAlignment="Center" />
+            <Button x:Name="ShortcutFrame" Classes="icon-btn shot-command" Click="Frame_Click" />
+            <Button x:Name="LiveFrame" Classes="icon-btn shot-command" Click="Frame_Click" />
+            <Button x:Name="FreezeNow" Classes="icon-btn shot-command" Click="Frame_Click">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Path Classes="shot-glyph" Data="M6,4V14 M12,4V14" />
+                <TextBlock x:Name="FreezeLabel" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="BurstButton" Classes="icon-btn shot-command" Click="Frame_Click">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Path Classes="shot-glyph" Data="M2,11V3H13 M5,14V6H16V15H5Z M6,13L9,10L12,13L14,11L16,13" />
+                <TextBlock x:Name="BurstLabel" />
+              </StackPanel>
+            </Button>
+          </WrapPanel>
+          <Button Grid.Column="2" x:Name="PrecisionButton" Classes="icon-btn shot-command">
+            <Path Classes="shot-glyph" Data="M9,2V6 M9,12V16 M2,9H6 M12,9H16 M9,6A3,3 0 1 1 9,12A3,3 0 1 1 9,6" />
+            <Button.Flyout>
+              <Flyout FlyoutPresenterTheme="{StaticResource CaptureMenu}" Opening="PrecisionMenu_Opening" Closed="LoupeMenu_Closed">
+                <StackPanel Spacing="8" MinWidth="238">
+                  <StackPanel x:Name="PreciseMove" Orientation="Horizontal" Spacing="4" />
+                  <StackPanel x:Name="PreciseResize" Orientation="Horizontal" Spacing="4" />
+                  <Separator />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock x:Name="ConstraintModeLabel" VerticalAlignment="Center" FontWeight="SemiBold" />
+                    <Border Grid.Column="1" IsVisible="{Binding IsVisible, ElementName=ConstraintDimensions}"
+                            Background="{DynamicResource AccentSoftBrush}" Padding="7,2" CornerRadius="5">
+                      <TextBlock x:Name="ConstraintUnits" FontSize="12" Foreground="{DynamicResource AccentBrush}" />
+                    </Border>
+                  </Grid>
+                  <ComboBox x:Name="ConstraintMode" HorizontalAlignment="Stretch" CornerRadius="7" />
+                  <StackPanel x:Name="ConstraintDimensions" IsVisible="False">
+                    <Grid ColumnDefinitions="*,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="7" RowSpacing="4">
+                      <TextBlock x:Name="ConstraintWidthLabel" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" />
+                      <TextBlock x:Name="ConstraintHeightLabel" Grid.Column="2" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" />
+                      <TextBox x:Name="ConstraintWidth" Grid.Row="1" MaxLength="6" CornerRadius="7" />
+                      <TextBlock Grid.Row="1" Grid.Column="1" Text="×" Foreground="{DynamicResource TextMutedBrush}"
+                                 FontSize="16" VerticalAlignment="Center" />
+                      <TextBox x:Name="ConstraintHeight" Grid.Row="1" Grid.Column="2" MaxLength="6" CornerRadius="7" />
+                    </Grid>
+                  </StackPanel>
+                  <TextBlock x:Name="ConstraintError" IsVisible="False" TextWrapping="Wrap" MaxWidth="244"
+                             Foreground="{DynamicResource ErrorBrush}" />
+                  <Button x:Name="ConstraintApply" Classes="primary" Height="36" CornerRadius="8"
+                          Click="ConstraintApply_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button Grid.Column="3" x:Name="UndoButton" Classes="icon-btn shot-command" Click="Undo_Click">
+            <Path Classes="shot-glyph" Data="M6,5L3,8L6,11 M3,8H10.5C13,8 14.5,9.5 14.5,12" />
+          </Button>
+          <Button Grid.Column="4" x:Name="RedoButton" Classes="icon-btn shot-command" Click="Redo_Click">
+            <Path Classes="shot-glyph" Data="M12,5L15,8L12,11 M15,8H7.5C5,8 3.5,9.5 3.5,12" />
+          </Button>
+          <TextBlock x:Name="GoalShortcut" Grid.Column="5" VerticalAlignment="Center" FontSize="11" Margin="4,0"
+                     Foreground="{DynamicResource TextMutedBrush}" />
+        </Grid>
+        <Grid x:Name="RecentBar" ClipToBounds="True" IsVisible="False" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5" Margin="2,0">
+          <Button Classes="icon-btn shot-command" x:Name="RecentButton" Click="Frame_Click" />
+          <Button Grid.Column="1" Classes="icon-btn shot-command" x:Name="PreviousFrame" Click="StepFrame_Click">
+            <Path Classes="shot-glyph" Data="M11,4L6,9L11,14" />
+          </Button>
+          <Slider Grid.Column="2" x:Name="RecentSlider" Minimum="0" Maximum="1" TickFrequency="1"
+                  IsSnapToTickEnabled="True" ValueChanged="RecentSlider_Changed" MinWidth="40" />
+          <Button Grid.Column="3" Classes="icon-btn shot-command" x:Name="NextFrame" Click="StepFrame_Click">
+            <Path Classes="shot-glyph" Data="M7,4L12,9L7,14" />
+          </Button>
+          <TextBlock Grid.Column="4" x:Name="RecentTime" FontSize="13" Foreground="{DynamicResource ThemeDetailBrush}"
+                     MinWidth="45" VerticalAlignment="Center" />
+          <Button Grid.Column="5" Classes="icon-btn shot-command" x:Name="OpenBurstStrip" Click="OpenBurstStrip_Click">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Path Classes="shot-glyph" Data="M2,3H16V15H2Z M2,6H16 M2,12H16 M6,3V6 M12,3V6 M6,12V15 M12,12V15" />
+              <TextBlock x:Name="OpenBurstStripLabel" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+        <UniformGrid x:Name="Goals" Rows="1" Columns="4" ColumnSpacing="5" Margin="0,2,0,0">
+          <Button x:Name="ScreenshotGoal" Classes="icon-btn goal" Click="Goal_Click">
+            <Grid ColumnDefinitions="Auto,*">
+              <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M2.5,4H15.5V14H2.5Z M3,12L7,8L10,11L12,9L15,12" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="ScreenshotGoalTitle" Classes="goal-title" />
+                <TextBlock x:Name="ScreenshotGoalDetail" Classes="goal-detail" />
+              </StackPanel>
+            </Grid>
+          </Button>
+          <Button x:Name="MarkupGoal" Classes="icon-btn goal" Click="Goal_Click">
+            <Grid ColumnDefinitions="Auto,*">
+              <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M4,12L12.5,3.5Q13.5,2.5 14.5,3.5L15,4Q16,5 15,6L6.5,14.5L3,15.5Z M11.5,4.5L14,7" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="MarkupGoalTitle" Classes="goal-title" />
+                <TextBlock x:Name="MarkupGoalDetail" Classes="goal-detail" />
+              </StackPanel>
+            </Grid>
+          </Button>
+          <Button x:Name="TextGoal" Classes="icon-btn goal" Click="Goal_Click">
+            <Grid ColumnDefinitions="Auto,*">
+              <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M3,4H15 M9,4V14 M6,14H12 M3,4V6 M15,4V6" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="TextGoalTitle" Classes="goal-title" />
+                <TextBlock x:Name="TextGoalDetail" Classes="goal-detail" />
+              </StackPanel>
+            </Grid>
+          </Button>
+          <Button x:Name="RecordingGoal" Classes="icon-btn goal" Click="Goal_Click">
+            <Grid ColumnDefinitions="Auto,*">
+              <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M2,5H11V13H2Z M11,8L16,5.5V12.5L11,10" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="RecordingGoalTitle" Classes="goal-title" />
+                <TextBlock x:Name="RecordingGoalDetail" Classes="goal-detail" />
+              </StackPanel>
+            </Grid>
+          </Button>
+        </UniformGrid>
+        <TextBlock x:Name="GoalStatus" Margin="3,1" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12"
+                   Foreground="{DynamicResource TextMutedBrush}" />
+        <TextBlock x:Name="RecordingPrivacyNotice" IsVisible="False" Margin="3,1" TextWrapping="Wrap" FontSize="12"
+                   Foreground="{DynamicResource ErrorBrush}" AutomationProperties.LiveSetting="Polite" />
+        <Grid x:Name="MarkupTools" IsVisible="False" RowDefinitions="Auto,Auto,Auto">
+          <UniformGrid x:Name="Tools" Grid.Row="1" Rows="1" Columns="9">
+            <RadioButton x:Name="SelectButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M2,6V2H6 M12,2H16V6 M16,12V16H12 M6,16H2V12 M7,5L7,12L9,10L11,13L12,12L10,9L13,9Z" />
+            </RadioButton>
+            <RadioButton x:Name="EditMarkButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M2,2L14,9L9.5,10L8,15.5L2,2Z M11,13H16 M13.5,10.5V15.5" />
+            </RadioButton>
+            <RadioButton x:Name="PencilButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M4,12L12.5,3.5Q13.5,2.5 14.5,3.5L15,4Q16,5 15,6L6.5,14.5L3,15.5Z M11.5,4.5L14,7" />
+            </RadioButton>
+            <RadioButton x:Name="ArrowButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M4,4L14,14 M7.5,14H14V7.5" />
+            </RadioButton>
+            <RadioButton x:Name="RectangleButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M3,4.5H15V13.5H3Z" />
+            </RadioButton>
+            <RadioButton x:Name="EllipseButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M3,9A6,4.5 0 1 1 15,9A6,4.5 0 1 1 3,9Z" />
+            </RadioButton>
+            <RadioButton x:Name="MarkerButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M6,8L11,3L15,7L10,12H7L5,10Z M5,10L3,13H6L7,12 M3,15.5H11" />
+            </RadioButton>
+            <RadioButton x:Name="RedactButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M2,4H16V14H2Z M5,7L5,11 M7,7V11 M9,7V11 M11,7V11 M13,7V11" />
+            </RadioButton>
+            <RadioButton x:Name="NumberButton" Classes="shot-tool">
+              <Path Classes="shot-glyph" Data="M2.5,9A6.5,6.5 0 1 1 15.5,9A6.5,6.5 0 1 1 2.5,9Z M7.5,7.5L9,6.5V12" />
+            </RadioButton>
+          </UniformGrid>
+          <Grid x:Name="MarkupInspector" Grid.Row="2" Height="42">
+            <TextBlock x:Name="MarkupHint" Margin="3,0" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextMutedBrush}" />
+            <StackPanel x:Name="InkControls" ClipToBounds="True" HorizontalAlignment="Center" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="0,3">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                <TextBlock x:Name="InkLabel" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                           VerticalAlignment="Center" />
+                <StackPanel x:Name="ColorPalette" Orientation="Horizontal" />
+              </StackPanel>
+              <StackPanel x:Name="StrokeControls" Spacing="6" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="StrokeLabel" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                           VerticalAlignment="Center" Margin="4,0" />
+                <ContentPresenter Foreground="{DynamicResource TextMutedBrush}" Width="16" Height="16" VerticalAlignment="Center">
+                  <ContentPresenter.Content>
+                    <Ellipse x:Name="WidthDot" Width="6" Height="6"
+                             Fill="{CompiledBinding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=ContentPresenter}}" />
+                  </ContentPresenter.Content>
+                </ContentPresenter>
+                <Slider x:Name="WidthSlider" Minimum="1" Maximum="12" Width="94"
+                        VerticalAlignment="Center" TickFrequency="1" IsSnapToTickEnabled="True" />
+                <TextBlock x:Name="WidthValueText" FontSize="12" MinWidth="34" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextBrush}" />
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+        </Grid>
+        <Border Background="{DynamicResource PanelBorderBrush}" Height="1" />
+        <Grid x:Name="Outputs">
+            <Border x:Name="RecordActions" IsVisible="False" CornerRadius="9" Background="{DynamicResource ChipBrush}">
+              <Grid ColumnDefinitions="*,1,Auto">
+                <Button x:Name="RecordButton" Classes="icon-btn shot-command output primary" Click="Record_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Grid Classes="record-icon" Width="20" Height="18">
+                      <Path Classes="shot-glyph" Data="M2,4.5H11Q13,4.5 13,6.5V12Q13,14 11,14H2Z M13,8L17,5.5V13L13,10.5" />
+                      <Ellipse Fill="{DynamicResource ErrorBrush}" Width="5" Height="5" Margin="0,0,5,0" />
+                    </Grid>
+                    <TextBlock Classes="action-label" x:Name="RecordLabel" />
+                  </StackPanel>
+                </Button>
+                <Border Grid.Column="1" Height="18" Background="{DynamicResource FieldBorderBrush}" />
+                <Button Grid.Column="2" x:Name="RecordingOptions" Classes="icon-btn shot-command output">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <TextBlock x:Name="RecordTime" MinWidth="78" TextAlignment="Center" FontSize="12" />
+                    <TextBlock x:Name="RecordFormat" MinWidth="38" TextAlignment="Center" FontSize="12" />
+                    <Path Classes="shot-glyph" Data="M1,1.5L4,4.5L7,1.5" Width="8" Height="6" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <Button.Flyout>
+                    <Flyout Placement="Top" Opening="RecordingMenu_Opening" FlyoutPresenterTheme="{StaticResource CaptureMenu}">
+                      <ScrollViewer x:Name="RecordingOptionsScroll" MaxHeight="440" HorizontalScrollBarVisibility="Disabled">
+                      <StackPanel Width="258" Spacing="8">
+                        <TextBlock x:Name="RecordingTitle" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <UniformGrid x:Name="RecordingFormats" Columns="2" ColumnSpacing="4">
+                          <RadioButton x:Name="RecordWebP" GroupName="Animation" Theme="{StaticResource FormatButton}" Content="WebP" />
+                          <RadioButton x:Name="RecordGif" GroupName="Animation" Theme="{StaticResource FormatButton}" Content="GIF" />
+                          <RadioButton x:Name="RecordMp4" GroupName="Animation" Theme="{StaticResource FormatButton}" Content="MP4"
+                                       IsVisible="False" />
+                        </UniformGrid>
+                        <TextBlock x:Name="Mp4Unavailable" IsVisible="False" FontSize="12"
+                                   Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="Mp4Availability" FontSize="12"
+                                   Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="AnimationInfo" LineHeight="16" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock x:Name="RecordingKeyboardHint" IsVisible="False" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock x:Name="RecordingFnHint" IsVisible="False" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock x:Name="RecordingRateLabel" VerticalAlignment="Center" TextWrapping="Wrap" />
+                          <ComboBox x:Name="RecordingRate" Grid.Column="1" MinWidth="130" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                          <TextBlock x:Name="DurationLabel" TextWrapping="Wrap" />
+                          <TextBlock x:Name="DurationValue" Grid.Column="1" Foreground="{DynamicResource ThemeDetailBrush}" />
+                          <Slider x:Name="Duration" Grid.Row="1" Grid.ColumnSpan="2" Minimum="2" Maximum="30"
+                                  TickFrequency="1" IsSnapToTickEnabled="True" />
+                        </Grid>
+                        <Grid MinHeight="52">
+                          <Grid x:Name="RecordingQualityControls" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                            <TextBlock x:Name="RecordingQualityLabel" TextWrapping="Wrap" />
+                            <TextBlock x:Name="RecordingQualityValue" Grid.Column="1" Foreground="{DynamicResource ThemeDetailBrush}" />
+                            <Slider x:Name="RecordingQuality" Grid.Row="1" Grid.ColumnSpan="2"
+                                    Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+                          </Grid>
+                          <TextBlock x:Name="GifHint" FontSize="12.5" LineHeight="17" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                        </Grid>
+                        <TextBlock x:Name="RecordingFolder" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                        <CheckBox x:Name="RecordingSaveAs" />
+                        <UniformGrid Columns="2" ColumnSpacing="5">
+                          <Button x:Name="StartRecording" Height="36" CornerRadius="8" Classes="primary" Click="Record_Click"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                          <Button x:Name="PrepareRecording" Height="36" CornerRadius="8" Click="PrepareRecording_Click"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                        </UniformGrid>
+                      </StackPanel>
+                      </ScrollViewer>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+              </Grid>
+            </Border>
+            <Border x:Name="TextActions" IsVisible="False" CornerRadius="9" Background="{DynamicResource ChipBrush}">
+              <Grid ColumnDefinitions="*,1,*,1,*">
+                <Button x:Name="CopyTextButton" Classes="icon-btn shot-command output primary" Click="CopyText_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <local:ThemeGlyph Classes="action-icon" Role="Ocr" Width="18" Height="18" />
+                    <TextBlock Classes="action-label" x:Name="CopyTextLabel" />
+                  </StackPanel>
+                </Button>
+                <Border Grid.Column="1" Height="18" Background="{DynamicResource FieldBorderBrush}" />
+                <Button Grid.Column="2" x:Name="ReviewTextButton" Classes="icon-btn shot-command output" Click="ReviewText_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <local:ThemeGlyph Classes="action-icon" Role="Edit" Width="17" Height="17" />
+                    <TextBlock x:Name="ReviewTextLabel" Classes="action-label" />
+                  </StackPanel>
+                </Button>
+                <Border Grid.Column="3" Height="18" Background="{DynamicResource FieldBorderBrush}" />
+                <Button Grid.Column="4" x:Name="ReviewRegionsButton" Classes="icon-btn shot-command output" Click="ReviewRegions_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <local:ThemeGlyph Classes="action-icon" Role="Ocr" Width="17" Height="17" />
+                    <TextBlock x:Name="ReviewRegionsLabel" Classes="action-label" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Border>
+            <Grid x:Name="StillActions" ColumnDefinitions="*,*,Auto" ColumnSpacing="5">
+            <Border CornerRadius="9" Background="{DynamicResource ChipBrush}">
+              <Grid ColumnDefinitions="*,1,Auto">
+                <Button x:Name="SaveButton" Classes="icon-btn shot-command output" Click="Save_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <local:ThemeGlyph Classes="action-icon" Role="Save" Width="18" Height="18" />
+                    <TextBlock Classes="action-label" x:Name="FileLabel" />
+                  </StackPanel>
+                </Button>
+                <Border Grid.Column="1" Height="18" Background="{DynamicResource FieldBorderBrush}" />
+                <Button x:Name="ExportOptions" Grid.Column="2" Classes="icon-btn shot-command output">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock x:Name="ExportFormatLabel" MinWidth="38" TextAlignment="Center" FontSize="12" FontWeight="SemiBold" />
+                    <Path x:Name="StillFormatChevron" Classes="shot-glyph" Data="M1,1.5L4,4.5L7,1.5" Width="8" Height="6" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <Button.Flyout>
+                    <Flyout Placement="Top" Opening="CaptureMenu_Opening" FlyoutPresenterTheme="{StaticResource CaptureMenu}">
+                      <StackPanel Width="258" Spacing="10">
+                        <TextBlock x:Name="ExportTitle" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <UniformGrid Columns="3" ColumnSpacing="4">
+                          <RadioButton x:Name="StillPng" GroupName="Still" Theme="{StaticResource FormatButton}" Content="PNG" />
+                          <RadioButton x:Name="StillJpeg" GroupName="Still" Theme="{StaticResource FormatButton}" Content="JPEG" />
+                          <RadioButton x:Name="StillWebP" GroupName="Still" Theme="{StaticResource FormatButton}" Content="WebP" />
+                        </UniformGrid>
+                        <Grid MinHeight="52">
+                          <Grid x:Name="QualityControls" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                            <TextBlock x:Name="QualityLabel" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <TextBlock x:Name="QualityValue" Grid.Column="1" Margin="6,0,0,0" />
+                            <Slider x:Name="ExportQuality" Grid.Row="1" Grid.ColumnSpan="2"
+                                    Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+                          </Grid>
+                          <TextBlock x:Name="FormatHint" FontSize="12.5" LineHeight="17" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                        </Grid>
+                        <TextBlock x:Name="DestinationHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" />
+                        <Button x:Name="SaveWithOptions" Height="36" CornerRadius="8" Classes="primary" Click="Save_Click"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                        <Button x:Name="SaveAsButton" Height="36" CornerRadius="8" Classes="icon-btn" Click="SaveAs_Click"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+              </Grid>
+            </Border>
+            <Button Grid.Column="1" x:Name="CopyButton" Classes="icon-btn shot-command output primary" Click="Copy_Click">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <local:ThemeGlyph Classes="action-icon" Role="Copy" Width="18" Height="18" />
+                <TextBlock Classes="action-label" x:Name="CopyLabel" />
+                <Border x:Name="EscKey" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentTextBrush}"
+                        Opacity="0.8" Padding="4,1">
+                  <TextBlock Text="Esc" FontSize="10.5" FontWeight="SemiBold" />
+                </Border>
+              </StackPanel>
+            </Button>
+            <Button x:Name="DeleteMarkButton" Grid.Column="2" IsVisible="False" Classes="icon-btn shot-command output" Click="DeleteMark_Click">
+              <Path Classes="shot-glyph" Data="M3,5H15 M7,5V3H11V5 M5,5L6,15H12L13,5 M8,8V12 M10,8V12" />
+            </Button>
+            </Grid>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- This stays in the capture canvas. It never needs a native popup or a hit surface. -->
+    <Border x:Name="HintCard" ZIndex="4" IsVisible="False" IsHitTestVisible="False"
+            CornerRadius="14" Padding="12" Background="{DynamicResource SectionBrush}"
+            BoxShadow="0 5 18 0 #45050F1D">
+      <StackPanel Spacing="5">
+        <Border x:Name="DemoFrame" CornerRadius="8" ClipToBounds="True"
+                Background="{DynamicResource WindowBrush}" Margin="0,0,0,4" Height="82">
+          <Grid>
+            <local:ThemeScene Placement="Capture" />
+            <Viewbox>
+              <local:CaptureGesturePreview x:Name="GesturePreview" Width="110" Height="70" />
+            </Viewbox>
+          </Grid>
+        </Border>
+        <TextBlock x:Name="ToolCaption" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"
+                   FontSize="13" TextWrapping="Wrap" />
+        <TextBlock x:Name="ToolTipLine" FontSize="12.5" LineHeight="17" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextMutedBrush}" />
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="LoupeFrame" ZIndex="2" Padding="0" BorderThickness="2" BorderBrush="White"
+            Background="#101825" IsVisible="False" IsHitTestVisible="False">
+      <platform:CaptureLoupeView x:Name="LoupeImage" IsHitTestVisible="False" />
+    </Border>
+
+    <ToggleButton x:Name="LoupeToggle" Classes="loupe-toggle"
+                  ZIndex="3" Width="36" Height="36" Padding="8,6"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
+                  BorderThickness="1" CornerRadius="8">
+      <Path Classes="shot-glyph" Data="M11,7 A4,4 0 1 1 3,7 A4,4 0 1 1 11,7 M10,10L15,15" />
+    </ToggleButton>
+
+    <Button x:Name="CancelButton" Classes="icon-btn" Click="Cancel_Click"
+            ZIndex="3" Width="36" Height="36" Padding="8,6"
+            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+            Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
+            BorderThickness="1" CornerRadius="8">
+      <Path Classes="shot-glyph" Data="M4,4L14,14 M14,4L4,14" />
+    </Button>
+
+  </Canvas>
+  <Border x:Name="ClippedMarksNotice" IsVisible="False" IsHitTestVisible="False" VerticalAlignment="Center"
+          HorizontalAlignment="Center" CornerRadius="12" Background="{DynamicResource WindowBrush}"
+          BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" Padding="16,12" MaxWidth="440">
+    <TextBlock x:Name="ClippedMarksMessage" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"
+               AutomationProperties.LiveSetting="Assertive" />
+  </Border>
+  <Grid x:Name="BurstStripLayer" IsVisible="False" Background="#BC090D15">
+    <Border x:Name="BurstStripHost" MaxWidth="880" MaxHeight="680" />
+    <Border x:Name="BurstExportProgress" IsVisible="False" Background="#9C090D15">
+      <Border x:Name="BurstProgressCard" Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="{DynamicResource WindowBrush}" CornerRadius="16">
+        <StackPanel Spacing="14">
+          <TextBlock x:Name="BurstExportStatus" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextBrush}" />
+          <ProgressBar x:Name="BurstProgressBar" Height="4" />
+          <Button x:Name="CancelBurstExport" HorizontalAlignment="Center" Click="CancelBurstExport_Click" />
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+  </Grid>
+</UserControl>

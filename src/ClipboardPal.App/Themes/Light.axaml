@@ -1,19 +1,37 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="PanelBrush" Color="#F7F3F4FA" />
-  <SolidColorBrush x:Key="PanelBorderBrush" Color="#24000000" />
+  <SolidColorBrush x:Key="PanelBrush" Color="#FAF3F4F4" />
+  <SolidColorBrush x:Key="PanelBorderBrush" Color="#332D4D54" />
   <SolidColorBrush x:Key="CardBrush" Color="#FFFFFFFF" />
-  <SolidColorBrush x:Key="CardHoverBrush" Color="#FFF2F6FF" />
-  <SolidColorBrush x:Key="CardBorderBrush" Color="#16000000" />
-  <SolidColorBrush x:Key="AccentBrush" Color="#FF0067C0" />
-  <SolidColorBrush x:Key="AccentSoftBrush" Color="#260067C0" />
+  <SolidColorBrush x:Key="CardHoverBrush" Color="#FFF6F9F9" />
+  <SolidColorBrush x:Key="CardBorderBrush" Color="#263C474E" />
+  <SolidColorBrush x:Key="ThemeDetailBrush" Color="#FF99511F" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#FF126A62" />
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#17126A62" />
   <SolidColorBrush x:Key="AccentTextBrush" Color="#FFFFFFFF" />
-  <SolidColorBrush x:Key="TextBrush" Color="#FF1B1C20" />
-  <SolidColorBrush x:Key="TextMutedBrush" Color="#FF6B6C75" />
+  <SolidColorBrush x:Key="TextBrush" Color="#FF192321" />
+  <SolidColorBrush x:Key="TextMutedBrush" Color="#FF50605F" />
   <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFFFF" />
-  <SolidColorBrush x:Key="FieldBorderBrush" Color="#1F000000" />
-  <SolidColorBrush x:Key="HoverBrush" Color="#12000000" />
-  <SolidColorBrush x:Key="ErrorBrush" Color="#FFD13438" />
-  <SolidColorBrush x:Key="WindowBrush" Color="#FFF6F7FB" />
-  <SolidColorBrush x:Key="SectionBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="FieldBorderBrush" Color="#4D546564" />
+  <SolidColorBrush x:Key="HoverBrush" Color="#0E23433B" />
+  <SolidColorBrush x:Key="ErrorBrush" Color="#FFA5314C" />
+  <SolidColorBrush x:Key="WindowBrush" Color="#FFF3F4F4" />
+  <SolidColorBrush x:Key="SectionBrush" Color="#FFFCFCFA" />
+  <!-- Selected card fill: readable at a glance without shouting over the preview text -->
+  <SolidColorBrush x:Key="CardSelectedBrush" Color="#FFE2F1EE" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF0C584F" />
+  <SolidColorBrush x:Key="ChipBrush" Color="#10485E5D" />
+  <SolidColorBrush x:Key="TextFaintBrush" Color="#FF586A69" />
+  <Color x:Key="SystemAccentColor">#FF126A62</Color>
+  <Color x:Key="SystemAccentColorLight1">#FF197970</Color>
+  <Color x:Key="SystemAccentColorLight2">#FF348980</Color>
+  <Color x:Key="SystemAccentColorLight3">#FF57A69B</Color>
+  <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FF126A62" />
+  <SolidColorBrush x:Key="SliderThumbBackground" Color="#FF126A62" />
+  <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FF126A62" />
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#FF126A62" />
+  <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="#FF126A62" />
+  <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="#FF126A62" />
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#FFFFFFFF" />
 </ResourceDictionary>

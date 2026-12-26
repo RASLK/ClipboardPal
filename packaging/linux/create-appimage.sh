@@ -8,7 +8,6 @@ VERSION="${2:?version}"
 OUT_APPIMAGE="${3:?output AppImage path}"
 ICON_SRC="${4:-}"
 
-ROOT="$(cd "$(dirname "$0")" && pwd)"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
@@ -48,13 +47,26 @@ chmod +x "${APPDIR}/AppRun"
 
 ARCH_NAME="x86_64"
 TOOL="${STAGE}/appimagetool-${ARCH_NAME}.AppImage"
-wget -q -O "$TOOL" \
-  "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH_NAME}.AppImage"
+RUNTIME="${STAGE}/runtime-${ARCH_NAME}"
+wget -q --timeout=30 --tries=3 -O "$TOOL" \
+  "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${ARCH_NAME}.AppImage"
+wget -q --timeout=30 --tries=3 -O "$RUNTIME" \
+  "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${ARCH_NAME}"
+printf '%s  %s\n' \
+  ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 "$TOOL" \
+  2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d "$RUNTIME" \
+  | sha256sum --check --strict -
 chmod +x "$TOOL"
 
 mkdir -p "$(dirname "$OUT_APPIMAGE")"
 # Extracted mode avoids FUSE requirement on some CI runners.
-"$TOOL" --appimage-extract-and-run "$APPDIR" "$OUT_APPIMAGE"
+VERSION="$VERSION" ARCH="$ARCH_NAME" "$TOOL" --appimage-extract-and-run \
+  --runtime-file "$RUNTIME" "$APPDIR" "$OUT_APPIMAGE"
 chmod +x "$OUT_APPIMAGE"
+# Check the actual embedded files without installing or starting ClipboardPal.
+OUT_APPIMAGE="$(realpath "$OUT_APPIMAGE")"
+(cd "$STAGE" && "$OUT_APPIMAGE" --appimage-extract >/dev/null)
+test -x "${STAGE}/squashfs-root/AppRun"
+cmp "$SRC_BIN" "${STAGE}/squashfs-root/usr/bin/ClipboardPal"
 echo "Created $OUT_APPIMAGE"
 ls -lh "$OUT_APPIMAGE"

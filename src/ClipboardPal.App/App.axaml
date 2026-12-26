@@ -5,14 +5,31 @@
              RequestedThemeVariant="Dark">
   <Application.Resources>
     <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://ClipboardPal/Themes/Dark.axaml" />
-      </ResourceDictionary.MergedDictionaries>
-      <local:ImagePathToBitmapConverter x:Key="ImageThumb" />
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceInclude x:Key="Light" Source="avares://ClipboardPal/Themes/Light.axaml" />
+        <ResourceInclude x:Key="Dark" Source="avares://ClipboardPal/Themes/Dark.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.NewYearTheme}" Source="avares://ClipboardPal/Themes/NewYear.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.DuskTheme}" Source="avares://ClipboardPal/Themes/Dusk.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.GraphiteTheme}" Source="avares://ClipboardPal/Themes/Graphite.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.NordicTheme}" Source="avares://ClipboardPal/Themes/Nordic.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.AuroraTheme}" Source="avares://ClipboardPal/Themes/Aurora.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.ForestTheme}" Source="avares://ClipboardPal/Themes/Forest.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.PaperTheme}" Source="avares://ClipboardPal/Themes/Paper.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.MidnightTheme}" Source="avares://ClipboardPal/Themes/Midnight.axaml" />
+        <ResourceInclude x:Key="{x:Static local:App.AutumnTheme}" Source="avares://ClipboardPal/Themes/Autumn.axaml" />
+      </ResourceDictionary.ThemeDictionaries>
       <local:RelativeTimeConverter x:Key="RelativeTime" />
       <local:SlotVisibleConverter x:Key="SlotVisible" />
       <local:EnumMatchConverter x:Key="EnumMatch" />
       <local:EnumIntConverter x:Key="EnumInt" />
+      <local:IntToDecimalConverter x:Key="IntToDecimal" />
+      <local:OcrReadyIconConverter x:Key="OcrReadyIcon" />
+      <local:OcrReadyBrushConverter x:Key="OcrReadyBrush" />
+      <CornerRadius x:Key="PanelFrameRadius">12</CornerRadius>
+      <CornerRadius x:Key="PanelCardRadius">8</CornerRadius>
+      <CornerRadius x:Key="PanelInsetRadius">6</CornerRadius>
+      <x:Double x:Key="PanelCaptionSize">11</x:Double>
+      <x:Double x:Key="PanelBodySize">13</x:Double>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
@@ -24,36 +41,394 @@
       <Setter Property="OffContent" Value="{x:Null}" />
     </Style>
 
-    <!-- Clip cards: theme-aware hover/selection instead of hardcoded colors -->
+    <!-- Card geometry. The slot Panel is 10px taller than the card so the quick-slot badge can
+         overhang the top-left corner without being clipped. -->
+    <Style Selector="Panel.clip-slot">
+      <Setter Property="Width" Value="194" />
+      <Setter Property="Height" Value="178" />
+      <Setter Property="Margin" Value="0,0,10,0" />
+    </Style>
+    <Style Selector="Panel.clip-slot > Border.clip-card">
+      <Setter Property="Width" Value="194" />
+      <Setter Property="Height" Value="168" />
+      <Setter Property="Margin" Value="0,10,0,0" />
+      <Setter Property="CornerRadius" Value="{StaticResource PanelFrameRadius}" />
+    </Style>
+    <Style Selector="TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="5" />
+      <Setter Property="FontSize" Value="{StaticResource PanelBodySize}" />
+    </Style>
+    <Style Selector="Border.link-preview">
+      <Setter Property="Padding" Value="7,5" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
+    </Style>
+    <Style Selector="Border.link-preview TextBlock.clip-preview">
+      <Setter Property="FontSize" Value="{StaticResource PanelBodySize}" />
+    </Style>
+    <Style Selector="ItemsControl.compact Panel.clip-slot">
+      <Setter Property="Height" Value="106" />
+    </Style>
+    <Style Selector="ItemsControl.compact Panel.clip-slot > Border.clip-card">
+      <Setter Property="Height" Value="96" />
+    </Style>
+    <Style Selector="ItemsControl.compact TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+
+    <!-- Side dock (Left/Right): the strip runs vertically down a narrow column, so a square card
+         leaves most of the width empty. Cards become full-width rows there instead. -->
+    <Style Selector="ItemsControl.vertical Panel.clip-slot">
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="Height" Value="140" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ItemsControl.vertical Panel.clip-slot > Border.clip-card">
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="Height" Value="130" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <!-- A centered thumbnail floats in the middle of a wide row; left-aligned it reads as the
+         card's leading element, the way the text preview does. -->
+    <Style Selector="ItemsControl.vertical Grid.with-preview local|ClipThumbnail">
+      <Setter Property="Grid.ColumnSpan" Value="1" />
+    </Style>
+    <Style Selector="local|ClipThumbnail">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+    <Style Selector="Border.clip-image-summary">
+      <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
+    </Style>
+    <Style Selector="Border.clip-image-summary local|ClipThumbnail">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.side-ocr">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Grid.Column" Value="1" />
+      <Setter Property="Margin" Value="8,3,5,3" />
+      <Setter Property="MaxLines" Value="3" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="ItemsControl.vertical Grid.with-preview TextBlock.side-ocr">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="ItemsControl.vertical TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="3" />
+    </Style>
+
+    <Style Selector="Grid.clip-frame">
+      <Setter Property="Margin" Value="10,9,10,6" />
+    </Style>
+    <Style Selector="Grid.clip-heading, Grid.clip-body, Grid.clip-footer">
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+    </Style>
+    <Style Selector="Grid.clip-body">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Margin" Value="0,5,0,0" />
+    </Style>
+    <Style Selector="Grid.clip-footer">
+      <Setter Property="Grid.Row" Value="2" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+    <Style Selector="TextBlock.preview-title">
+      <Setter Property="FontSize" Value="{StaticResource PanelCaptionSize}" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <Style Selector="Button.clip-reveal">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ItemsControl.preview Button.clip-reveal">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="ItemsControl.preview Panel.clip-kind-badge, ItemsControl.rows Panel.clip-kind-labels, ItemsControl.rows TextBlock.type-label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- Rows move the existing heading, summary and action controls into a single line. -->
+    <Style Selector="ItemsControl.rows Panel.clip-slot">
+      <Setter Property="Height" Value="51" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <Style Selector="ItemsControl.rows Panel.clip-slot > Border.clip-card">
+      <Setter Property="Height" Value="49" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="CornerRadius" Value="{StaticResource PanelCardRadius}" />
+    </Style>
+    <Style Selector="ItemsControl.rows Border.slot-badge">
+      <Setter Property="Margin" Value="-8,-5,0,0" />
+    </Style>
+    <Style Selector="ItemsControl.rows Grid.clip-frame">
+      <Setter Property="Margin" Value="8,3,8,3" />
+    </Style>
+    <Style Selector="ItemsControl.rows Grid.clip-heading, ItemsControl.rows Grid.clip-body, ItemsControl.rows Grid.clip-footer">
+      <Setter Property="Grid.ColumnSpan" Value="1" />
+      <Setter Property="Grid.Row" Value="0" />
+      <Setter Property="Grid.RowSpan" Value="3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ItemsControl.rows Grid.clip-body">
+      <Setter Property="Grid.Column" Value="1" />
+      <Setter Property="Margin" Value="8,0" />
+    </Style>
+    <Style Selector="ItemsControl.rows Grid.clip-footer">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="ItemsControl.rows TextBox.clip-title-editor">
+      <Setter Property="Width" Value="108" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="5,2" />
+    </Style>
+    <Style Selector="ItemsControl.rows TextBlock.preview-title">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Margin" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ItemsControl.rows Panel.clip-row-summary">
+      <Setter Property="MaxHeight" Value="18" />
+    </Style>
+    <Style Selector="ItemsControl.rows TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="1" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ItemsControl.rows Border.link-preview">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ItemsControl.rows Border.clip-image-summary">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ItemsControl.rows Border.clip-image-summary local|ClipThumbnail">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="MaxWidth" Value="36" />
+    </Style>
+    <Style Selector="ItemsControl.rows TextBlock.side-ocr">
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Margin" Value="42,0,0,0" />
+      <Setter Property="MaxLines" Value="1" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ItemsControl.rows TextBlock.clip-age">
+      <Setter Property="Margin" Value="0,0,7,0" />
+    </Style>
+    <Style Selector="ItemsControl.rows-tight TextBlock.clip-age">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <!-- Short, narrow docks put actions under the title so no command is clipped. -->
+    <Style Selector="ItemsControl.rows-narrow Panel.clip-slot">
+      <Setter Property="Height" Value="55" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow Panel.clip-slot > Border.clip-card">
+      <Setter Property="Height" Value="53" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow Grid.clip-frame">
+      <Setter Property="Margin" Value="8,2,8,2" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow Grid.clip-heading">
+      <Setter Property="Grid.RowSpan" Value="1" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow Grid.clip-body">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Grid.RowSpan" Value="1" />
+      <Setter Property="Margin" Value="5,0,0,0" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow Grid.clip-footer">
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="Grid.Row" Value="2" />
+      <Setter Property="Grid.RowSpan" Value="1" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow Panel.clip-row-summary">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- A density changes available content space. The card command targets use the same size in every view. -->
+    <Style Selector="ItemsControl.density-compact:not(.vertical) Panel.clip-slot">
+      <Setter Property="Width" Value="176" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+    </Style>
+    <Style Selector="ItemsControl.density-compact:not(.vertical) Border.clip-card">
+      <Setter Property="Width" Value="176" />
+    </Style>
+    <Style Selector="ItemsControl.density-compact:not(.vertical):not(.compact) Panel.clip-slot">
+      <Setter Property="Height" Value="148" />
+    </Style>
+    <Style Selector="ItemsControl.density-compact:not(.vertical):not(.compact) Border.clip-card">
+      <Setter Property="Height" Value="138" />
+    </Style>
+    <Style Selector="ItemsControl.density-spacious:not(.vertical) Panel.clip-slot">
+      <Setter Property="Width" Value="224" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+    </Style>
+    <Style Selector="ItemsControl.density-spacious:not(.vertical) Border.clip-card">
+      <Setter Property="Width" Value="224" />
+    </Style>
+    <Style Selector="ItemsControl.density-spacious:not(.vertical):not(.compact) TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="6" />
+    </Style>
+    <Style Selector="ItemsControl.vertical.density-compact:not(.rows) Panel.clip-slot">
+      <Setter Property="Height" Value="120" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <Style Selector="ItemsControl.vertical.density-compact:not(.rows) Border.clip-card">
+      <Setter Property="Height" Value="110" />
+    </Style>
+    <Style Selector="ItemsControl.vertical.density-spacious:not(.rows) Panel.clip-slot">
+      <Setter Property="Height" Value="164" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="ItemsControl.vertical.density-spacious:not(.rows) Border.clip-card">
+      <Setter Property="Height" Value="154" />
+    </Style>
+    <Style Selector="ItemsControl.vertical.density-spacious:not(.rows) TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="4" />
+    </Style>
+    <Style Selector="ItemsControl.rows.density-compact:not(.rows-narrow) Panel.clip-slot">
+      <Setter Property="Height" Value="45" />
+      <Setter Property="Margin" Value="0,0,0,3" />
+    </Style>
+    <Style Selector="ItemsControl.rows.density-compact:not(.rows-narrow) Border.clip-card">
+      <Setter Property="Height" Value="43" />
+    </Style>
+    <Style Selector="ItemsControl.rows-narrow.density-compact Panel.clip-slot">
+      <Setter Property="Margin" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ItemsControl.rows.density-spacious Panel.clip-slot">
+      <Setter Property="Height" Value="65" />
+      <Setter Property="Margin" Value="0,0,0,7" />
+    </Style>
+    <Style Selector="ItemsControl.rows.density-spacious Border.clip-card">
+      <Setter Property="Height" Value="63" />
+    </Style>
+    <Style Selector="ItemsControl.rows.density-spacious:not(.rows-narrow) Panel.clip-row-summary">
+      <Setter Property="MaxHeight" Value="34" />
+    </Style>
+    <Style Selector="ItemsControl.rows.density-spacious:not(.rows-narrow) TextBlock.clip-preview">
+      <Setter Property="MaxLines" Value="2" />
+    </Style>
+
+    <!-- The plate and foreground change together so a system palette change never mixes their colors. -->
     <Style Selector="Border.clip-card">
       <Setter Property="Background" Value="{DynamicResource CardBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.12" />
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
-        </Transitions>
-      </Setter>
     </Style>
     <Style Selector="Border.clip-card:pointerover">
       <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
     </Style>
-    <Style Selector="Border.clip-card.selected">
+    <Style Selector="Border.clip-card.selected, Border.clip-card.selected:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.card-title">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="Border.clip-card.selected TextBlock.card-title">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.clip-card.marked">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+    </Style>
+    <Style Selector="Button.icon-btn.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <!-- A press may start at the outermost pixel. Never scale the control that validates release coordinates. -->
+    <Style Selector="Border.clip-card.pressed, Border.clip-card.selected.pressed">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
+    <Style Selector="Border.clip-card.selected.pressed">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+    </Style>
 
-    <!-- Card action buttons: subtle until the card is hovered -->
+    <!-- Keep every action legible at rest, including on an unselected card in the light palette. -->
     <Style Selector="Border.clip-card StackPanel.card-actions">
-      <Setter Property="Opacity" Value="0.45" />
+      <Setter Property="Opacity" Value="0.78" />
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Border.clip-card:pointerover StackPanel.card-actions">
+    <Style Selector="Border.clip-card:pointerover StackPanel.card-actions, Border.clip-card:focus-within StackPanel.card-actions">
       <Setter Property="Opacity" Value="1" />
+    </Style>
+    <!-- Keyboard-selected card reveals its actions too — arrow-key navigation is useless if
+         pin/queue/rename/delete stay reachable by mouse hover only. -->
+    <Style Selector="Border.clip-card.selected StackPanel.card-actions">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <!-- Icon-only card buttons: no chrome at rest, a soft plate under the pointer -->
+    <Style Selector="StackPanel.card-actions > Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="CornerRadius" Value="{StaticResource PanelInsetRadius}" />
+      <Setter Property="MinWidth" Value="24" />
+      <Setter Property="MinHeight" Value="24" />
+    </Style>
+    <Style Selector="StackPanel.card-actions > Button:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+
+    <!-- An inactive shortcut disappears immediately, even when a reorder gives its digit to a new card. -->
+    <Style Selector="Border.slot-badge">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="11" />
+      <!-- Straddles the card's corner rather than sitting inside it, so the number never lands
+           on top of the card title. The strip's panel margin leaves room for the overhang. -->
+      <Setter Property="Margin" Value="-9,-9,0,0" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BoxShadow" Value="0 2 6 0 #40000000" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scale(0.76)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.slot-badge.on">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+
+    <!-- Keyboard hint chips in the footer -->
+    <Style Selector="Border.kbd">
+      <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="6,1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.kbd TextBlock">
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.hint-label">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextFaintBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Visible focus ring for the controls that had none: Tab/arrow-key users previously had
+         no way to see where keyboard focus was. -->
+    <Style Selector="Button.icon-btn:focus-visible, Button.seg:focus-visible, Button.danger:focus-visible, Button.primary:focus-visible, ToggleButton:focus-visible, ToggleSwitch:focus-visible, RadioButton:focus-visible, CheckBox:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
     </Style>
 
     <!-- OCR button on image cards: dim until it has read something, then lit like a badge -->
@@ -70,7 +445,7 @@
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
-      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="Opacity" Value="1" />
       <Setter Property="Transitions">
         <Transitions>
           <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
@@ -96,19 +471,48 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
 
+    <!-- Running: a slow pulse, because a recognition that takes a few seconds otherwise looks
+         identical to one that never started. -->
     <Style Selector="Button.ocr-badge.running">
       <Setter Property="Opacity" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector=":is(Window):not(.reduced):not(.subtle-effects) Button.ocr-badge.running">
+      <Style.Animations>
+        <Animation Duration="0:0:1.2" IterationCount="Infinite" Easing="SineEaseInOut">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+          <KeyFrame Cue="50%"><Setter Property="Opacity" Value="0.82" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
     </Style>
     <Style Selector="Button.ocr-badge.running /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
     </Style>
 
+    <!-- Checked, nothing to read: dimmer than idle, so "tried and empty" and "not tried" are not
+         the same picture. -->
+    <Style Selector="Button.ocr-badge.no-text">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource TextFaintBrush}" />
+    </Style>
+
     <Style Selector="Button.ocr-badge.failed">
       <Setter Property="Opacity" Value="1" />
-      <Setter Property="Foreground" Value="#FFFFFFFF" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
     <Style Selector="Button.ocr-badge.failed /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+
+    <!-- Recognized, but the engine wasn't confident — a hint, not a full failure -->
+    <Style Selector="Button.ocr-badge.low-confidence">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Foreground" Value="#FF1A1A1A" />
+    </Style>
+    <Style Selector="Button.ocr-badge.low-confidence /template/ ContentPresenter">
+      <Setter Property="Background" Value="#FFF2B84B" />
+      <Setter Property="BorderBrush" Value="#FFF2B84B" />
     </Style>
 
     <!-- Space switcher: quiet segments on a recessed track, the active one lifted with accent -->
@@ -138,14 +542,35 @@
       <Setter Property="Padding" Value="10,5" />
     </Style>
 
-    <!-- Settings gear: keep vector glyph vertically centered with sibling controls -->
-    <Style Selector="Button.icon-btn">
+    <!-- Chrome stays quiet until a button is hovered, focused or selected. -->
+    <Style Selector="Button.icon-btn, ToggleButton.regex, Button.quiet">
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="7" />
     </Style>
-    <Style Selector="Button.icon-btn /template/ ContentPresenter">
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Style Selector="Button.quiet">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="12,7" />
+    </Style>
+    <Style Selector="Button.icon-btn /template/ ContentPresenter, Button.quiet /template/ ContentPresenter, Button.primary /template/ ContentPresenter, ToggleButton.regex /template/ ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+          <BrushTransition Property="Foreground" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.icon-btn:pointerover /template/ ContentPresenter, ToggleButton.regex:pointerover /template/ ContentPresenter, Button.quiet:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.regex:checked /template/ ContentPresenter, Button.icon-btn.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="Button.seg:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
@@ -177,17 +602,32 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- Card queue toggle: lights up while the clip is staged in the queue -->
-    <Style Selector="Button.queue-toggle.queued">
-      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-      <Setter Property="FontWeight" Value="Bold" />
-    </Style>
-    <Style Selector="Button.queue-toggle.queued /template/ ContentPresenter">
+    <!-- Both persistent actions retain their plate when the pointer leaves. -->
+    <Style Selector="Button.queue-toggle.queued /template/ ContentPresenter, Button.pin-toggle.pinned /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
     </Style>
 
+    <!-- The field's chrome is Border.search-field around it. Fluent's TextBox template paints
+         its own opaque box inside that, which showed up as a black slab once focused. -->
+    <Style Selector="TextBox.inline-search /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="TextBox.inline-search:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="TextBox.inline-search:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="TextBox.inline-search /template/ TextBlock#PART_Watermark">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+
     <!-- Search field: accent ring while focused -->
-    <Style Selector="Border#SearchBorder">
+    <Style Selector="Border.search-field">
       <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
       <Setter Property="Transitions">
         <Transitions>
@@ -195,34 +635,72 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Border#SearchBorder:focus-within">
+    <Style Selector="Border.search-field:focus-within">
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="TextBlock.section-title">
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="17" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="Margin" Value="2,0,0,2" />
     </Style>
     <Style Selector="TextBlock.row-title">
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="14" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Margin" Value="0,0,12,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="TextBlock.row-hint">
-      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="LineHeight" Value="17" />
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="Margin" Value="0,2,12,0" />
+      <Setter Property="Margin" Value="0,3,12,0" />
     </Style>
+    <!-- Toast: stays in the tree so it can slide up on arrival instead of blinking on. Pointer
+         input is gated by IsHitTestVisible in the view, since a 0-opacity toast still covers the
+         cards underneath it. -->
+    <Style Selector="Border.toast">
+      <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Padding" Value="13,7,7,7" />
+      <Setter Property="BoxShadow" Value="0 8 24 0 #4D000000" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="translateY(12px)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.toast.on">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+
+    <Style Selector="Button.seg:pressed /template/ ContentPresenter, Button.icon-btn:pressed /template/ ContentPresenter, Button.quiet:pressed /template/ ContentPresenter, StackPanel.card-actions > Button:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+
     <Style Selector="Border.section-card">
       <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="16,14" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="18,16" />
+    </Style>
+    <Style Selector="Border.section-card ComboBox, Border.section-card TextBox">
+      <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
+      <Setter Property="CornerRadius" Value="7" />
     </Style>
     <Style Selector="Border.section-card ToggleSwitch">
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -231,7 +709,13 @@
     <Style Selector="Border.section-card ComboBox">
       <Setter Property="MinWidth" Value="180" />
       <Setter Property="MaxWidth" Value="360" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.section-card Button:not(.primary):not(.danger):not(.icon-btn)">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="CornerRadius" Value="7" />
     </Style>
     <Style Selector="Border.section-card Slider">
       <Setter Property="MinWidth" Value="120" />
@@ -241,13 +725,143 @@
       <Setter Property="Background" Value="#FFD13438" />
       <Setter Property="Foreground" Value="White" />
     </Style>
-    <Style Selector="Button.accent">
+    <!-- A separate class keeps Fluent's built-in accent template from overriding theme colors. -->
+    <Style Selector="Button.primary">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
     <Style Selector="TabControl > TabItem">
       <Setter Property="FontSize" Value="12.5" />
       <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <!-- One keyboard-accessible radio group, including an explicit selected state independent of color. -->
+    <Style Selector="RadioButton.palette">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="Margin" Value="2,3" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <!-- Transfer both selection colors with the check. Only the new check grows into place. -->
+          <Border Name="Swatch" CornerRadius="11" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="4,10">
+            <Grid>
+              <ContentPresenter Name="SwatchContent" Content="{TemplateBinding Content}" VerticalAlignment="Center"
+                                HorizontalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+              <Border Name="Chosen" Width="15" Height="15" CornerRadius="8" Margin="0,-3,3,0"
+                      Background="{DynamicResource AccentBrush}" Opacity="0" RenderTransform="scale(0.72)"
+                      HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Border.Transitions>
+                  <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                  </Transitions>
+                </Border.Transitions>
+                <Path Data="M1 4 L3.7 6.7 L9 1.4" Width="10" Height="8" StrokeLineCap="Round"
+                      StrokeJoin="Round" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.palette:pointerover">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="RadioButton.palette:checked">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="RadioButton.palette:checked /template/ Border#Chosen">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="RadioButton.palette:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="TabControl.settings-nav">
+      <Setter Property="Padding" Value="0" />
+      <!-- Keep the category column stable on short screens and when translated headers wrap. -->
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Vertical" />
+        </ItemsPanelTemplate>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="178,*">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <Grid>
+                <!-- Move only the highlight. The items and their keyboard/pointer targets stay fixed. -->
+                <Canvas IsHitTestVisible="False">
+                  <Border Name="CategoryHighlight" CornerRadius="9" Width="178"
+                          Height="{CompiledBinding ((TabItem)SelectedItem).Bounds.Height, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
+                          Canvas.Top="{CompiledBinding ((TabItem)SelectedItem).Bounds.Y, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
+                          IsVisible="{CompiledBinding ((TabItem)SelectedItem).IsVisible, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=False}"
+                          Background="{DynamicResource AccentSoftBrush}" />
+                </Canvas>
+                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+              </Grid>
+            </ScrollViewer>
+            <ContentPresenter Grid.Column="1" Name="PART_SelectedContentHost"
+                              Content="{TemplateBinding SelectedContent}"
+                              ContentTemplate="{TemplateBinding SelectedContentTemplate}"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <!-- A single header presenter prevents the platform tab accent from competing with
+         the current palette. Do not animate the entire pane on each search result. -->
+    <Style Selector="TabControl.settings-nav > TabItem">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="11,10" />
+      <Setter Property="Margin" Value="0,2" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="Width" Value="178" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Category" CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center"
+                              Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabControl.settings-nav > TabItem:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    </Style>
+    <Style Selector="TabControl.settings-nav > TabItem:selected">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- Changes to the motion preference apply to attached windows and capture hosts in place. -->
+    <Style Selector=":is(Control).reduced Border.clip-card, :is(Control).reduced StackPanel.card-actions, :is(Control).reduced Border.slot-badge, :is(Control).reduced Border.toast, :is(Control).reduced Button, :is(Control).reduced Border.search-field">
+      <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Window.subtle-effects StackPanel.card-actions, Window.subtle-effects Border.slot-badge">
+      <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector=":is(Control).reduced Button /template/ ContentPresenter, :is(Control).reduced ToggleButton.regex /template/ ContentPresenter, :is(Control).reduced RadioButton.palette /template/ Border, :is(Control).reduced TabItem /template/ Border#Category">
+      <Setter Property="Transitions" Value="{x:Null}" />
     </Style>
   </Application.Styles>
   <TrayIcon.Icons>
@@ -258,7 +872,11 @@
                 Clicked="Tray_Clicked">
         <TrayIcon.Menu>
           <NativeMenu>
+            <NativeMenuItem Header="Pause recording" IsVisible="False" local:App.MenuKey="shot.record.pause" Click="TrayToggleRecordingPause_Click" />
+            <NativeMenuItem Header="Stop and save" IsVisible="False" local:App.MenuKey="shot.record.stop" Click="TrayStopRecording_Click" />
+            <NativeMenuItem Header="Discard recording" IsVisible="False" local:App.MenuKey="shot.record.discard" Click="TrayDiscardRecording_Click" />
             <NativeMenuItem Header="Open panel" local:App.MenuKey="tray.open" Click="TrayOpen_Click" />
+            <NativeMenuItem Header="Pause for 15 minutes or resume" local:App.MenuKey="privacy.toggle" Click="TrayPause_Click" />
             <NativeMenuItem Header="Settings" local:App.MenuKey="tray.settings" Click="TraySettings_Click" />
             <NativeMenuItemSeparator />
             <NativeMenuItem Header="Clear history" local:App.MenuKey="tray.clear" Click="TrayClear_Click" />

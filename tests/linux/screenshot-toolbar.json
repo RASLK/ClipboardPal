@@ -1,0 +1,9 @@
+{
+  "TextGoal": [700, 450],
+  "CopyTextButton": [323, 540],
+  "MarkupGoal": [495, 450],
+  "RedactButton": [900, 520],
+  "EditMarkButton": [338, 520],
+  "NumberButton": [950, 520],
+  "CopyButton": [805, 610]
+}

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Avalonia;
 using ClipboardPal.Core.Abstractions;
 using ClipboardPal.Core.Models;
 using SharpHook.Native;
@@ -14,9 +15,19 @@ public sealed class HotEdgeService : IHotEdgeService
     private readonly CancellationTokenSource _cts = new();
 
     private DateTime? _edgeSince;
+    private Func<long>? _readPanelGeneration;
 
     public event Action? EdgeTriggered;
 
+    /// <summary>Links a queued corner trigger to the panel session visible when the dwell completed.</summary>
+    internal void TrackPanelSession(Func<long> readGeneration) => Volatile.Write(ref _readPanelGeneration, readGeneration);
+
+    /// <summary>
+    /// Starts polling for a configurable hover at a screen corner
+    /// </summary>
+    /// <param name="settings">The live corner and delay settings</param>
+    /// <param name="dispatcher">The dispatcher that delivers corner triggers</param>
+    /// <param name="pointer">The pointer tracker used before the Win32 fallback</param>
     public HotEdgeService(AppSettings settings, IUiDispatcher dispatcher, IPointerTracker pointer)
     {
         _settings = settings;
@@ -25,6 +36,10 @@ public sealed class HotEdgeService : IHotEdgeService
         _ = LoopAsync(_cts.Token);
     }
 
+    /// <summary>
+    /// Measures continuous corner dwell and posts a single UI trigger per visit
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation from service disposal</param>
     private async Task LoopAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
@@ -51,11 +66,32 @@ public sealed class HotEdgeService : IHotEdgeService
             if (DateTime.UtcNow - _edgeSince >= delay)
             {
                 _edgeSince = DateTime.UtcNow.AddYears(1); // prevent retrigger until leave corner
-                _dispatcher.Post(() => EdgeTriggered?.Invoke());
+                QueueActivation(cancellationToken);
             }
         }
     }
 
+    /// <summary>Delivers the corner event on the UI thread if the original panel session still owns it.</summary>
+    internal void QueueActivation(CancellationToken cancellationToken)
+    {
+        var readGeneration = Volatile.Read(ref _readPanelGeneration);
+        var generation = readGeneration?.Invoke();
+        _dispatcher.Post(() =>
+        {
+            if (!cancellationToken.IsCancellationRequested && ReferenceEquals(readGeneration, _readPanelGeneration) &&
+                generation == readGeneration?.Invoke())
+            {
+                EdgeTriggered?.Invoke();
+            }
+        });
+    }
+
+    /// <summary>
+    /// Reads the hook's pointer location or falls back to User32 on Windows
+    /// </summary>
+    /// <param name="x">Receives the desktop X coordinate</param>
+    /// <param name="y">Receives the desktop Y coordinate</param>
+    /// <returns>True when a pointer location is available</returns>
     private bool TryGetCursor(out int x, out int y)
     {
         if (_pointer.TryGetPosition(out x, out y))
@@ -72,58 +108,33 @@ public sealed class HotEdgeService : IHotEdgeService
         return false;
     }
 
+    /// <summary>
+    /// Checks the configured corner of each reported monitor, with a Windows virtual-desktop fallback
+    /// </summary>
+    /// <param name="x">The pointer's desktop X coordinate</param>
+    /// <param name="y">The pointer's desktop Y coordinate</param>
+    /// <param name="corner">The configured corner</param>
+    /// <returns>True when the pointer is in an activation zone</returns>
     private static bool IsOnConfiguredCorner(int x, int y, HotEdgeCorner corner)
     {
-        // Small square hit-zone at the chosen screen corner (virtual desktop bounds).
-        const int zone = 10;
-        if (!TryGetVirtualScreen(out var left, out var top, out var width, out var height))
-            return false;
-
-        var right = left + width - 1;
-        var bottom = top + height - 1;
-
-        return corner switch
-        {
-            HotEdgeCorner.TopLeft => x <= left + zone && y <= top + zone,
-            HotEdgeCorner.TopRight => x >= right - zone && y <= top + zone,
-            HotEdgeCorner.BottomLeft => x <= left + zone && y >= bottom - zone,
-            HotEdgeCorner.BottomRight => x >= right - zone && y >= bottom - zone,
-            _ => x >= right - zone && y >= bottom - zone
-        };
-    }
-
-    private static bool TryGetVirtualScreen(out int left, out int top, out int width, out int height)
-    {
-        left = top = width = height = 0;
+        var point = new PixelPoint(x, y);
         try
         {
             var screens = UioHook.CreateScreenInfo();
             if (screens is { Length: > 0 })
             {
-                left = screens.Min(s => s.X);
-                top = screens.Min(s => s.Y);
-                var right = screens.Max(s => s.X + s.Width);
-                var bottom = screens.Max(s => s.Y + s.Height);
-                width = right - left;
-                height = bottom - top;
-                return width > 0 && height > 0;
+                return screens.Any(screen => PanelPlacement.IsHotCorner(
+                    new PixelRect(screen.X, screen.Y, screen.Width, screen.Height), point, corner));
             }
         }
         catch
         {
-            // fall through
+            // Fall back to the virtual desktop if the hook cannot enumerate the screens.
         }
 
-        if (OperatingSystem.IsWindows())
-        {
-            left = GetSystemMetrics(76);
-            top = GetSystemMetrics(77);
-            width = GetSystemMetrics(78);
-            height = GetSystemMetrics(79);
-            return width > 0 && height > 0;
-        }
-
-        return false;
+        return OperatingSystem.IsWindows() && PanelPlacement.IsHotCorner(
+            new PixelRect(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)),
+            point, corner);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -133,12 +144,25 @@ public sealed class HotEdgeService : IHotEdgeService
         public int Y;
     }
 
+    /// <summary>
+    /// Reads the native pointer when the hook has no position yet
+    /// </summary>
+    /// <param name="lpPoint">Receives the pointer's desktop coordinates</param>
+    /// <returns>True when the query succeeds</returns>
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
+    /// <summary>
+    /// Reads a coordinate or extent of the Windows virtual desktop
+    /// </summary>
+    /// <param name="nIndex">The Win32 virtual-screen metric index</param>
+    /// <returns>The requested coordinate or extent</returns>
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
 
+    /// <summary>
+    /// Cancels corner polling and disposes its cancellation source
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         await _cts.CancelAsync().ConfigureAwait(false);

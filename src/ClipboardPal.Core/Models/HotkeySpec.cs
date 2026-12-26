@@ -6,7 +6,16 @@ public enum ThemeKind
 {
     Dark,
     Light,
-    System
+    System,
+    NewYear,
+    Dusk,
+    Graphite,
+    Nordic,
+    Aurora,
+    Forest,
+    Paper,
+    Midnight,
+    Autumn
 }
 
 public enum PanelDock
@@ -89,12 +98,6 @@ public enum OcrStatus
     Failed
 }
 
-public enum QuickSlotAction
-{
-    Paste,
-    Copy
-}
-
 /// <summary>Keyboard chord: modifiers + primary key name (A–Z, D0–D9, F1…). Platform-agnostic.</summary>
 public sealed class HotkeySpec
 {
@@ -110,6 +113,9 @@ public sealed class HotkeySpec
     [JsonIgnore]
     public bool HasModifier => Meta || Shift || Ctrl || Alt;
 
+    /// <summary>A portable shortcut needs a primary key and must never intercept ordinary typing.</summary>
+    internal bool IsComplete => HasModifier && !string.IsNullOrWhiteSpace(KeyName);
+
     /// <summary>Persisted as Win for compatibility with the WPF settings.json.</summary>
     public bool Win
     {
@@ -117,6 +123,7 @@ public sealed class HotkeySpec
         set => Meta = value;
     }
 
+    /// <summary>Formats the full shortcut with platform-specific modifier names.</summary>
     public override string ToString()
     {
         var parts = new List<string>(5);
@@ -128,6 +135,7 @@ public sealed class HotkeySpec
         return string.Join(" + ", parts);
     }
 
+    /// <summary>Returns just the held keys for panel and quick-slot hints.</summary>
     public string ModifiersLabel()
     {
         var parts = new List<string>(4);
@@ -138,6 +146,25 @@ public sealed class HotkeySpec
         return string.Join(" + ", parts);
     }
 
+    /// <summary>
+    /// Compact form for on-screen hints, where a spelled-out "Cmd + Shift" is too wide to sit
+    /// next to a key cap. macOS gets its canonical glyph order (⌃⌥⇧⌘); elsewhere the words stay,
+    /// just without the spaces around the plus.
+    /// </summary>
+    public string ModifiersGlyph()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return ModifiersLabel().Replace(" + ", "+");
+
+        var glyphs = new System.Text.StringBuilder(4);
+        if (Ctrl) glyphs.Append('⌃');
+        if (Alt) glyphs.Append('⌥');
+        if (Shift) glyphs.Append('⇧');
+        if (Meta) glyphs.Append('⌘');
+        return glyphs.ToString();
+    }
+
+    /// <summary>Displays number-row key names as digits without their internal D prefix.</summary>
     private static string KeyLabel(string name) =>
         name.Length == 2 && name[0] == 'D' && char.IsDigit(name[1]) ? name[1..] : name;
 }

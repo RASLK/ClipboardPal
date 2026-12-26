@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:m="using:ClipboardPal.Core.Models"
         xmlns:vm="using:ClipboardPal.Core.ViewModels"
+        xmlns:local="using:ClipboardPal"
         x:Class="ClipboardPal.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="ClipboardPal"
@@ -13,212 +14,746 @@
         Topmost="True"
         CanResize="False"
         WindowStartupLocation="Manual"
-        Deactivated="Window_Deactivated"
-        KeyDown="Window_KeyDown">
+        Deactivated="Window_Deactivated">
+
+  <Window.Styles>
+    <Style Selector="Border.narrow-tabs Button.seg">
+      <Setter Property="MinWidth" Value="36" />
+      <Setter Property="Padding" Value="4,5" />
+    </Style>
+    <!-- The compact result counter already includes the active queue size. -->
+    <Style Selector="Border.narrow-tabs Button.active Panel#QueueCountSlot">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <!-- Transfer selection immediately. Only the length of the new underline eases in. -->
+    <Style Selector="Border.selection-mark">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scaleX(0.12)" />
+      <Setter Property="RenderTransformOrigin" Value="0%,50%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.23" Easing="QuadraticEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.clip-card.selected Border.selection-mark">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector=":is(Window).reduced Border.selection-mark, :is(Window).subtle-effects Border.selection-mark">
+      <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="WrapPanel.notice-active">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border.card-type-glyph">
+      <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Border.clip-card:pointerover Border.card-type-glyph, Border.clip-card:focus-within Border.card-type-glyph">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+    </Style>
+    <!-- Change both sides of the contrast pair in the same frame. Only the artwork inside moves. -->
+    <Style Selector="Border.clip-card.selected Border.card-type-glyph">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.card-type-glyph > local|ThemeGlyph">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.clip-card.selected Border.card-type-glyph > local|ThemeGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="StackPanel.card-actions > Button local|ThemeGlyph">
+      <Setter Property="Width" Value="15" />
+      <Setter Property="Height" Value="15" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector=":is(Window):not(.reduced):not(.subtle-effects) Border.card-type-glyph > local|ThemeGlyph, :is(Window):not(.reduced):not(.subtle-effects) StackPanel.card-actions > Button local|ThemeGlyph">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Engagement" Duration="0:0:0.17" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Confirmation" Duration="0:0:0.22" Easing="QuadraticEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.clip-card:pointerover Border.card-type-glyph > local|ThemeGlyph, Border.clip-card:focus-within Border.card-type-glyph > local|ThemeGlyph, Border.clip-card.selected Border.card-type-glyph > local|ThemeGlyph">
+      <Setter Property="Engagement" Value="1" />
+    </Style>
+    <Style Selector="StackPanel.card-actions > Button:pointerover local|ThemeGlyph, StackPanel.card-actions > Button:focus-visible local|ThemeGlyph">
+      <Setter Property="Engagement" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector=":is(Window):not(.reduced):not(.subtle-effects) StackPanel.card-actions > Button:pressed local|ThemeGlyph, :is(Window):not(.reduced):not(.subtle-effects) Border.clip-card.pressed Border.card-type-glyph > local|ThemeGlyph">
+      <Setter Property="RenderTransform" Value="scale(0.86)" />
+    </Style>
+    <Style Selector="StackPanel.card-actions > Button:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <!-- A background reveals the group from its leading action without translating any button. -->
+    <Style Selector="Border.action-tray">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scaleX(0.18)" />
+      <Setter Property="RenderTransformOrigin" Value="0%,50%" />
+    </Style>
+    <Style Selector=":is(Window):not(.reduced):not(.subtle-effects) Border.action-tray">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.clip-card:pointerover Border.action-tray, Border.clip-card:focus-within Border.action-tray, Border.clip-card.selected Border.action-tray">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="scaleX(1)" />
+    </Style>
+    <Style Selector="StackPanel.card-actions > Button.queued local|ThemeGlyph, StackPanel.card-actions > Button.pinned local|ThemeGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource ThemeDetailBrush}" />
+      <Setter Property="Confirmation" Value="1" />
+    </Style>
+    <Style Selector="ItemsControl.compact Border.link-preview">
+      <Setter Property="Padding" Value="5,1" />
+    </Style>
+    <Style Selector="ItemsControl.compact TextBlock.preview-title">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).vertical-clips TextBlock.horizontal-keys">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window):not(.vertical-clips) TextBlock.vertical-keys">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ItemsControl#ClipsList VirtualizingStackPanel">
+      <Setter Property="Orientation" Value="Horizontal" />
+      <Setter Property="Margin" Value="10,10,2,2" />
+    </Style>
+    <Style Selector="ItemsControl#ClipsList.vertical VirtualizingStackPanel">
+      <Setter Property="Orientation" Value="Vertical" />
+    </Style>
+    <Style Selector="ItemsControl#ClipsList.rows-narrow VirtualizingStackPanel">
+      <Setter Property="Margin" Value="10,5,2,2" />
+    </Style>
+  </Window.Styles>
 
   <Border x:Name="PanelBorder"
           Background="{DynamicResource PanelBrush}"
           BorderBrush="{DynamicResource PanelBorderBrush}"
           BorderThickness="1,1,1,0"
           CornerRadius="16,16,0,0"
-          Padding="18,14,18,10">
-    <Grid RowDefinitions="Auto,*">
+          Padding="14,12,14,9">
+    <Panel>
+    <Grid x:Name="HistorySurface" RowDefinitions="Auto,*,Auto">
 
-      <!-- Top/Bottom: one row. Left/Right: stacked by ApplyHeaderLayout. -->
-      <Grid x:Name="HeaderGrid" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12" MinHeight="44">
-        <StackPanel x:Name="HeaderBrandSearch" Orientation="Horizontal" Spacing="16"
-                    VerticalAlignment="Center">
-          <TextBlock Text="ClipboardPal" FontSize="16" FontWeight="SemiBold"
-                     Foreground="{DynamicResource TextBrush}"
-                     VerticalAlignment="Center"
-                     x:Name="HintText" />
+      <!-- ApplyHeaderLayout stacks the search and actions when the panel is narrow. -->
+      <Grid x:Name="HeaderGrid" ColumnDefinitions="*,Auto,Auto" Margin="4,0,4,0" MinHeight="46">
+        <!-- The winter lights use spare header space behind search, so the artwork never reserves input space. -->
+        <Viewbox x:Name="HeaderArtwork" Width="156" Height="40" Margin="0,0,5,0"
+                 HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="False">
+          <Canvas Width="156" Height="40">
+            <Path Stroke="{DynamicResource AccentBrush}" StrokeThickness="1" Opacity="0.28"
+                  Data="M0,7 Q41,26 78,16 Q115,6 155,7 M16,11 Q48,29 84,20 Q118,10 155,11" />
+            <Path Stroke="{DynamicResource AccentBrush}" StrokeThickness="1" Opacity="0.62"
+                  Data="M43,18V27 M74,18V22 M115,9V19 M142,7V11" />
+            <Ellipse Canvas.Left="34" Canvas.Top="19" Width="18" Height="18"
+                     Fill="{DynamicResource ThemeDetailBrush}" Opacity="0.12" />
+            <Ellipse Canvas.Left="106" Canvas.Top="11" Width="18" Height="18"
+                     Fill="{DynamicResource ThemeDetailBrush}" Opacity="0.12" />
+            <Path Fill="{DynamicResource ThemeDetailBrush}"
+                  Data="M43,24 44.1,27 47,28 44.1,29 43,32 41.9,29 39,28 41.9,27Z
+                        M74,21 A1.5,1.5 0 1 1 74,24 A1.5,1.5 0 1 1 74,21Z
+                        M115,16 116,19 119,20 116,21 115,24 114,21 111,20 114,19Z
+                        M142,11 A1.3,1.3 0 1 1 142,13.6 A1.3,1.3 0 1 1 142,11Z" />
+            <Path Fill="{DynamicResource AccentBrush}" Opacity="0.46"
+                  Data="M23,28 A1,1 0 1 1 23,30 A1,1 0 1 1 23,28Z
+                        M61,33 A0.9,0.9 0 1 1 61,34.8 A0.9,0.9 0 1 1 61,33Z
+                        M92,27 A1.3,1.3 0 1 1 92,29.6 A1.3,1.3 0 1 1 92,27Z
+                        M130,31 A0.9,0.9 0 1 1 130,32.8 A0.9,0.9 0 1 1 130,31Z" />
+          </Canvas>
+        </Viewbox>
+        <Grid x:Name="HeaderBrandSearch" ColumnDefinitions="Auto,*" ColumnSpacing="16"
+              VerticalAlignment="Center">
+          <Grid x:Name="PanelBrand" ColumnDefinitions="Auto,Auto" ColumnSpacing="9" VerticalAlignment="Center">
+            <Border Width="38" Height="38" CornerRadius="{StaticResource PanelFrameRadius}"
+                    Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                    BorderThickness="1" IsHitTestVisible="False">
+              <Panel>
+                <local:ThemeScene x:Name="PanelTrim" Placement="Trim" Width="24" Height="24"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <PathIcon Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0"
+                          Foreground="{DynamicResource ThemeDetailBrush}"
+                          Data="M4,0 5.2,2.8 8,4 5.2,5.2 4,8 2.8,5.2 0,4 2.8,2.8Z" />
+              </Panel>
+            </Border>
+            <TextBlock Grid.Column="1" Text="ClipboardPal" FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" x:Name="HintText" />
+          </Grid>
 
           <!-- BorderBrush lives in the Border#SearchBorder style: a local value here would
                outrank the :focus-within setter and kill the focus ring. -->
-          <Border Background="{DynamicResource FieldBrush}"
-                  BorderThickness="1" CornerRadius="10" Padding="12,0,8,0"
-                  Width="440" Height="40"
-                  VerticalAlignment="Center"
-                  HorizontalAlignment="Left"
-                  x:Name="SearchBorder">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-              <TextBlock Text="⌕" FontSize="19" VerticalAlignment="Center" Margin="0,0,10,0"
-                         Foreground="{DynamicResource TextMutedBrush}" />
-              <TextBox x:Name="SearchBox" Grid.Column="1"
-                       Watermark="{Binding Loc[search.watermark]}"
+          <Border Grid.Column="1" Background="{DynamicResource FieldBrush}"
+                  BorderThickness="1" CornerRadius="10" Padding="10,0,6,0"
+                  MaxWidth="448" Height="38" VerticalAlignment="Center"
+                  x:Name="SearchBorder" Classes="search-field">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+              <local:ThemeGlyph Role="Search" Width="17" Height="17" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,9,0" VerticalAlignment="Center" />
+              <TextBox x:Name="SearchBox" Classes="inline-search" Grid.Column="1"
+                       Watermark="{Binding Loc[search.watermark]}" AutomationProperties.Name="{Binding Loc[search.watermark]}"
                        BorderThickness="0" Background="Transparent"
                        Foreground="{DynamicResource TextBrush}"
                        CaretBrush="{DynamicResource TextBrush}"
-                       FontSize="13"
+                       FontSize="14"
                        VerticalContentAlignment="Center"
-                       Text="{Binding SearchText}"
-                       KeyDown="SearchBox_KeyDown" />
-              <ToggleButton Grid.Column="2" Content=".*" ToolTip.Tip="{Binding Loc[tip.regex]}"
+                       Text="{Binding SearchText}" />
+              <!-- On a narrow panel the result count moves here, leaving the space tabs clickable. -->
+              <TextBlock x:Name="InlineCount" Grid.Column="2" Margin="4,0" VerticalAlignment="Center"
+                         IsVisible="{Binding !#HeaderCount.IsVisible}" Text="{Binding ResultCount}"
+                         ToolTip.Tip="{Binding SpaceCountTooltip}" FontSize="11"
+                         Foreground="{DynamicResource TextMutedBrush}" />
+              <Button Grid.Column="3" Classes="icon-btn"
+                      Command="{Binding ClearSearchCommand}"
+                      IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                      Padding="5" MinWidth="0" MinHeight="0" Margin="2,0"
+                      VerticalAlignment="Center"
+                      AutomationProperties.Name="{Binding Loc[tip.search.clear]}" ToolTip.Tip="{Binding Loc[tip.search.clear]}">
+                <PathIcon Width="11" Height="11" Foreground="{DynamicResource TextMutedBrush}"
+                          Data="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" />
+              </Button>
+              <Button Grid.Column="4" Classes="icon-btn" x:Name="FilterButton" Padding="6,4" MinWidth="28"
+                      Classes.active="{Binding HasFilters}" Click="Filters_Click"
+                      ToolTip.Tip="{Binding Loc[filters.title]}" AutomationProperties.Name="{Binding Loc[filters.title]}">
+                <local:ThemeGlyph Role="Filters" Width="18" Height="18" />
+              </Button>
+              <ToggleButton Grid.Column="5" Classes="regex" Content=".*" AutomationProperties.Name="{Binding Loc[tip.regex]}" ToolTip.Tip="{Binding Loc[tip.regex]}"
                             IsChecked="{Binding UseRegex}"
-                            VerticalAlignment="Center" Padding="10,6" Margin="4,0,0,0" />
+                            VerticalAlignment="Center" Padding="9,5" Margin="2,0,0,0"
+                            FontSize="12" MinWidth="0" MinHeight="0" CornerRadius="7" />
             </Grid>
           </Border>
-        </StackPanel>
+        </Grid>
 
         <!-- Space switcher: the panel shows one of three clip spaces at a time -->
         <Border x:Name="SpaceSwitcher" Grid.Column="1"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="{DynamicResource FieldBrush}"
-                BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1"
-                CornerRadius="10" Padding="3" Margin="12,0">
-          <StackPanel x:Name="SpaceSwitcherTabs" Orientation="Horizontal" Spacing="2"
-                      HorizontalAlignment="Center" VerticalAlignment="Center">
+                Background="{DynamicResource SectionBrush}"
+                BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
+                CornerRadius="9" Padding="3" Margin="14,0">
+          <Grid x:Name="SpaceSwitcherTabs" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="2"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
             <!-- All three tabs use TextBlock content so baselines match (Queue also has a pill). -->
-            <Button Classes="seg" Classes.active="{Binding IsHistorySpace}"
+            <Button x:Name="HistoryTab" Classes="seg" Classes.active="{Binding IsHistorySpace}"
+                    AutomationProperties.Name="{Binding Loc[tab.history]}" ToolTip.Tip="{Binding HistoryTabHint}"
+                    AutomationProperties.HelpText="{Binding HistoryTabHint}"
                     Command="{Binding SetSpaceCommand}"
                     CommandParameter="{x:Static m:PanelSpace.History}">
-              <TextBlock Text="{Binding Loc[tab.history]}" VerticalAlignment="Center" />
+              <Panel>
+                <Panel IsVisible="{Binding !HasActiveCollection}">
+                  <TextBlock x:Name="HistoryTabLabel" Text="{Binding Loc[tab.history]}"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <local:ThemeGlyph Role="History" Width="16" Height="16" Foreground="{DynamicResource TextBrush}"
+                                    IsVisible="{Binding !#HistoryTabLabel.IsVisible}" />
+                </Panel>
+                <Grid IsVisible="{Binding HasActiveCollection}" ColumnSpacing="6" ColumnDefinitions="*,Auto">
+                  <TextBlock x:Name="CollectionTitle" Text="{Binding ActiveCollection.Name}" MaxWidth="100"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <PathIcon Grid.Column="1" Width="9" Height="9" VerticalAlignment="Center"
+                            Data="M 0,1 L 1,0 5,4 9,0 10,1 6,5 10,9 9,10 5,6 1,10 0,9 4,5 Z" />
+                </Grid>
+              </Panel>
             </Button>
-            <Button Classes="seg" Classes.active="{Binding IsQueueSpace}"
+            <Button x:Name="QueueTab" Grid.Column="1" Classes="seg" Classes.active="{Binding IsQueueSpace}"
+                    AutomationProperties.Name="{Binding QueueTitle}"
+                    AutomationProperties.HelpText="{Binding QueueTabHint}"
                     Command="{Binding SetSpaceCommand}"
                     CommandParameter="{x:Static m:PanelSpace.Queue}"
-                    ToolTip.Tip="{Binding Loc[tip.queue.tab]}">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Loc[tab.queue]}" VerticalAlignment="Center" />
-                <Border Classes="count-pill" IsVisible="{Binding HasQueueItems}">
-                  <TextBlock Text="{Binding QueueCount}" VerticalAlignment="Center" />
-                </Border>
-              </StackPanel>
+                    ToolTip.Tip="{Binding QueueTabHint}">
+              <Grid ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+                <TextBlock x:Name="QueueTitle" Text="{Binding QueueTitle}" TextTrimming="CharacterEllipsis"
+                           MaxWidth="100" VerticalAlignment="Center" />
+                <Panel x:Name="QueueCountSlot" Grid.Column="1">
+                  <Border Classes="count-pill" Margin="6,0,0,0" IsVisible="{Binding HasQueueItems}">
+                    <TextBlock Text="{Binding QueueCount}" VerticalAlignment="Center" />
+                  </Border>
+                </Panel>
+                <PathIcon Grid.Column="2" Margin="6,0,0,0" Width="9" Height="9" VerticalAlignment="Center" IsVisible="{Binding IsNamedQueueSpace}"
+                          Data="M 0,1 L 1,0 5,4 9,0 10,1 6,5 10,9 9,10 5,6 1,10 0,9 4,5 Z" />
+              </Grid>
             </Button>
-            <Button Classes="seg" Classes.active="{Binding IsTrashSpace}"
+            <Button Grid.Column="2" Classes="seg" Classes.active="{Binding IsTrashSpace}"
+                    AutomationProperties.Name="{Binding Loc[tab.trash]}" ToolTip.Tip="{Binding Loc[tab.trash]}"
                     Command="{Binding SetSpaceCommand}"
                     CommandParameter="{x:Static m:PanelSpace.Trash}">
-              <TextBlock Text="{Binding Loc[tab.trash]}" VerticalAlignment="Center" />
+              <Panel>
+                <TextBlock x:Name="TrashTabLabel" Text="{Binding Loc[tab.trash]}" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+                <local:ThemeGlyph Role="Delete" Width="16" Height="16" Foreground="{DynamicResource TextBrush}"
+                                  IsVisible="{Binding !#TrashTabLabel.IsVisible}" />
+              </Panel>
             </Button>
-          </StackPanel>
+          </Grid>
         </Border>
 
-        <StackPanel x:Name="HeaderActions" Grid.Column="2" Orientation="Horizontal" Spacing="8"
+        <StackPanel x:Name="HeaderActions" Grid.Column="2" Orientation="Horizontal" Spacing="3"
                     VerticalAlignment="Center" HorizontalAlignment="Right">
-          <Border Background="{DynamicResource FieldBrush}" CornerRadius="9"
-                  Padding="10,0" Height="36" VerticalAlignment="Center"
+          <Panel IsVisible="{Binding #PauseIndicator.IsVisible}" VerticalAlignment="Center"
+                 ToolTip.Tip="{Binding #PauseIndicator.Text}">
+            <Panel x:Name="PauseCaption">
+              <TextBlock x:Name="PauseIndicator" IsVisible="False" FontSize="11" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextBrush}" />
+            </Panel>
+            <PathIcon Width="13" Height="13" Foreground="{DynamicResource AccentBrush}"
+                      IsVisible="{Binding !#PauseCaption.IsVisible}" AutomationProperties.Name="{Binding #PauseIndicator.Text}"
+                      Data="M2,1 H6 V13 H2 Z M8,1 H12 V13 H8 Z" />
+          </Panel>
+          <Border x:Name="HeaderCount" Background="{DynamicResource ChipBrush}" CornerRadius="6"
+                  Padding="8,0" Height="23" MinWidth="28" Margin="0,0,7,0" VerticalAlignment="Center"
                   ToolTip.Tip="{Binding SpaceCountTooltip}">
-            <TextBlock Text="{Binding SpaceCount}"
-                       Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5"
+            <TextBlock x:Name="CountLabel" Text="{Binding ResultCount}"
+                       Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" FontWeight="SemiBold"
                        VerticalAlignment="Center" HorizontalAlignment="Center" />
           </Border>
-          <Button Content="{Binding Loc[btn.clear]}" Command="{Binding ClearUnpinnedCommand}"
-                  Padding="14,8" MinHeight="36" VerticalAlignment="Center"
-                  ToolTip.Tip="{Binding ClearTooltip}" />
-          <!-- PathIcon avoids emoji ascent metrics that push ⚙ above the row baseline. -->
+          <Button x:Name="TextToolsButton" Classes="icon-btn" Padding="9,7" MinHeight="36" MinWidth="36"
+                  IsVisible="{Binding !IsTrashSpace}" IsEnabled="{Binding !IsSearching}"
+                  VerticalAlignment="Center" Click="TextTools_Click" CornerRadius="9">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <local:ThemeGlyph x:Name="CombinationGlyph" Role="Text" Width="18" Height="18" Foreground="{DynamicResource TextBrush}" />
+              <TextBlock x:Name="MarkedCount" IsVisible="False" FontWeight="SemiBold" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="OptionsButton" Classes="icon-btn" Click="Options_Click"
+                  Padding="9,7" MinHeight="36" MinWidth="36" VerticalAlignment="Center" CornerRadius="9"
+                  AutomationProperties.Name="{Binding Loc[panel.options]}" ToolTip.Tip="{Binding Loc[panel.options]}">
+            <local:ThemeGlyph Role="Options" Width="18" Height="18" Foreground="{DynamicResource TextBrush}" />
+          </Button>
           <Button Classes="icon-btn" Click="Settings_Click"
                   Padding="10,8" MinHeight="36" MinWidth="40" VerticalAlignment="Center"
-                  ToolTip.Tip="{Binding Loc[tip.settings]}">
-            <PathIcon Width="16" Height="16"
-                      Foreground="{DynamicResource TextBrush}"
-                      Data="M12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" />
+                  CornerRadius="9"
+                  AutomationProperties.Name="{Binding Loc[tip.settings]}" ToolTip.Tip="{Binding Loc[tip.settings]}">
+            <local:ThemeGlyph Role="Settings" Width="18" Height="18" />
           </Button>
         </StackPanel>
       </Grid>
 
-      <ScrollViewer x:Name="ClipsScroll" Grid.Row="1"
+      <Border Grid.Row="1" Height="1" Margin="5,2,5,0" VerticalAlignment="Top"
+              Background="{DynamicResource PanelBorderBrush}" IsHitTestVisible="False" />
+      <Grid x:Name="ClipsArea" Grid.Row="1" RowDefinitions="*,0" ColumnDefinitions="*,0">
+      <ScrollViewer x:Name="ClipsScroll" IsEnabled="{Binding !IsSearching}"
                     HorizontalScrollBarVisibility="Auto"
-                    VerticalScrollBarVisibility="Disabled">
-        <ItemsControl x:Name="ClipsList" ItemsSource="{Binding FilteredItems}">
+                    VerticalScrollBarVisibility="Disabled"
+                    AllowAutoHide="True">
+        <local:ClipItemsControl x:Name="ClipsList" ItemsSource="{Binding FilteredItems}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="2,4,2,2" />
+              <!-- Preload a narrow edge while keeping full card trees out of the clear-search path. -->
+              <VirtualizingStackPanel CacheLength="0.10" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="m:ClipItem">
-              <Panel Width="168" Height="178">
-                <Border Width="168" Height="168" Margin="0,10,0,0"
-                        Classes="clip-card"
-                        Classes.selected="{Binding IsSelected}"
-                        BorderThickness="1.5" CornerRadius="10"
+              <!-- All views keep the same clip and interaction handlers. -->
+              <Panel Classes="clip-slot">
+                <Border Classes="clip-card"
+                        Classes.selected="{Binding IsSelected}" Classes.marked="{Binding IsMarked}"
+                        BorderThickness="1"
                         ClipToBounds="True"
                         Cursor="Hand"
                         PointerPressed="Card_PointerPressed"
                         PointerReleased="Card_PointerReleased"
+                        PointerCaptureLost="Card_PointerCaptureLost"
                         Tag="{Binding}">
-                  <Grid Margin="8" RowDefinitions="Auto,*,Auto">
-                    <Grid ColumnDefinitions="*,Auto,Auto">
-                      <TextBlock Text="{Binding DisplayTitle}" FontSize="11" FontWeight="SemiBold"
-                                 Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                                 IsVisible="{Binding !IsEditing}" />
-                      <TextBox Text="{Binding Title}" FontSize="11"
-                               MaxWidth="130" MinWidth="0"
-                               IsVisible="{Binding IsEditing}"
-                               KeyDown="TitleEditor_KeyDown"
-                               LostFocus="TitleEditor_LostFocus" />
-                      <!-- Only on pictures: picks a region of the image and reads its text -->
-                      <Button Grid.Column="1" Classes="ocr-badge"
-                              Classes.done="{Binding HasOcr}"
-                              Classes.running="{Binding IsOcrRunning}"
-                              Classes.failed="{Binding IsOcrFailed}"
-                              Content="OCR" Tag="{Binding}"
-                              Click="Ocr_Click"
-                              IsVisible="{Binding IsImage}" />
-                      <TextBlock Grid.Column="2" Text="📌" FontSize="11" Margin="4,0,0,0"
-                                 IsVisible="{Binding IsPinned}" />
-                    </Grid>
+                  <Panel>
+                    <Border Classes="selection-mark" Background="{DynamicResource ThemeDetailBrush}"
+                            Width="82" Height="3" CornerRadius="0,0,2,2"
+                            IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Left"
+                            Margin="10,0,0,0" />
+                    <Grid Classes="clip-frame" RowDefinitions="Auto,*,Auto" ColumnDefinitions="Auto,*,Auto">
+                      <Grid Classes="clip-heading" ColumnDefinitions="*,Auto,Auto,Auto" MinHeight="23">
+                        <Panel IsVisible="{Binding !IsEditing}">
+                          <Panel Classes="clip-kind-badge">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                        IsVisible="{Binding !IsImage}">
+                              <Border Classes="card-type-glyph" IsVisible="{Binding LinkUrl, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+                                <local:ThemeGlyph Role="ClipText" />
+                              </Border>
+                              <Border Classes="card-type-glyph" IsVisible="{Binding LinkUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <local:ThemeGlyph Role="ClipLink" />
+                              </Border>
+                              <Panel Classes="clip-kind-labels">
+                                <TextBlock Classes="type-label" Text="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[type.text]}"
+                                           IsVisible="{Binding LinkUrl, Converter={x:Static StringConverters.IsNullOrEmpty}}"
+                                           FontSize="{StaticResource PanelCaptionSize}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                <TextBlock Classes="type-label" Text="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[type.link]}"
+                                           IsVisible="{Binding LinkUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           FontSize="{StaticResource PanelCaptionSize}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ThemeDetailBrush}" VerticalAlignment="Center" />
+                              </Panel>
+                            </StackPanel>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center" IsVisible="{Binding IsImage}">
+                              <Border Classes="card-type-glyph">
+                                <local:ThemeGlyph Role="ClipImage" />
+                              </Border>
+                              <TextBlock Grid.Column="1" Classes="type-label" FontSize="{StaticResource PanelCaptionSize}" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                                         TextTrimming="CharacterEllipsis"
+                                         Text="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[type.image]}" />
+                            </Grid>
+                          </Panel>
+                          <Button Classes="icon-btn clip-reveal" Tag="{Binding}" Click="PreviewClip_Click"
+                                  AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[panel.layout.showClip]}"
+                                  ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[panel.layout.showClip]}">
+                            <local:ThemeGlyph Role="View" Width="16" Height="16" />
+                          </Button>
+                        </Panel>
+                        <TextBox Classes="clip-title-editor" Text="{Binding DraftTitle}" FontSize="12"
+                                 MaxWidth="130" MinWidth="0" HorizontalAlignment="Stretch"
+                                 IsVisible="{Binding IsEditing}"
+                                 KeyDown="TitleEditor_KeyDown"
+                                 LostFocus="TitleEditor_LostFocus" />
+                        <!-- Only on pictures: picks a region of the image and reads its text -->
+                        <Button Grid.Column="1" Classes="ocr-badge"
+                                Classes.done="{Binding HasOcr}"
+                                Classes.running="{Binding IsOcrRunning}"
+                                Classes.failed="{Binding IsOcrFailed}"
+                                Classes.no-text="{Binding IsOcrNoText}"
+                                Classes.low-confidence="{Binding IsOcrLowConfidence}"
+                                Content="OCR" Tag="{Binding}"
+                                Click="Ocr_Click"
+                                ToolTip.Tip="{Binding OcrTooltip}"
+                                IsVisible="{Binding IsImage}" />
+                        <local:ThemeGlyph Role="Pin" Width="12" Height="12" Foreground="{DynamicResource ThemeDetailBrush}"
+                                          Grid.Column="2" Margin="5,0,0,0" VerticalAlignment="Center" IsVisible="{Binding IsPinned}" />
+                        <PathIcon Grid.Column="3" Width="11" Height="11" Margin="5,0,0,0"
+                                  Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsMarked}"
+                                  IsHitTestVisible="False" Data="M2,12 L5,9 L10,14 L20,4 L23,7 L10,20 Z" />
+                      </Grid>
 
-                    <Border Grid.Row="1" Margin="0,6,0,0" ClipToBounds="True">
-                      <Panel>
-                        <TextBlock Text="{Binding PreviewText}" FontSize="11"
-                                   Foreground="{DynamicResource TextBrush}"
-                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                   MaxLines="5"
-                                   IsVisible="{Binding ImagePath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-                        <Image Source="{Binding ImagePath, Converter={StaticResource ImageThumb}}"
-                               Stretch="Uniform"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                               IsVisible="{Binding ImagePath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                      </Panel>
-                    </Border>
+                      <Grid Classes="clip-body" ClipToBounds="True" RowDefinitions="Auto,*">
+                        <local:SearchHitTextBlock Field="Title" HitBrush="{DynamicResource AccentBrush}"
+                            HighlightClip="{Binding}" Highlights="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Highlights}"
+                            Classes="card-title preview-title" Text="{Binding DisplayTitle}"
+                                   TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                                   ToolTip.Tip="{Binding DisplayTitle}" />
+                        <Panel Grid.Row="1" Classes="clip-row-summary">
+                          <Panel IsVisible="{Binding !IsImage}">
+                            <local:SearchHitTextBlock Field="Card" HitBrush="{DynamicResource AccentBrush}"
+                                HighlightClip="{Binding}" Highlights="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Highlights}"
+                                Text="{Binding PreviewText}" Classes="clip-preview"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="18"
+                                       IsVisible="{Binding LinkUrl, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                            <Border Classes="link-preview" BorderBrush="{DynamicResource PanelBorderBrush}"
+                                    CornerRadius="{StaticResource PanelInsetRadius}" VerticalAlignment="Top"
+                                    IsVisible="{Binding LinkUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                              <local:SearchHitTextBlock Field="Card" HitBrush="{DynamicResource AccentBrush}"
+                                  HighlightClip="{Binding}" Highlights="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Highlights}"
+                                  Text="{Binding PreviewText}" Classes="clip-preview"
+                                         LineHeight="16" Foreground="{DynamicResource AccentBrush}"
+                                         TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LinkUrl}" />
+                            </Border>
+                          </Panel>
+                          <Border Classes="clip-image-summary" IsVisible="{Binding IsImage}"
+                                  CornerRadius="{StaticResource PanelInsetRadius}" ClipToBounds="True">
+                            <Grid ColumnDefinitions="2*,3*" Classes.with-preview="{Binding HasOcr}">
+                              <local:ClipThumbnail ThumbnailPath="{Binding ImagePath}"
+                                                   Stretch="Uniform" VerticalAlignment="Center" />
+                              <local:SearchHitTextBlock Field="Card" HitBrush="{DynamicResource AccentBrush}"
+                                  HighlightClip="{Binding}" Highlights="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Highlights}"
+                                  Classes="side-ocr" Text="{Binding PreviewText}" TextWrapping="Wrap" LineHeight="17"
+                                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource TextBrush}" />
+                            </Grid>
+                          </Border>
+                        </Panel>
+                      </Grid>
 
-                    <Grid Grid.Row="2" Margin="0,4,0,0" ColumnDefinitions="*,Auto" MinHeight="22">
-                      <TextBlock Text="{Binding CreatedAt, Converter={StaticResource RelativeTime}}"
-                                 FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
-                                 TextTrimming="CharacterEllipsis"
-                                 VerticalAlignment="Center" />
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1"
-                                  Classes="card-actions"
-                                  IsVisible="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).ShowClipMenuButtons}">
-                        <!-- Pinning and queueing are history concepts — dead buttons on trashed cards -->
-                        <Button Content="📌" Padding="3,2" FontSize="10" Tag="{Binding}"
-                                IsVisible="{Binding !IsInTrash}"
-                                Click="Pin_Click" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.pin]}" />
-                        <Button Content="＋" Padding="3,2" FontSize="10" Tag="{Binding}"
-                                IsVisible="{Binding !IsInTrash}"
-                                Classes="queue-toggle" Classes.queued="{Binding IsQueued}"
-                                Click="Queue_Click" ToolTip.Tip="{Binding QueueTooltip}" />
-                        <Button Content="✏" Padding="3,2" FontSize="10" Tag="{Binding}"
-                                Click="Rename_Click" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.rename]}" />
-                        <Button Content="🗑" Padding="3,2" FontSize="10" Tag="{Binding}"
-                                Click="Delete_Click" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.delete]}" />
-                      </StackPanel>
+                      <Grid Classes="clip-footer" ColumnDefinitions="*,Auto" MinHeight="24">
+                        <TextBlock Classes="clip-age" Text="{Binding CreatedAt, Converter={StaticResource RelativeTime}, ConverterParameter=compact}"
+                                   FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"
+                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CreatedAt, Converter={StaticResource RelativeTime}}"
+                                   VerticalAlignment="Center" />
+                        <Panel Grid.Column="1" IsVisible="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).ShowClipMenuButtons}">
+                          <Border Classes="action-tray" Background="{DynamicResource ChipBrush}"
+                                  IsHitTestVisible="False" CornerRadius="{StaticResource PanelCardRadius}" />
+                          <StackPanel Orientation="Horizontal" Classes="card-actions">
+                            <!-- Only pictures can be looked at, and a 150px preview is not looking -->
+                            <Button Tag="{Binding}"
+                                    IsVisible="{Binding IsImage}"
+                                    Click="View_Click" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.view]}" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.view]}">
+                              <local:ThemeGlyph Role="View" />
+                            </Button>
+                            <!-- Pinning and queueing are history concepts — dead buttons on trashed cards -->
+                            <Button Tag="{Binding}"
+                                    IsVisible="{Binding !IsInTrash}"
+                                    Classes="pin-toggle" Classes.pinned="{Binding IsPinned}"
+                                    Click="Pin_Click" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.pin]}" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.pin]}">
+                              <local:ThemeGlyph Role="Pin" />
+                            </Button>
+                            <Button Tag="{Binding}"
+                                    IsVisible="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).ShowQueueToggle}"
+                                    Classes="queue-toggle" Classes.queued="{Binding IsQueued}"
+                                    Click="Queue_Click" AutomationProperties.Name="{Binding QueueTooltip}" ToolTip.Tip="{Binding QueueTooltip}">
+                              <local:ThemeGlyph Role="Queue" />
+                            </Button>
+                            <Button Tag="{Binding}"
+                                    Click="Rename_Click" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.rename]}" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).Loc[tip.rename]}">
+                              <local:ThemeGlyph Role="Edit" />
+                            </Button>
+                            <Button Tag="{Binding}"
+                                    Click="Delete_Click" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).DeleteTooltip}" ToolTip.Tip="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).DeleteTooltip}">
+                              <local:ThemeGlyph Role="Delete" />
+                            </Button>
+                          </StackPanel>
+                        </Panel>
+                      </Grid>
                     </Grid>
-                  </Grid>
+                  </Panel>
                 </Border>
 
-                <Border Width="24" Height="24" CornerRadius="12"
-                        Background="{DynamicResource AccentBrush}"
-                        HorizontalAlignment="Left" VerticalAlignment="Top"
-                        IsVisible="{Binding SlotNumber, Converter={StaticResource SlotVisible}}">
-                  <TextBlock Text="{Binding SlotBadge}" FontWeight="Bold" FontSize="12"
+                <!-- Quick-slot number. Kept in the tree at zero opacity so holding the hotkey
+                     modifiers scales the badges in; never hit-testable, or it would eat clicks
+                     aimed at the card's top-left corner. -->
+                <Border Classes="slot-badge"
+                        Classes.on="{Binding SlotNumber, Converter={StaticResource SlotVisible}}"
+                        IsHitTestVisible="False"
+                        HorizontalAlignment="Left" VerticalAlignment="Top">
+                  <TextBlock Text="{Binding SlotBadge}"
+                             FontWeight="Bold" FontSize="12"
                              Foreground="{DynamicResource AccentTextBrush}"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
               </Panel>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        </local:ClipItemsControl>
       </ScrollViewer>
+        <Border x:Name="PreviewPane" Grid.Column="1" IsVisible="False"
+                Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1" CornerRadius="{StaticResource PanelFrameRadius}" Padding="10,6" Margin="7,10,2,5" ClipToBounds="True">
+          <Grid RowDefinitions="Auto,*" RowSpacing="4">
+            <Grid x:Name="PreviewHeader" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <TextBlock x:Name="PreviewType" FontSize="{StaticResource PanelCaptionSize}" Foreground="{DynamicResource AccentBrush}"
+                         VerticalAlignment="Center" />
+              <local:SearchHitTextBlock Field="Title" HitBrush="{DynamicResource AccentBrush}"
+                  Highlights="{Binding Highlights}"
+                  x:Name="PreviewTitle" Grid.Column="1" FontSize="{StaticResource PanelBodySize}" FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextBrush}" />
+            </Grid>
+            <Border Grid.Row="1" Background="{DynamicResource FieldBrush}" CornerRadius="{StaticResource PanelInsetRadius}"
+                    ClipToBounds="True">
+              <Panel>
+                <ScrollViewer x:Name="PreviewTextScroll" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{Binding Loc[panel.layout.preview]}">
+                  <local:SearchHitTextBlock Field="Preview" HitBrush="{DynamicResource AccentBrush}"
+                      Highlights="{Binding Highlights}"
+                      x:Name="PreviewText" TextWrapping="Wrap" FontSize="{StaticResource PanelBodySize}" LineHeight="17"
+                             Padding="7,4" Foreground="{DynamicResource TextBrush}" />
+                </ScrollViewer>
+                <Image x:Name="PreviewImage" IsVisible="False" Stretch="Uniform" Margin="4"
+                       AutomationProperties.Name="{Binding Loc[type.image]}" />
+                <TextBlock x:Name="PreviewStatus" IsVisible="False" Text="{Binding Loc[panel.layout.imageUnavailable]}"
+                           TextWrapping="Wrap" TextAlignment="Center" Padding="5,0"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+              </Panel>
+            </Border>
+          </Grid>
+        </Border>
+      </Grid>
+      <local:PanelMotionLayer x:Name="PanelEffectsLayer" Grid.RowSpan="3" ZIndex="2"
+                              IsHitTestVisible="False" ClipToBounds="True" />
 
       <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
-                  Spacing="8" IsVisible="{Binding IsEmpty}">
-        <TextBlock Text="{Binding EmptyIcon}" FontSize="28" HorizontalAlignment="Center" Opacity="0.6" />
+                  Spacing="10" IsVisible="{Binding IsEmpty}">
+        <!-- Vector glyphs, not emoji: emoji render differently per platform and per font, and
+             sit off the text baseline. -->
+        <Panel Width="34" Height="34" HorizontalAlignment="Center" IsVisible="{Binding !HasCorrection}">
+          <PathIcon Width="30" Height="30" Opacity="0.45"
+                    Foreground="{DynamicResource TextMutedBrush}"
+                    IsVisible="{Binding IsHistorySpace}"
+                    Data="M19,3H14.82C14.4,1.84 13.3,1 12,1C10.7,1 9.6,1.84 9.18,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,3A1,1 0 0,1 13,4A1,1 0 0,1 12,5A1,1 0 0,1 11,4A1,1 0 0,1 12,3M7,7H17V5H19V19H5V5H7V7Z" />
+          <PathIcon Width="30" Height="30" Opacity="0.45"
+                    Foreground="{DynamicResource TextMutedBrush}"
+                    IsVisible="{Binding IsQueueSpace}"
+                    Data="M2,12H6L8,15H16L18,12H22V19A2,2 0 0,1 20,21H4A2,2 0 0,1 2,19V12M4,3H20A2,2 0 0,1 22,5V10H17L15,13H9L7,10H2V5A2,2 0 0,1 4,3Z" />
+          <PathIcon Width="30" Height="30" Opacity="0.45"
+                    Foreground="{DynamicResource TextMutedBrush}"
+                    IsVisible="{Binding IsTrashSpace}"
+                    Data="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
+        </Panel>
         <TextBlock Text="{Binding EmptyMessage}"
                    Foreground="{DynamicResource TextMutedBrush}" FontSize="13"
-                   HorizontalAlignment="Center" MaxWidth="360" TextWrapping="Wrap" TextAlignment="Center" />
+                   HorizontalAlignment="Center" MaxWidth="380" TextWrapping="Wrap" TextAlignment="Center" />
+        <Button x:Name="CorrectionButton" HorizontalAlignment="Center" MaxWidth="360" Padding="12,5"
+                IsVisible="{Binding HasCorrection}" Tag="{Binding Correction}" Click="Correction_Click"
+                AutomationProperties.Name="{Binding CorrectionLabel}" ToolTip.Tip="{Binding CorrectionLabel}">
+          <TextBlock Text="{Binding CorrectionLabel}" Foreground="{DynamicResource AccentBrush}"
+                     TextTrimming="CharacterEllipsis" />
+        </Button>
       </StackPanel>
+
+      <ProgressBar Grid.Row="1" Height="2" VerticalAlignment="Top" IsIndeterminate="{Binding IsSearching}"
+                   IsVisible="{Binding IsSearching}" Foreground="{DynamicResource AccentBrush}" />
+      <ProgressBar Grid.Row="1" Height="2" VerticalAlignment="Top" IsIndeterminate="{Binding NamedQueueBusy}"
+                   IsVisible="{Binding NamedQueueBusy}" Foreground="{DynamicResource AccentBrush}" />
+      <Border Grid.Row="1" x:Name="NamedQueueAlert" HorizontalAlignment="Center" VerticalAlignment="Top"
+              IsVisible="{Binding NamedQueueNeedsReload}" Margin="6" MaxWidth="540"
+              Background="{DynamicResource SectionBrush}" BorderBrush="{DynamicResource ErrorBrush}"
+              BorderThickness="1" CornerRadius="9" Padding="9,6">
+        <DockPanel>
+          <Button x:Name="ReviewQueueButton" DockPanel.Dock="Right" Click="ReloadQueue_Click"
+                  Content="{Binding Loc[namedQueue.review]}" Margin="6,0,0,0"/>
+          <TextBlock Text="{Binding Loc[namedQueue.stale]}" TextWrapping="Wrap" FontSize="12"
+                     VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
+      <Border Grid.Row="1" x:Name="HistoryAlert" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+              IsVisible="{Binding HistoryError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+              Background="{DynamicResource SectionBrush}" BorderBrush="{DynamicResource ErrorBrush}"
+              BorderThickness="1" CornerRadius="9" Padding="9,6">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Command="{Binding RetryHistoryCommand}" IsVisible="{Binding CanRetryHistorySave}"
+                  Content="{Binding Loc[history.retry]}" Margin="6,0,0,0"/>
+          <Button DockPanel.Dock="Right" Click="Settings_Click" IsVisible="{Binding CanRestoreHistory}"
+                  Content="{Binding Loc[history.restore]}" Margin="6,0,0,0"/>
+          <TextBlock Text="{Binding HistoryError}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
+      <!-- The notice borrows the keyboard legend's space so that the next card remains actionable. -->
+      <Border x:Name="PanelNotice" Grid.Row="2" Classes="toast" Classes.on="{Binding HasToast}"
+              IsVisible="{Binding HasToast}" Padding="11,1,3,1"
+              IsHitTestVisible="{Binding HasToast}" IsEnabled="{Binding HasToast}" MaxWidth="510"
+              HorizontalAlignment="Center" VerticalAlignment="Top" Margin="3,3,3,0">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="7">
+          <TextBlock x:Name="PanelNoticeText" Text="{Binding ToastMessage}" Foreground="{DynamicResource TextBrush}"
+                     AutomationProperties.LiveSetting="Polite" FontSize="12.5" FontWeight="Medium"
+                     VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button Grid.Column="1" x:Name="PanelNoticeAction" Content="{Binding ToastActionText}"
+                  Command="{Binding ToastActionCommand}"
+                  IsVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                  Classes="primary" Padding="10,3" MinHeight="28" VerticalAlignment="Center" />
+          <Button Grid.Column="2" x:Name="PanelNoticeClose" Content="✕" Command="{Binding DismissToastCommand}"
+                  AutomationProperties.Name="{Binding Loc[dialog.close]}" ToolTip.Tip="{Binding Loc[dialog.close]}"
+                  Classes="icon-btn" Padding="6,4" MinWidth="28" MinHeight="28"
+                  VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <!-- Keyboard legend. The panel is keyboard-first but every shortcut used to be invisible
+           until you hovered the right tooltip. A WrapPanel so the narrow side dock wraps the
+           chips onto a second line instead of clipping them; hidden on short panels by ShowPanel. -->
+      <Border Grid.Row="2" Height="1" Margin="5,0,5,0" VerticalAlignment="Top"
+              Background="{DynamicResource PanelBorderBrush}" IsVisible="{Binding #HintBar.IsVisible}" IsHitTestVisible="False" />
+      <WrapPanel x:Name="HintBar" Grid.Row="2" Orientation="Horizontal" MinHeight="28"
+                 Classes.notice-active="{Binding HasToast}" IsHitTestVisible="False"
+                 HorizontalAlignment="Right" Margin="0,7,5,0">
+        <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,14,2">
+          <Border Classes="kbd"><TextBlock Text="↵" /></Border>
+          <TextBlock Classes="hint-label" Text="{Binding Loc[hint.paste]}" />
+        </StackPanel>
+        <StackPanel x:Name="PaletteShortcutHint" Orientation="Horizontal" Spacing="5" Margin="0,2,14,2">
+          <Border Classes="kbd"><TextBlock x:Name="PaletteShortcutLabel" /></Border>
+          <TextBlock Classes="hint-label" Text="{Binding Loc[panel.command.palette]}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,14,2"
+                    IsVisible="{Binding QuickSlotsEnabled}">
+          <Border Classes="kbd"><TextBlock Text="{Binding QuickSlotChord}" /></Border>
+          <TextBlock Classes="hint-label" Text="{Binding Loc[hint.slot]}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,14,2">
+          <Border Classes="kbd">
+            <Panel>
+              <TextBlock Classes="horizontal-keys" Text="← →" />
+              <TextBlock Classes="vertical-keys" Text="↑ ↓" />
+            </Panel>
+          </Border>
+          <TextBlock Classes="hint-label" Text="{Binding Loc[hint.nav]}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,0,2">
+          <Border Classes="kbd"><TextBlock Text="Esc" /></Border>
+          <TextBlock Classes="hint-label" Text="{Binding Loc[hint.close]}" />
+        </StackPanel>
+      </WrapPanel>
+
+      <Border x:Name="CommandPalette" Grid.RowSpan="3" IsVisible="False"
+              KeyboardNavigation.TabNavigation="Cycle" Background="#8109101B" CornerRadius="12"
+              PointerPressed="PaletteBackdrop_PointerPressed">
+        <Border Background="{DynamicResource WindowBrush}" MaxWidth="512" MaxHeight="372"
+                BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" CornerRadius="13"
+                BoxShadow="0 4 14 0 #38000000" Padding="8" Margin="4">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="5">
+            <Border Classes="search-field" Background="{DynamicResource FieldBrush}" Height="34"
+                    CornerRadius="8" BorderThickness="1" Padding="10,0,4,0">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <local:ThemeGlyph Role="Search" Width="16" Height="16" Foreground="{DynamicResource TextMutedBrush}"
+                                  Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBox x:Name="PaletteQuery" Grid.Column="1" Classes="inline-search"
+                         Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
+                         CaretBrush="{DynamicResource TextBrush}" VerticalContentAlignment="Center"
+                         Watermark="{Binding Loc[panel.command.filter]}"
+                         AutomationProperties.Name="{Binding Loc[panel.command.filter]}" />
+                <Button x:Name="PaletteClose" Grid.Column="2" Classes="quiet" Padding="7,2" MinWidth="0"
+                        MinHeight="24" Content="Esc" Click="PaletteClose_Click" VerticalAlignment="Center"
+                        ToolTip.Tip="{Binding Loc[hint.close]}" AutomationProperties.Name="{Binding Loc[hint.close]}" />
+              </Grid>
+            </Border>
+            <Grid Grid.Row="1" SizeChanged="PaletteViewport_SizeChanged">
+              <ListBox x:Name="PaletteResults" DoubleTapped="PaletteResults_DoubleTapped" VerticalAlignment="Center"
+                       Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       AutomationProperties.Name="{Binding Loc[panel.command.palette]}">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.Styles>
+                  <Style Selector="ListBoxItem">
+                    <Setter Property="Padding" Value="10,3,12,3" />
+                    <Setter Property="Height" Value="30" />
+                    <Setter Property="Margin" Value="0,1" />
+                    <Setter Property="CornerRadius" Value="7" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  </Style>
+                  <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                  </Style>
+                </ListBox.Styles>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:PaletteEntry">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                      <local:ThemeGlyph Role="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center"
+                                        Foreground="{DynamicResource TextMutedBrush}" />
+                      <TextBlock Text="{Binding Caption}" Grid.Column="1" FontSize="13"
+                                 Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <Border Classes="kbd" Grid.Column="2" VerticalAlignment="Center" IsVisible="{Binding HasGesture}">
+                        <TextBlock Text="{Binding Gesture}" />
+                      </Border>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+            <TextBlock x:Name="PaletteEmpty" Grid.Row="1" Margin="8" TextWrapping="Wrap" IsVisible="False"
+                       IsHitTestVisible="False" Text="{Binding Loc[panel.command.empty]}" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7" Margin="6,0,0,0">
+              <Border Classes="kbd" VerticalAlignment="Center" ToolTip.Tip="{Binding Loc[hint.nav]}">
+                <TextBlock Text="↑ ↓" />
+              </Border>
+              <TextBlock x:Name="PaletteWorkspace" Grid.Column="1" TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" />
+              <Button x:Name="PaletteRun" Grid.Column="2" Classes="primary" Padding="14,4" MinHeight="30"
+                      Content="{Binding Loc[panel.command.run]}" Click="PaletteRun_Click" />
+            </Grid>
+          </Grid>
+        </Border>
+      </Border>
     </Grid>
+    <local:FieldPasteView x:Name="FieldSurface" IsVisible="False"
+                          KeyboardNavigation.TabNavigation="Cycle" />
+    </Panel>
   </Border>
 </Window>

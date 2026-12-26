@@ -11,7 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <Version>2.0.3</Version>
+    <Version>2.1.0</Version>
     <Product>ClipboardPal</Product>
     <Description>Cross-platform clipboard history for Windows, macOS and Linux</Description>
   </PropertyGroup>
@@ -22,25 +22,41 @@
     <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.18" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.18" />
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="SharpHook" Version="5.3.9" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.7" />
-    <PackageReference Include="System.Windows.Extensions" Version="9.0.7" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="System.Windows.Extensions" Version="10.0.16" />
+    <!-- Windows-only screen capture (GDI CopyFromScreen). Referenced cross-target; the APIs
+         throw PlatformNotSupportedException off Windows, so all use is behind OperatingSystem.IsWindows(). -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.16" />
     <!-- Offline OCR engine. Pulls SkiaSharp 3.x, which Avalonia 11.3 runs on fine.
          ExcludeAssets="build" drops the package's targets that would copy its own models next
          to the binary: ours are embedded in the assembly and also cover Cyrillic. -->
     <PackageReference Include="RapidOcrNet" Version="3.0.0" ExcludeAssets="build" />
   </ItemGroup>
 
-  <!-- OCR models travel inside the assembly so a single-file build stays self-contained;
-       they are unpacked next to the history on first use. -->
+  <!-- OCR models ship as loose files next to the executable (including single-file publish,
+       which copies Content alongside the apphost rather than bundling it into the exe). This
+       avoids paying for the ~14MB of models three times over: once in the assembly, once when
+       the embedded resource is read into memory, and once more unpacked into AppData. -->
   <ItemGroup>
-    <EmbeddedResource Include="OcrModels\*" />
+    <Content Include="OcrModels\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
 
   <ItemGroup>
     <ProjectReference Include="..\ClipboardPal.Core\ClipboardPal.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Only our own code is trimmed member-by-member. Avalonia, SkiaSharp, ONNX Runtime and
+       SharpHook reach parts of themselves reflectively (control themes, platform backends, native
+       bindings), and trimming those has no size payoff worth a runtime surprise. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <TrimmableAssembly Include="ClipboardPal" />
+    <TrimmableAssembly Include="ClipboardPal.Core" />
   </ItemGroup>
 
   <ItemGroup>
@@ -51,10 +67,25 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <!-- Self-contained single-file when publishing with -r <rid> (CI releases). -->
+  <!-- Self-contained single-file when publishing with -r <rid> (CI releases).
+       Trimming is on: the two things that used to block it are gone — JSON now goes through a
+       source-generated context (AppJsonContext) and the enum converter resolves types from an
+       explicit table instead of Type.GetType(string). TrimmerRootAssembly keeps Avalonia's own
+       reflection-reached bits: XAML is compiled and bindings are compiled, but the framework
+       still resolves control themes and platform backends by name at runtime. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
+    <!-- The OCR models are Content, and a single-file publish leaves Content next to the apphost
+         rather than inside it. Every packaging step ships the bare executable (ZIP zips only
+         ClipboardPal.exe, the MSI installs one File, the .app/.AppImage carry no models), so the
+         built-in engine had nothing to load in any released build. Bundling the content makes the
+         executable self-sufficient regardless of how it is packaged; the extraction directory is
+         where AppContext.BaseDirectory then points, which is the first place the engine looks. -->
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>None</DebugType>

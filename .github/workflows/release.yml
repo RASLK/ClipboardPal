@@ -1,82 +1,76 @@
-# Orchestrates Flameshot-style packaging workflows and publishes a GitHub Release.
-# Trigger: git tag vX.Y.Z && git push origin vX.Y.Z
-#
-# For auto-incrementing patch versions without manual tagging, push to the
-# `release` branch instead — see release-branch.yml.
-#
-# Layout (same idea as flameshot-org/flameshot/.github/workflows):
-#   windows-pack.yml → MSI + ZIP + .sha256sum
-#   macos-pack.yml   → DMG + .sha256sum
-#   linux-pack.yml   → AppImage + ZIP + .sha256sum
-#   release.yml      → this file (tag → pack → Release assets)
-#
-# .sha256sum files: plaintext checksums so users can verify downloads were not corrupted
-#   or tampered with (sha256sum -c file.sha256sum).
-
 name: Release
 
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
       version:
-        description: Version without leading v (used only for manual dispatch without a tag)
-        required: false
+        description: Stable version to rehearse (for example 2.1.0)
+        required: true
         type: string
 
+concurrency:
+  group: ${{ github.event_name == 'push' && 'clipboardpal-release' || format('clipboardpal-rehearsal-{0}', github.run_id) }}
+  queue: max
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   version:
     name: Resolve version
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
-      version: ${{ steps.ver.outputs.version }}
-      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - id: ver
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate version and source
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [[ -n "${{ inputs.version }}" ]]; then
-            TAG="v${{ inputs.version }}"
-            TAG="${TAG#vv}"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo 'Tag a commit that has been merged into main.' >&2
+              exit 1
+            }
+            version=$(python3 packaging/release/packages.py version "$GITHUB_REF_NAME")
+            commit_tags=$(git tag --points-at HEAD)
+            python3 packaging/release/packages.py verify-tag "$GITHUB_REF_NAME" "$commit_tags"
           else
-            echo "Need a tag push or workflow_dispatch version input" >&2
-            exit 1
+            version=$(python3 packaging/release/packages.py version "$REQUESTED_VERSION")
           fi
-          VERSION="${TAG#v}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
-  windows:
+  checks:
     needs: version
-    uses: ./.github/workflows/windows-pack.yml
+    # Rehearse the packages after the separate main CI passes for this SHA.
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  packages:
+    needs: version
+    uses: ./.github/workflows/release-pack.yml
     with:
       version: ${{ needs.version.outputs.version }}
-
-  macos:
-    needs: version
-    uses: ./.github/workflows/macos-pack.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-
-  linux:
-    needs: version
-    uses: ./.github/workflows/linux-pack.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
+      rehearsal: ${{ github.event_name == 'workflow_dispatch' }}
 
   release:
-    name: Create GitHub Release
-    needs: [version, windows, macos, linux]
-    # Only publish a Release when a real tag was pushed (not bare manual pack).
-    if: github.ref_type == 'tag'
+    name: Publish the stable release
+    needs: [version, checks, packages]
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-publish.yml
     with:
-      version: ${{ needs.version.outputs.version }}
       tag: ${{ needs.version.outputs.tag }}
-    secrets: inherit
