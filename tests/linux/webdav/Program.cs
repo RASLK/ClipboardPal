@@ -69,11 +69,19 @@ internal static class Program
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=ClipboardPal acceptance", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new CertificateRequest(
+            subjectName: "CN=ClipboardPal acceptance",
+            key: key,
+            hashAlgorithm: HashAlgorithmName.SHA256,
+            padding: RSASignaturePadding.Pkcs1);
         var names = new SubjectAlternativeNameBuilder();
         names.AddIpAddress(IPAddress.Loopback);
         request.CertificateExtensions.Add(names.Build());
-        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(
+            certificateAuthority: false,
+            hasPathLengthConstraint: false,
+            pathLengthConstraint: 0,
+            critical: true));
         var now = DateTimeOffset.UtcNow;
         using var certificate = request.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(2));
         var wroteTrustFile = false;
@@ -81,7 +89,11 @@ internal static class Program
         {
             if (trusted)
             {
-                using var stream = File.Open(trustFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using var stream = File.Open(
+                    path: trustFile,
+                    mode: FileMode.CreateNew,
+                    access: FileAccess.Write,
+                    share: FileShare.None);
                 wroteTrustFile = true;
                 using var writer = new StreamWriter(stream);
                 writer.Write(certificate.ExportCertificatePem());
@@ -89,7 +101,10 @@ internal static class Program
 
             HttpClient.DefaultProxy = new WebProxy();
             await VerifyTransportAsync(
-                certificate: certificate, scratchDirectory: trustDirectory, trusted: trusted, token: deadline.Token);
+                certificate: certificate,
+                scratchDirectory: trustDirectory,
+                trusted: trusted,
+                token: deadline.Token);
         }
         finally
         {
@@ -115,7 +130,11 @@ internal static class Program
         var credential = Convert.ToHexString(RandomNumberGenerator.GetBytes(18));
         var authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{credential}"));
         var text = Marker + "\n" + string.Concat(Enumerable.Repeat("社🚀", 6900));
-        var envelope = ClipExchange.Pack(text, password, DateTimeOffset.UtcNow, token);
+        var envelope = ClipExchange.Pack(
+            text: text,
+            password: password,
+            now: DateTimeOffset.UtcNow,
+            token: token);
         var objectPath = CollectionPath + code + ".clipshare";
         var target = objectPath.Replace(" ", "%20", StringComparison.Ordinal);
         int requestCount = 0;
@@ -208,8 +227,13 @@ internal static class Program
 
             try
             {
-                await client.PutAsync(collection: collection, code: code, envelope: envelope, user: User,
-                    password: credential, token: token);
+                await client.PutAsync(
+                    collection: collection,
+                    code: code,
+                    envelope: envelope,
+                    user: User,
+                    password: credential,
+                    token: token);
             }
             catch (HttpRequestException error) when (!trusted && error.HttpRequestError == HttpRequestError.SecureConnectionError)
             {
@@ -226,14 +250,34 @@ internal static class Program
             var replacement = envelope.ToArray();
             replacement[^1] ^= 1;
             await ExpectStatusAsync(HttpStatusCode.PreconditionFailed,
-                () => client.PutAsync(collection: collection, code: code, envelope: replacement, user: User, password: credential, token: token));
-            var downloaded = await client.GetAsync(collection: collection, code: code, user: User, password: credential, token: token);
+                () => client.PutAsync(
+                    collection: collection,
+                    code: code,
+                    envelope: replacement,
+                    user: User,
+                    password: credential,
+                    token: token));
+            var downloaded = await client.GetAsync(
+                collection: collection,
+                code: code,
+                user: User,
+                password: credential,
+                token: token);
             Require(downloaded.AsSpan().SequenceEqual(envelope), "The chunked GET did not return the original envelope.");
-            Require(ClipExchange.Unpack(downloaded, password, DateTimeOffset.UtcNow, token).Text == text,
+            Require(ClipExchange.Unpack(
+                envelope: downloaded,
+                password: password,
+                now: DateTimeOffset.UtcNow,
+                token: token).Text == text,
                 "The downloaded text did not round-trip as Unicode.");
 
             await ExpectStatusAsync(HttpStatusCode.Redirect,
-                () => client.GetAsync(collection: collection, code: code, user: User, password: credential, token: token));
+                () => client.GetAsync(
+                    collection: collection,
+                    code: code,
+                    user: User,
+                    password: credential,
+                    token: token));
             Require(Volatile.Read(ref requestCount) == 4, "Expected exactly four HTTP requests.");
         }
         catch (Exception) when (Volatile.Read(ref rejection) is { } failure)

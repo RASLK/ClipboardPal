@@ -305,6 +305,7 @@ public partial class ImageViewerWindow : Window
         await SaveAsync(options => StorageProvider.SaveFilePickerAsync(options));
 
     /// <summary>Show the same themed result as the editor only after the selected file is complete.</summary>
+    /// <param name="pick">Shows the destination picker for the current image</param>
     internal async Task SaveAsync(Func<FilePickerSaveOptions, Task<IStorageFile?>> pick)
     {
         if (_activeSave is not null)
@@ -336,7 +337,11 @@ public partial class ImageViewerWindow : Window
                 return;
             }
             await using var input = File.OpenRead(source);
-            await CaptureDestination.SavePickedAsync(file, "png", input, save.Token);
+            await CaptureDestination.SavePickedAsync(
+                file: file,
+                extension: "png",
+                source: input,
+                token: save.Token);
         }
         catch (Exception)
         {

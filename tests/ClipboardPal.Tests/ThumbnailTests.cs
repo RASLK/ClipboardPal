@@ -21,8 +21,18 @@ public sealed class ThumbnailTests
         var closing = false;
         try
         {
-            var red = CreatePng(folder, "old", SKColors.Red, 1400, 900);
-            var blue = CreatePng(folder, "new", SKColors.Blue, 90, 1800);
+            var red = CreatePng(
+                folder: folder,
+                name: "old",
+                color: SKColors.Red,
+                width: 1400,
+                height: 900);
+            var blue = CreatePng(
+                folder: folder,
+                name: "new",
+                color: SKColors.Blue,
+                width: 90,
+                height: 1800);
             var bad = Path.Combine(folder.FullName, "invalid.png");
             await File.WriteAllTextAsync(bad, "not a PNG", timeout.Token);
             await session.Dispatch<bool>(async () =>
@@ -111,7 +121,12 @@ public sealed class ThumbnailTests
         var folder = Directory.CreateTempSubdirectory("clip-retired-thumbnail-");
         try
         {
-            var path = CreatePng(folder, "retired", SKColors.Red, 64, 32);
+            var path = CreatePng(
+                folder: folder,
+                name: "retired",
+                color: SKColors.Red,
+                width: 64,
+                height: 32);
             await session.Dispatch(() =>
             {
                 var cache = new ThumbnailCache(0, (stream, size, token) =>
@@ -144,7 +159,12 @@ public sealed class ThumbnailTests
         var folder = Directory.CreateTempSubdirectory("clip-thin-asset-");
         try
         {
-            var path = CreatePng(folder, "thin", SKColors.BlueViolet, width, height);
+            var path = CreatePng(
+                folder: folder,
+                name: "thin",
+                color: SKColors.BlueViolet,
+                width: width,
+                height: height);
             await session.Dispatch(() =>
             {
                 // A zero budget checks the returned lease without leaving native pixels in the fixture cache.
@@ -171,8 +191,18 @@ public sealed class ThumbnailTests
         var folder = Directory.CreateTempSubdirectory("clip-release-");
         try
         {
-            var oldPath = CreatePng(folder, "old", SKColors.Red, 64, 64);
-            var nextPath = CreatePng(folder, "next", SKColors.Blue, 64, 64);
+            var oldPath = CreatePng(
+                folder: folder,
+                name: "old",
+                color: SKColors.Red,
+                width: 64,
+                height: 64);
+            var nextPath = CreatePng(
+                folder: folder,
+                name: "next",
+                color: SKColors.Blue,
+                width: 64,
+                height: 64);
             await session.Dispatch(() =>
             {
                 var cache = new ThumbnailCache(64 * 64 * 4);
@@ -201,9 +231,24 @@ public sealed class ThumbnailTests
         var folder = Directory.CreateTempSubdirectory("clip-cache-");
         try
         {
-            var a = CreatePng(folder, "a", SKColors.Red, 64, 64);
-            var b = CreatePng(folder, "b", SKColors.Green, 64, 64);
-            var c = CreatePng(folder, "c", SKColors.Blue, 64, 64);
+            var a = CreatePng(
+                folder: folder,
+                name: "a",
+                color: SKColors.Red,
+                width: 64,
+                height: 64);
+            var b = CreatePng(
+                folder: folder,
+                name: "b",
+                color: SKColors.Green,
+                width: 64,
+                height: 64);
+            var c = CreatePng(
+                folder: folder,
+                name: "c",
+                color: SKColors.Blue,
+                width: 64,
+                height: 64);
             await session.Dispatch(() =>
             {
                 var cache = new ThumbnailCache(2 * 64 * 64 * 4);
@@ -232,6 +277,12 @@ public sealed class ThumbnailTests
     }
 
     /// <summary>Writes an isolated solid-color PNG whose displayed dimensions and pixels are known.</summary>
+    /// <param name="folder">Temporary directory owned by this test</param>
+    /// <param name="name">Filename stem within the test directory</param>
+    /// <param name="color">Fill color used for the pixel assertion</param>
+    /// <param name="width">Source width in pixels</param>
+    /// <param name="height">Source height in pixels</param>
+    /// <returns>Path to the encoded image</returns>
     private static string CreatePng(DirectoryInfo folder, string name, SKColor color, int width, int height)
     {
         var path = Path.Combine(folder.FullName, name + ".png");

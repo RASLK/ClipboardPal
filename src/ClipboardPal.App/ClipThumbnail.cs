@@ -252,7 +252,11 @@ internal static class ImagePreview
     /// <param name="path">Path to the source image selected for display</param>
     /// <returns>A read-only stream owned by the decoder's caller</returns>
     internal static FileStream OpenSource(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        new(
+            path: path,
+            mode: FileMode.Open,
+            access: FileAccess.Read,
+            share: FileShare.Read | FileShare.Delete);
 
     /// <summary>
     /// Scales the longest side down to the requested bound, keeping both dimensions at least one pixel
