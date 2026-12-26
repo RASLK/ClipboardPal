@@ -64,14 +64,19 @@ public sealed partial class PanelInteractionTests
     }
 
     /// <summary>A transient notice must leave the next card's tools under the same pointer in a horizontal dock.</summary>
+    /// <param name="width">Panel width in device-independent units</param>
+    /// <param name="height">Panel height in device-independent units</param>
+    /// <param name="mode">Presentation of the clip history</param>
+    /// <param name="tallDismissButton">Whether to simulate a notice taller than the keyboard legend</param>
     [Theory]
-    [InlineData(1100, 296, PanelViewMode.Cards)]
-    [InlineData(1100, 290, PanelViewMode.Cards)]
-    [InlineData(1100, 200, PanelViewMode.Cards)]
-    [InlineData(360, 420, PanelViewMode.Cards)]
-    [InlineData(360, 420, PanelViewMode.Rows)]
-    [InlineData(1100, 296, PanelViewMode.Preview)]
-    public Task PanelUndoKeepsTheNextCardActionReachable(int width, int height, PanelViewMode mode) =>
+    [InlineData(1100, 296, PanelViewMode.Cards, false)]
+    [InlineData(1100, 296, PanelViewMode.Cards, true)]
+    [InlineData(1100, 290, PanelViewMode.Cards, false)]
+    [InlineData(1100, 200, PanelViewMode.Cards, false)]
+    [InlineData(360, 420, PanelViewMode.Cards, false)]
+    [InlineData(360, 420, PanelViewMode.Rows, false)]
+    [InlineData(1100, 296, PanelViewMode.Preview, false)]
+    public Task PanelUndoKeepsTheNextCardActionReachable(int width, int height, PanelViewMode mode, bool tallDismissButton) =>
         WithPanelAsync(SampleCards(8), async (window, model, settings, _, token) =>
         {
             settings.SkipTrash = false;
@@ -79,18 +84,31 @@ public sealed partial class PanelInteractionTests
             await CaptureLayout.ResizeAsync(window, width, height, token);
             await SettleCapturedPanelAsync(window, token);
             var index = mode == PanelViewMode.Cards && width > 1000 ? 2 : 0;
+            var clipsArea = window.GetControl<Grid>("ClipsArea");
+            var viewport = clipsArea.Bounds;
             var before = ActionCenter(window, DeleteButton());
+            var dismiss = window.GetControl<Button>("PanelNoticeClose");
+            if (tallDismissButton)
+            {
+                Assert.True(window.GetControl<WrapPanel>("HintBar").IsVisible);
+                dismiss.MinHeight = 42;
+            }
             model.DeleteCommand.Execute(model.FilteredItems[index]);
             await SettleCapturedPanelAsync(window, token);
             Assert.True(model.HasToast);
+            if (tallDismissButton)
+            {
+                Assert.True(dismiss.Bounds.Height >= dismiss.MinHeight);
+                Assert.Equal(viewport, clipsArea.Bounds);
+            }
             var next = DeleteButton();
             var point = ActionCenter(window, next);
-            var hit = window.InputHitTest(point) as Visual;
-            Assert.True(hit == next || hit?.FindAncestorOfType<Button>() == next);
             if (mode == PanelViewMode.Cards)
             {
                 AssertStationary(before, point);
             }
+            var hit = window.InputHitTest(mode == PanelViewMode.Cards ? before : point) as Visual;
+            Assert.True(hit == next || hit?.FindAncestorOfType<Button>() == next);
             ClickPanelButton(window, next);
             Assert.Equal(2, model.TrashItems.Count);
 

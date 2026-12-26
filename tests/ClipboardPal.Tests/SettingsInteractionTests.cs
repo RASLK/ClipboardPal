@@ -85,30 +85,44 @@ public sealed class SettingsInteractionTests
 
     /// <summary>A format picked in the screenshot editor updates settings and reaches disk without an explicit save.</summary>
     [Fact]
-    public Task EditorFormatFlowsThroughTheSharedProfileAndReopens() =>
-        WithSettingsAsync(async (window, service, text, token) =>
+    public async Task EditorFormatFlowsThroughTheSharedProfileAndReopens()
+    {
+        var directory = Directory.CreateTempSubdirectory("clipboardpal-editor-settings-");
+        var path = Path.Combine(directory.FullName, "settings.json");
+        try
         {
-            await service.SaveAsync(token);
-            var editor = new ScreenshotOverlayWindow(null!, text, null!, service.Settings, null!);
-            editor.FindControl<RadioButton>("RecordGif")!.IsChecked = true;
-            await SettleAsync(window);
-            Assert.True(Assert.IsType<SettingsViewModel>(window.DataContext).RecordGif);
-            // Share delete access on Windows so polling cannot prevent atomic profile replacement.
-            while (true)
+            await WithSettingsAsync(async (window, service, text, token) =>
             {
-                await using var file = File.Open(AppDataPaths.SettingsFile, FileMode.Open, FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete);
-                if (JsonSerializer.Deserialize(file, AppJson.SettingsType)!.RecordGif)
+                await service.SaveAsync(token);
+                var original = await File.ReadAllBytesAsync(path, token);
+                Assert.False(Assert.IsType<AppSettings>(JsonSerializer.Deserialize(original, AppJson.SettingsType)).RecordGif);
+
+                var editor = new ScreenshotOverlayWindow(null!, text, null!, service.Settings, null!);
+                editor.FindControl<RadioButton>("RecordGif")!.IsChecked = true;
+                await SettleAsync(window);
+                Assert.True(Assert.IsType<SettingsViewModel>(window.DataContext).RecordGif);
+
+                // A metadata query leaves no open destination stream that could block Windows replacement.
+                var expectedLength = JsonSerializer.SerializeToUtf8Bytes(service.Settings, AppJson.SettingsType).Length;
+                Assert.NotEqual(original.Length, expectedLength);
+                while (new FileInfo(path).Length != expectedLength)
                 {
-                    break;
+                    await Task.Delay(50, token);
                 }
-                await Task.Delay(50, token);
-            }
-            await using var reloaded = new SettingsService();
-            var next = new ScreenshotOverlayWindow(null!, text, null!, reloaded.Settings, null!);
-            Assert.True(next.FindControl<RadioButton>("RecordGif")!.IsChecked);
-            Assert.Contains("GIF", next.FindControl<TextBlock>("RecordTime")!.Text);
-        });
+                Assert.True(window.IsVisible);
+                await using var reloaded = new SettingsService(path);
+                Assert.False(reloaded.IsReadOnly);
+                Assert.True(reloaded.Settings.RecordGif);
+                var next = new ScreenshotOverlayWindow(null!, text, null!, reloaded.Settings, null!);
+                Assert.True(next.FindControl<RadioButton>("RecordGif")!.IsChecked);
+                Assert.Contains("GIF", next.FindControl<TextBlock>("RecordTime")!.Text);
+            }, isolatedSettingsPath: path);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     /// <summary>Closing a settings editor releases a pending OCR probe and ignores an obsolete response.</summary>
     [Fact]
@@ -455,6 +469,9 @@ public sealed class SettingsInteractionTests
     public Task DecorativeMotionStopsOnHideAndPreviewUsesTheRealSuccessStatus() =>
         WithSettingsAsync(async (window, settings, localization, token) =>
         {
+            // Hold the preview at a known point in its entrance even on a busy runner.
+            var clock = new HeadlessAnimationClock();
+            window.PreviewClock = clock;
             var tabs = window.FindControl<TabControl>("SettingsTabs")!;
             tabs.SelectedItem = window.FindControl<TabItem>("AppearanceTab");
             await SelectRadioAsync(window, "ThemeNewYearOption");
@@ -476,6 +493,7 @@ public sealed class SettingsInteractionTests
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
             await SettleAsync(window);
             Assert.Same(flash, preview.Content);
+            clock.Advance(TimeSpan.FromMilliseconds(70));
             var motion = window.FindControl<ToggleSwitch>("MotionSwitch")!;
             var peer = ControlAutomationPeer.CreatePeerForElement(motion);
             Assert.Equal(localization["panel.reduced"], peer.GetName());
@@ -486,6 +504,7 @@ public sealed class SettingsInteractionTests
             Assert.True(settings.Settings.ReducePanelMotion);
             Assert.False(scene.IsPlaying);
             Assert.False(header.IsPlaying);
+            Assert.Same(flash, preview.Content);
             Assert.Equal(1, flash.GetControl<Border>("StatusCard").Opacity);
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
@@ -785,9 +804,12 @@ public sealed class SettingsInteractionTests
     }
 
     /// <summary>Opens the real settings XAML in headless mode with an isolated synthetic settings profile.</summary>
+    /// <param name="test">Scenario to run before closing the settings window and flushing the profile.</param>
+    /// <param name="animationClock">Optional controlled clock for the window's animations.</param>
+    /// <param name="isolatedSettingsPath">Optional unused settings path owned by this scenario.</param>
     private static async Task WithSettingsAsync(
         Func<SettingsWindow, SettingsService, LocalizationService, CancellationToken, Task> test,
-        HeadlessAnimationClock? animationClock = null)
+        HeadlessAnimationClock? animationClock = null, string? isolatedSettingsPath = null)
     {
         var session = HeadlessTestHost.For<PanelInteractionTests.PanelApplication>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -795,15 +817,18 @@ public sealed class SettingsInteractionTests
         await session.Dispatch<bool>(async () =>
         {
             Assert.Equal(Environment.GetEnvironmentVariable("CLIPBOARDPAL_DATA_DIR"), AppDataPaths.Root);
-            var settingsPath = AppDataPaths.SettingsFile;
+            var settingsPath = isolatedSettingsPath ?? AppDataPaths.SettingsFile;
             var previous = File.Exists(settingsPath) ? await File.ReadAllBytesAsync(settingsPath) : null;
             try
             {
                 var app = Assert.IsAssignableFrom<App>(Application.Current);
                 var localization = new LocalizationService();
                 var platform = new SettingsPlatform();
-                await using var settings = new SettingsService();
-                settings.Settings.ResetToDefaults();
+                await using var settings = new SettingsService(settingsPath);
+                if (isolatedSettingsPath is null)
+                {
+                    settings.Settings.ResetToDefaults();
+                }
                 app.ApplyTheme(settings.Settings.Theme);
                 app.ReduceMotion = settings.Settings.ReducePanelMotion;
                 settings.Settings.PropertyChanged += (_, e) =>

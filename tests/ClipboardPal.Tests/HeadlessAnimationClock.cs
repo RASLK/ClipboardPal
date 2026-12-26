@@ -5,12 +5,18 @@ using Avalonia.Animation;
 namespace ClipboardPal.Tests;
 
 /// <summary>Drives Avalonia animations in a single test window with explicit elapsed times.</summary>
-internal sealed class HeadlessAnimationClock
+internal sealed class HeadlessAnimationClock : TimeProvider
 {
     private static readonly Type ClockType = typeof(Animatable).Assembly.GetType("Avalonia.Animation.ClockBase", true)!;
     private readonly object _clock;
     private readonly Action<TimeSpan> _pulse;
     private TimeSpan _elapsed;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    /// <summary>Keeps elapsed-time effects synchronized with the explicitly advanced animation frames.</summary>
+    /// <returns>Time elapsed on the fixture clock in ticks</returns>
+    public override long GetTimestamp() => _elapsed.Ticks;
 
     /// <summary>Creates an Avalonia clock that only receives ticks from the test.</summary>
     public HeadlessAnimationClock()

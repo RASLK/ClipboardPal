@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -99,8 +100,13 @@ public partial class MainWindow
         var mode = CurrentPanelViewMode;
         var rows = mode != PanelViewMode.Cards;
         var preview = mode == PanelViewMode.Preview;
-        // A short horizontal dock has no footer and cannot scroll vertically. Keep the action strip clear.
-        Grid.SetRow(PanelNotice, sideDock || rows || HintBar.IsVisible ? 2 : 1);
+        // Let the legend size the footer in horizontal cards. A taller notice can extend into the
+        // content row without reducing the viewport and shifting the next card's action buttons.
+        var overlayFooter = !sideDock && !rows && HintBar.IsVisible;
+        Grid.SetRow(PanelNotice, sideDock || rows ? 2 : 1);
+        Grid.SetRowSpan(PanelNotice, overlayFooter ? 2 : 1);
+        // Short horizontal cards have no legend. Put the notice above their action strip.
+        PanelNotice.VerticalAlignment = overlayFooter ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         // On a short horizontal panel, putting the preview below the list leaves neither a
         // complete row nor a readable preview. Narrow columns instead use two-line rows.
         var beside = preview && (width >= 760 || height < 300);

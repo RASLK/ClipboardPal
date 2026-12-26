@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using ClipboardPal.Core.Services;
 
 namespace ClipboardPal.Tests;
@@ -11,6 +12,36 @@ namespace ClipboardPal.Tests;
 public sealed class LanExchangeTests
 {
     private static readonly TimeSpan TestLifetime = TimeSpan.FromSeconds(15);
+
+    /// <summary>Key provider errors cannot erase a transfer receipt or replace a cancellation during teardown.</summary>
+    [Fact]
+    public void KeyCleanupPreservesTheTransferOutcome()
+    {
+        var attempts = 0;
+        void FailDeletion()
+        {
+            attempts++;
+            throw new CryptographicException();
+        }
+
+        LanExchange.ReleaseSigningKey(FailDeletion);
+        var cancelled = new OperationCanceledException();
+        void CancelTransfer()
+        {
+            try
+            {
+                throw cancelled;
+            }
+            finally
+            {
+                LanExchange.ReleaseSigningKey(FailDeletion);
+            }
+        }
+        Assert.Same(cancelled, Assert.Throws<OperationCanceledException>(CancelTransfer));
+        Assert.Equal(2, attempts);
+        Assert.Throws<InvalidOperationException>(() =>
+            LanExchange.ReleaseSigningKey(() => throw new InvalidOperationException()));
+    }
 
     /// <summary>
     /// Validates only canonical private IPv4 endpoints and recognizes the code version before any network access
@@ -91,6 +122,7 @@ public sealed class LanExchangeTests
 
         Assert.Null(await LanExchange.ReceiveOverLoopbackAsync(await code.Task.WaitAsync(lifetime.Token), lifetime.Token));
         Assert.False(await send);
+        await AssertFreshRoundTripAsync(lifetime.Token);
     }
 
     /// <summary>
@@ -123,6 +155,31 @@ public sealed class LanExchangeTests
         Assert.Equal(new byte[] { 42 }, await LanExchange.ReceiveOverLoopbackAsync(connectionCode, lifetime.Token));
         Assert.True(await send);
         Assert.Equal(1, Volatile.Read(ref requests));
+    }
+
+    /// <summary>
+    /// Closes a rejected TLS offer on cancellation and completes a fresh transfer afterward
+    /// </summary>
+    [Fact]
+    public async Task CancelAfterRejectedFingerprintClosesOffer()
+    {
+        using var lifetime = new CancellationTokenSource(TestLifetime);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, _) => Task.FromResult(true),
+            lifetime: TestLifetime,
+            cancellationToken: stop.Token);
+        var connectionCode = await code.Task.WaitAsync(lifetime.Token);
+
+        await Assert.ThrowsAsync<AuthenticationException>(() =>
+            LanExchange.ReceiveOverLoopbackAsync(ChangePairingByte(connectionCode, 16), lifetime.Token));
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
+        await Assert.ThrowsAsync<SocketException>(() => LanExchange.ReceiveOverLoopbackAsync(connectionCode, lifetime.Token));
+        await AssertFreshRoundTripAsync(lifetime.Token);
     }
 
     /// <summary>
@@ -177,6 +234,7 @@ public sealed class LanExchangeTests
         }
 
         await Assert.ThrowsAsync<SocketException>(() => LanExchange.ReceiveOverLoopbackAsync(connectionCode, lifetime.Token));
+        await AssertFreshRoundTripAsync(lifetime.Token);
     }
 
     /// <summary>
@@ -208,6 +266,45 @@ public sealed class LanExchangeTests
         Assert.True(confirmToken.IsCancellationRequested);
         approved.SetResult(true);
         Assert.IsAssignableFrom<IOException>(await Record.ExceptionAsync(() => receive));
+        await AssertFreshRoundTripAsync(lifetime.Token);
+    }
+
+    /// <summary>
+    /// Closes the listener and any paired stream when a sender callback fails
+    /// </summary>
+    /// <param name="failWhenShowingCode">Whether the setup callback fails before any client connects</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CallbackFailureClosesOffer(bool failWhenShowingCode)
+    {
+        using var lifetime = new CancellationTokenSource(TestLifetime);
+        var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new InvalidOperationException("Synthetic callback failure.");
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: value =>
+            {
+                code.SetResult(value);
+                if (failWhenShowingCode)
+                {
+                    throw failure;
+                }
+            },
+            confirm: (_, _) => throw failure,
+            lifetime: TestLifetime,
+            cancellationToken: lifetime.Token);
+
+        var connectionCode = await code.Task.WaitAsync(lifetime.Token);
+        var receive = failWhenShowingCode ? null : LanExchange.ReceiveOverLoopbackAsync(connectionCode, lifetime.Token);
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => send));
+        if (receive is not null)
+        {
+            Assert.IsAssignableFrom<IOException>(await Record.ExceptionAsync(() => receive));
+        }
+
+        await Assert.ThrowsAsync<SocketException>(() => LanExchange.ReceiveOverLoopbackAsync(connectionCode, lifetime.Token));
+        await AssertFreshRoundTripAsync(lifetime.Token);
     }
 
     /// <summary>
@@ -282,6 +379,25 @@ public sealed class LanExchangeTests
     {
         using var stream = new MemoryStream([0, 0, 0, 2, 42]);
         await Assert.ThrowsAsync<EndOfStreamException>(() => LanExchange.ReadEnvelopeAsync(stream, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Verifies that a new offer can finish a pinned TLS transfer after an earlier offer closed
+    /// </summary>
+    /// <param name="cancellationToken">The enclosing test deadline</param>
+    private static async Task AssertFreshRoundTripAsync(CancellationToken cancellationToken)
+    {
+        var code = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var send = LanExchange.SendOverLoopbackAsync(
+            envelope: [42],
+            showCode: code.SetResult,
+            confirm: (_, _) => Task.FromResult(true),
+            lifetime: TestLifetime,
+            cancellationToken: cancellationToken);
+
+        var received = await LanExchange.ReceiveOverLoopbackAsync(await code.Task.WaitAsync(cancellationToken), cancellationToken);
+        Assert.Equal(new byte[] { 42 }, received);
+        Assert.True(await send);
     }
 
     /// <summary>

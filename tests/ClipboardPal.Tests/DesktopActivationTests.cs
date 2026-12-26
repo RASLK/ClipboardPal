@@ -241,7 +241,23 @@ public sealed class DesktopActivationTests
         try
         {
             await process.WaitForExitAsync(limit.Token);
-            await error.WaitAsync(limit.Token);
+            var diagnostics = await error.WaitAsync(limit.Token);
+            if (process.ExitCode is not (0 or 1 or 2 or 3))
+            {
+                // Report only allowlisted categories. Exception messages may contain a private path.
+                string[] markers =
+                [
+                    "System.Threading.Mutex", "DesktopLaunch.ProfileKey", "DesktopLaunch.ResolveDirectory",
+                    "System.UnauthorizedAccessException", "System.IO.IOException", "System.TypeInitializationException",
+                    "System.DllNotFoundException", "System.BadImageFormatException", "System.IO.FileNotFoundException",
+                    "System.PlatformNotSupportedException", "System.ArgumentException", "System.InvalidOperationException",
+                    "System.IO.DirectoryNotFoundException", "System.Security.Cryptography", "System.Console",
+                    "System.Globalization", "System.Net.Sockets", "AppleCrypto", "dotnet", "hostfxr", "hostpolicy",
+                    "dyld", "SIGABRT", "Unhandled exception", "Failed to create CoreCLR"
+                ];
+                var categories = markers.Where(value => diagnostics.Contains(value, StringComparison.Ordinal));
+                throw new InvalidOperationException($"Status probe exited with {process.ExitCode} ({string.Join(", ", categories)}).");
+            }
             return (process.ExitCode, (await output.WaitAsync(limit.Token)).Trim());
         }
         finally

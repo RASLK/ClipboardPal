@@ -28,6 +28,7 @@ public static class PlatformInfo
 public partial class SettingsWindow : Window
 {
     private readonly SettingsViewModel _vm;
+    internal TimeProvider PreviewClock { get; set; } = TimeProvider.System;
     private TabItem? _tabBeforeSearch;
     private bool _isFiltering;
     internal event Action? DiagnosticsRequested;
@@ -80,7 +81,10 @@ public partial class SettingsWindow : Window
     {
         if (PreviewFeedback.Content is null)
         {
-            PreviewFeedback.Content = new FeedbackFlashView(FeedbackKind.Success, null, CompletePreview);
+            PreviewFeedback.Content = new FeedbackFlashView(FeedbackKind.Success, null, CompletePreview)
+            {
+                PlaybackClock = PreviewClock
+            };
         }
     }
 

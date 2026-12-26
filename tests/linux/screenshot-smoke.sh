@@ -66,7 +66,8 @@ def select():
 def toolbar_click(name):
     """Use centers checked by LinuxSmokeClicksReachTheirNamedCommands at 1280 by 800 and 1x."""
     column, row = toolbar[name]
-    x("mousemove", str(column), str(row), "click", "1")
+    # Keep consecutive clicks on adjacent tools distinct from a double click.
+    x("mousemove", str(column), str(row), "sleep", "0.12", "click", "1", "sleep", "0.32")
 
 def screenshot_hotkey():
     # Give the native hook separate key-down/keyup events even on an emulated desktop.
@@ -159,9 +160,25 @@ Gtk.main()
     toolbar_click("EditMarkButton")
     x("mousemove", "480", "222", "mousedown", "1", "sleep", "0.12",
       "mousemove", "534", "232", "sleep", "0.12", "mouseup", "1")
+    # Initialize the independent pixel reader only after the clean-server clipboard and OCR checks.
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+    Gdk.init([])
+    root = Gdk.get_default_root_window()
+
+    def marker_visible():
+        """Check the red ring in the private Xvfb framebuffer before issuing the next keyboard command."""
+        dot = Gdk.pixbuf_get_from_window(root, 571, 228, 1, 1)
+        red, green, blue = dot.get_pixels()[:3]
+        return red > 230 and green < 120 and blue < 115
+
     toolbar_click("NumberButton")
-    x("mousemove", "560", "220", "click", "1")
-    x("key", "ctrl+z", "ctrl+y")
+    x("mousemove", "560", "228", "sleep", "0.12", "click", "1")
+    wait(marker_visible, "The numbered marker was not drawn", 3)
+    x("key", "--delay", "85", "ctrl+z")
+    wait(lambda: not marker_visible(), "Undo did not remove the marker", 3)
+    x("key", "--delay", "85", "ctrl+y")
+    wait(marker_visible, "Redo did not redraw the marker", 3)
     toolbar_click("CopyButton")
     png = wait(lambda: clip("image/png"), "The annotated PNG did not reach another X11 client", 10)
     assert struct.unpack(">II", png[16:24]) == (860, 245)
@@ -176,7 +193,7 @@ Gtk.main()
         return tuple(pixels.get_pixels()[offset:offset + 3])
 
     assert pixel(534, 232) == (0, 0, 0), "The moved cover did not render as opaque black"
-    red, green, blue = pixel(571, 220)
+    red, green, blue = pixel(571, 228)
     assert red > 230 and green < 120 and blue < 115, "Redo did not restore the numbered marker"
     assert not (profile / "crash.log").exists()
     print("Interrupted OCR, Esc archival, moved opaque cover, keyboard redo, PNG and text passed on a fresh X server.")

@@ -58,8 +58,8 @@ window_named() { xdotool search --onlyvisible --name "^$1$" 2>/dev/null | sed -n
 wm_ready() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id #'; }
 # Check that the mapped panel starts within the virtual display.
 panel_on_screen() {
-    local panel
-    panel=$(window_named ClipboardPal) || return 1
+    local panel=${1:-}
+    if [[ -z $panel ]]; then panel=$(window_named ClipboardPal) || return 1; fi
     xwininfo -id "$panel" | awk '
         /Absolute upper-left X:/ { x = $NF }
         /Absolute upper-left Y:/ { y = $NF }
@@ -74,20 +74,61 @@ history_hash() { grep -Fq "$1" "$CLIPBOARDPAL_DATA_DIR/history.json"; }
 field_is() { [[ -f $work/field-$1 ]] && grep -Fxq "$2" "$work/field-$1"; }
 # Wait for the original target window to disappear from X11.
 target_closed() { ! xwininfo -id "$target" >/dev/null 2>&1; }
+# Confirm both the window manager's active window and the X server's keyboard focus.
+focus_is() {
+    [[ $(xdotool getactivewindow 2>/dev/null) == "$1" && $(xdotool getwindowfocus 2>/dev/null) == "$1" ]]
+}
+panel_hidden() { ! window_named ClipboardPal >/dev/null; }
+panel_has_focus() {
+    local visible_panel
+    visible_panel=$(window_named ClipboardPal) || return 1
+    panel_on_screen "$visible_panel" && focus_is "$visible_panel"
+}
 
-# Restore the fixture target before invoking the next global shortcut.
+# Print only window roles and the fixed desktop status fields on a handoff failure.
+window_role() {
+    case "$1" in
+        '') printf none ;;
+        "$target") printf field-A ;;
+        "$other") printf field-B ;;
+        "$panel"|"$2") printf panel ;;
+        *) printf other ;;
+    esac
+}
+fail_handoff() {
+    local active focused visible status
+    active=$(xdotool getactivewindow 2>/dev/null || true)
+    focused=$(xdotool getwindowfocus 2>/dev/null || true)
+    visible=$(window_named ClipboardPal || true)
+    printf 'X11 handoff: active=%s focus=%s panel-mapped=%s\n' \
+        "$(window_role "$active" "$visible")" "$(window_role "$focused" "$visible")" \
+        "$([[ -n $visible ]] && printf yes || printf no)" >&2
+    status=$(timeout 2 "$binary" --status 2>/dev/null |
+        sed -nE 's/^ClipboardPal running\. Panel=(True|False) .* KeyboardHook=(True|False) .*/Panel=\1 KeyboardHook=\2/p' || true)
+    if [[ -n $status ]]; then
+        printf 'ClipboardPal status: %s\n' "$status" >&2
+    else
+        printf '%s\n' 'ClipboardPal status was unavailable.' >&2
+    fi
+    fail "$1"
+}
+
+# Let the previous withdrawal and focus handoff settle before pressing the global shortcut once.
 reopen_panel() {
-    xdotool windowactivate --sync "$target"
-    xdotool key --clearmodifiers super+shift+F8
-    wait_for panel_on_screen || fail 'The global hotkey did not reopen ClipboardPal.'
-    xdotool windowactivate --sync "$(window_named ClipboardPal)"
+    local previous=$1
+    wait_for panel_hidden || fail_handoff "The panel stayed mapped after $previous."
+    xdotool windowactivate "$target" || fail_handoff "Could not request focus for GTK field A after $previous."
+    wait_for focus_is "$target" || fail_handoff "GTK field A did not regain keyboard focus after $previous."
+    xdotool key --clearmodifiers --delay 70 super+shift+F8 || fail_handoff "Could not send the global hotkey after $previous."
+    wait_for panel_has_focus || fail_handoff "The global hotkey did not reopen and focus ClipboardPal after $previous."
 }
 
 # Hold focus processing until the fixture has induced the requested race.
 select_with_paused_manager() {
     xdotool type --clearmodifiers "$1"
-    kill -STOP "$wm_pid"
     printf '%s' "$2" > "$work/race-command"
+    kill -STOP "$wm_pid"
+    wait_for grep -q '^State:[[:space:]]*T' "/proc/$wm_pid/status" || fail 'Openbox did not stop for the focus race.'
     mv "$work/race-command" "$work/armed-race"
     xdotool key --clearmodifiers Return
     wait_for test -f "$work/$2-ready" || fail "Could not induce $2 before the window manager processed the focus request."
@@ -159,7 +200,7 @@ else
 fi
 [[ ! -s $work/field-B ]] || fail 'GTK field B received unintended text.'
 
-reopen_panel
+reopen_panel 'the successful paste'
 cp "$work/field-A" "$work/field-A-before-overwrite"
 select_with_paused_manager "$overwrite_card" overwrite
 sleep .4
@@ -173,7 +214,7 @@ else
     failures=1
 fi
 
-reopen_panel
+reopen_panel 'the external clipboard replacement'
 select_with_paused_manager "$grabbed_card" grab
 sleep .4
 touch "$work/observer-stop"
@@ -185,7 +226,7 @@ else
     failures=1
 fi
 
-reopen_panel
+reopen_panel 'the foreign keyboard grab'
 touch "$work/close-A"
 wait_for target_closed || fail 'GTK field A did not close.'
 

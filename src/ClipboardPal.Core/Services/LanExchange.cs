@@ -1,11 +1,13 @@
 using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -157,21 +159,24 @@ public static class LanExchange
 
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=ClipboardPal", key, HashAlgorithmName.SHA256);
-        var now = DateTimeOffset.UtcNow;
-        using var certificate = request.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(5));
-        var options = new SslServerAuthenticationOptions
-        {
-            ServerCertificateContext = SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true),
-            EnabledSslProtocols = Protocols,
-            AllowTlsResume = false,
-        };
         var pairing = new byte[PairingSize];
-        RandomNumberGenerator.Fill(pairing.AsSpan(0, TokenSize));
-        certificate.GetCertHash(HashAlgorithmName.SHA256).CopyTo(pairing, TokenSize);
+        using var windowsKey = OperatingSystem.IsWindows() ? CreateWindowsSigningKey() : null;
         try
         {
+            using var key = OperatingSystem.IsWindows() && windowsKey is not null
+                ? new ECDsaCng(windowsKey)
+                : ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new CertificateRequest("CN=ClipboardPal", key, HashAlgorithmName.SHA256);
+            var now = DateTimeOffset.UtcNow;
+            using var certificate = request.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(5));
+            var options = new SslServerAuthenticationOptions
+            {
+                ServerCertificateContext = SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true),
+                EnabledSslProtocols = Protocols,
+                AllowTlsResume = false,
+            };
+            RandomNumberGenerator.Fill(pairing.AsSpan(0, TokenSize));
+            certificate.GetCertHash(HashAlgorithmName.SHA256).CopyTo(pairing, TokenSize);
             deadline.Token.ThrowIfCancellationRequested();
             using var listener = new TcpListener(localAddress, 0);
             listener.ExclusiveAddressUse = true;
@@ -229,14 +234,50 @@ public static class LanExchange
         finally
         {
             CryptographicOperations.ZeroMemory(pairing);
+            if (OperatingSystem.IsWindows() && windowsKey is not null)
+            {
+                ReleaseSigningKey(windowsKey.Delete);
+            }
         }
     }
+
+    /// <summary>Preserves the peer receipt or original failure when the key provider rejects deletion.</summary>
+    /// <param name="delete">Deletes just the signing key created for this offer</param>
+    internal static void ReleaseSigningKey(Action delete)
+    {
+        try
+        {
+            delete();
+        }
+        catch (CryptographicException)
+        {
+            // A delivered envelope cannot be recalled. Reporting a send failure could trigger a duplicate.
+            Trace.TraceWarning("Windows could not remove a one-time ClipboardPal LAN signing key.");
+        }
+    }
+
+    /// <summary>
+    /// Creates a named signing key that Schannel can reopen outside the application process
+    /// </summary>
+    /// <returns>A non-exportable current-user CNG key that the offer deletes after closing TLS</returns>
+    [SupportedOSPlatform("windows")]
+    private static CngKey CreateWindowsSigningKey() =>
+        CngKey.Create(
+            algorithm: CngAlgorithm.ECDsaP256,
+            keyName: $"ClipboardPal-LAN-{Guid.NewGuid():N}",
+            creationParameters: new CngKeyCreationParameters
+            {
+                Provider = CngProvider.MicrosoftSoftwareKeyStorageProvider,
+                KeyCreationOptions = CngKeyCreationOptions.None,
+                KeyUsage = CngKeyUsages.Signing,
+                ExportPolicy = CngExportPolicies.None
+            });
 
     /// <summary>
     /// Gives one incoming connection a short window to complete TLS and prove knowledge of the token
     /// </summary>
     /// <param name="tls">The incoming TLS stream</param>
-    /// <param name="options">The ephemeral certificate and TLS protocol options</param>
+    /// <param name="options">The offer's one-time certificate and TLS protocol options</param>
     /// <param name="token">The in-memory pairing token</param>
     /// <param name="cancellationToken">The deadline of the entire offer</param>
     /// <returns>Whether the peer can proceed to explicit approval</returns>
@@ -255,10 +296,10 @@ public static class LanExchange
             await tls.ReadExactlyAsync(received, handshake.Token).ConfigureAwait(false);
             return CryptographicOperations.FixedTimeEquals(received, token.Span);
         }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
-            error is IOException or AuthenticationException or SocketException or OperationCanceledException)
+        catch (Exception error) when (error is IOException or AuthenticationException or SocketException or OperationCanceledException)
         {
             // Failed or stalled handshakes do not consume the code.
+            cancellationToken.ThrowIfCancellationRequested();
             return false;
         }
         finally

@@ -12,6 +12,8 @@ The [exchange window](../src/ClipboardPal.App/ClipExchangeWindow.axaml.cs) trans
 
 Send invitation and password separately. Copying an invitation is explicit and uses the clipboard watcher. Anyone with access to the operating system clipboard may read a copied code. A server or LAN peer can observe timing, addresses and message sizes. ClipboardPal starts no discovery service, background synchronization or periodic upload. Expiration controls import and cannot revoke a file already given to someone else.
 
+On Windows, [Schannel can reject a process-only TLS signing key](https://learn.microsoft.com/en-us/dotnet/core/extensions/sslstream-troubleshooting#handshake-failed-with-ephemeral-keys). Each LAN offer uses a new non-exportable signing key in the current user's Windows key storage provider. The offer closes the connection and requests key deletion on completion, failure or cancellation. A hard process kill or a provider error can leave an unused key in that store. It contains neither the transfer password nor the text. ClipboardPal never reuses it for later offers. Cleanup errors emit a generic local warning and preserve the original transfer outcome.
+
 The [importer](../src/ClipboardPal.Core/ViewModels/MainViewModel.Exchange.cs) rechecks seven-day expiry, clock drift, pause and capacity. It compares exact text against history and Trash, generates a local ID and waits for persistence. It never pastes or requests a link preview. Cancelling a password prompt allows a retry with the same encrypted bytes or a change of source.
 
 ## Future integrations

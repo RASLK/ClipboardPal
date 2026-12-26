@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -18,7 +17,9 @@ internal partial class FeedbackFlashView : UserControl
     private const double BriefFade = 105;
     private const double FrameInterval = 1000.0 / 60;
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
-    private readonly Stopwatch _elapsed = new();
+    private long? _startedAt;
+    internal TimeProvider PlaybackClock { get; init; } = TimeProvider.System;
+    private double ElapsedMilliseconds => _startedAt is { } start ? PlaybackClock.GetElapsedTime(start).TotalMilliseconds : 0;
     private readonly ScaleTransform _seatScale = new();
     private readonly RotateTransform _glyphRotation = new();
     private Action<FeedbackFlashView>? _completed;
@@ -72,7 +73,7 @@ internal partial class FeedbackFlashView : UserControl
             _app.PropertyChanged += MotionChanged;
         }
         _reduceMotion = _app?.ReduceMotion == true;
-        _elapsed.Start();
+        _startedAt = PlaybackClock.GetTimestamp();
         _timer.Interval = TimeSpan.FromMilliseconds(FrameInterval);
         _timer.Start();
         Advance(this, EventArgs.Empty);
@@ -93,7 +94,7 @@ internal partial class FeedbackFlashView : UserControl
     /// <summary>Lets a queued result follow the current success after a short, smooth exit.</summary>
     internal void FinishSoon()
     {
-        var elapsed = _elapsed.Elapsed.TotalMilliseconds;
+        var elapsed = ElapsedMilliseconds;
         if (_fadeAt < FadeStart || elapsed >= _fadeAt)
         {
             return;
@@ -109,7 +110,7 @@ internal partial class FeedbackFlashView : UserControl
     /// <summary>Updates the motion and schedules the next frame or the end of the stationary hold.</summary>
     private void Advance(object? sender, EventArgs e)
     {
-        var elapsed = _elapsed.Elapsed.TotalMilliseconds;
+        var elapsed = ElapsedMilliseconds;
         if (elapsed >= _endAt)
         {
             Complete();
@@ -147,7 +148,7 @@ internal partial class FeedbackFlashView : UserControl
     private void Complete()
     {
         _timer.Stop();
-        _elapsed.Stop();
+        _startedAt = null;
         var completed = _completed;
         _completed = null;
         if (completed is not null)

@@ -624,7 +624,9 @@
           <TextBlock Text="{Binding HistoryError}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
-      <!-- The notice borrows the keyboard legend's space so that the next card remains actionable. -->
+      <Border Grid.Row="2" Height="1" Margin="5,0,5,0" VerticalAlignment="Top"
+              Background="{DynamicResource PanelBorderBrush}" IsVisible="{Binding #HintBar.IsVisible}" IsHitTestVisible="False" />
+      <!-- Draw the notice in front of the footer separator when a message needs more height. -->
       <Border x:Name="PanelNotice" Grid.Row="2" Classes="toast" Classes.on="{Binding HasToast}"
               IsVisible="{Binding HasToast}" Padding="11,1,3,1"
               IsHitTestVisible="{Binding HasToast}" IsEnabled="{Binding HasToast}" MaxWidth="510"
@@ -647,8 +649,6 @@
       <!-- Keyboard legend. The panel is keyboard-first but every shortcut used to be invisible
            until you hovered the right tooltip. A WrapPanel so the narrow side dock wraps the
            chips onto a second line instead of clipping them; hidden on short panels by ShowPanel. -->
-      <Border Grid.Row="2" Height="1" Margin="5,0,5,0" VerticalAlignment="Top"
-              Background="{DynamicResource PanelBorderBrush}" IsVisible="{Binding #HintBar.IsVisible}" IsHitTestVisible="False" />
       <WrapPanel x:Name="HintBar" Grid.Row="2" Orientation="Horizontal" MinHeight="28"
                  Classes.notice-active="{Binding HasToast}" IsHitTestVisible="False"
                  HorizontalAlignment="Right" Margin="0,7,5,0">
