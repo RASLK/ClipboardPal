@@ -2,6 +2,7 @@
 
 import copy
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,8 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packaging/release"))
-from packages import file_digest, next_tag, package_files, verify_packages, version_number
+from msi import align_msi, verify_msi_layout
+from packages import file_digest, next_tag, package_files, verify_format, verify_packages, version_number
 from publish import GitHub, existing_release, publish_release, release_marker, release_notes
 
 
@@ -23,9 +25,43 @@ def elf_header():
     return b"\x7fELF\x02\x01\x01\x00AI\x02" + bytes(7) + b"\x3e\x00"
 
 
+def msi_fixture(*, major=4, tail=615, aligned=False, name="Synthetic stream"):
+    size = 4096 if major == 4 else 512
+    free, end = 0xFFFFFFFF, 0xFFFFFFFE
+    payload_size = 4096 + tail
+    payload_sectors = (payload_size + size - 1) // size
+    header = bytearray(size)
+    header[:8] = bytes.fromhex("d0cf11e0a1b11ae1")
+    struct.pack_into("<5H", header, 24, 0x3E, major, 0xFFFE, size.bit_length() - 1, 6)
+    struct.pack_into("<9I", header, 40, int(major == 4), 1, 1, 0, 4096, 2, 1, end, 0)
+    struct.pack_into("<109I", header, 76, 0, *([free] * 108))
+
+    fat = [0xFFFFFFFD, end, end, end] + list(range(5, 4 + payload_sectors)) + [end]
+    fat_sector = struct.pack(f"<{size // 4}I", *fat, *([free] * (size // 4 - len(fat))))
+    mini_fat = struct.pack(f"<{size // 4}I", end, *([free] * (size // 4 - 1)))
+    mini_stream = b"m" + bytes(size - 1)
+
+    def entry(label, kind, start, length, *, right=free, child=free):
+        value = bytearray(128)
+        text = label.encode("utf-16le") + b"\0\0"
+        value[:len(text)] = text
+        struct.pack_into("<HBBIII", value, 64, len(text), kind, 1, free, right, child)
+        struct.pack_into("<IQ", value, 116, start, length)
+        return value
+
+    root = entry("Root Entry", 5, 3, 64, child=1)
+    root[80:96] = bytes.fromhex("84100c0000000000c000000000000046")
+    directory = (root + entry(name, 2, 4, payload_size, right=2)
+                 + entry("Synthetic mini stream", 2, 0, 1) + bytes(size - 384))
+    package = header + fat_sector + directory + mini_fat + mini_stream + b"r" * payload_size
+    if aligned:
+        package += bytes(-len(package) % size)
+    return bytes(package)
+
+
 def write_package(path):
     if path.suffix == ".msi":
-        path.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1") + b"synthetic msi")
+        path.write_bytes(msi_fixture(aligned=True))
     elif path.suffix == ".dmg":
         path.write_bytes(b"synthetic dmg" + b"koly" + bytes(508))
     elif path.suffix == ".AppImage":
@@ -126,13 +162,17 @@ class ReleaseTest(unittest.TestCase):
         self.win_zip = self.paths[f"ClipboardPal-{VERSION}-win64.zip"]
 
     def test_version_notes_preserve_download_instructions_and_a_single_marker(self):
-        for tag in ("v2.1.0", "v75.77.200"):
+        for tag, heading in (("v2.1.0", "## ClipboardPal 2.1"),
+                             ("v2.1.1", "## ClipboardPal 2.1.1"), ("v75.77.200", None)):
             with self.subTest(tag=tag):
                 notes = release_notes(tag, "a" * 40)
                 self.assertEqual(notes.count("<!-- clipboardpal-release:"), 1)
                 self.assertEqual(notes.splitlines()[-1], release_marker(tag, "a" * 40))
                 self.assertIn(".sha256sum", notes)
-                self.assertEqual("ClipboardPal 2.1" in notes, tag == "v2.1.0")
+                if heading:
+                    self.assertEqual(notes.splitlines()[0], heading)
+                else:
+                    self.assertNotIn("## ClipboardPal", notes)
 
     def test_exact_package_set_and_windows_crlf(self):
         self.assertEqual(len(verify_packages(self.root, VERSION)), 16)
@@ -154,6 +194,14 @@ class ReleaseTest(unittest.TestCase):
         checksum.write_bytes(b"1" * 64 + b"  other.msi\n")
         with self.assertRaisesRegex(ValueError, "Invalid checksum file"):
             verify_packages(self.root, VERSION)
+
+    def test_release_verifier_rejects_partial_msi_even_with_a_matching_checksum(self):
+        partial = msi_fixture()
+        self.msi.write_bytes(partial)
+        write_checksum(self.msi)
+        with self.assertRaisesRegex(ValueError, "not aligned"):
+            verify_packages(self.root, VERSION)
+        self.assertEqual(self.msi.read_bytes(), partial)
 
     def test_truncated_dmg_with_fresh_checksum_is_rejected(self):
         dmg = self.paths[f"ClipboardPal-{VERSION}-macos-arm64.dmg"]
@@ -199,7 +247,9 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             publish_release(self.api, TAG, COMMIT, self.root)
         self.api.fail_upload = None
-        self.msi.write_bytes(self.msi.read_bytes() + b"rebuilt")
+        rebuilt = bytearray(self.msi.read_bytes())
+        rebuilt[-4096] = 0x42
+        self.msi.write_bytes(rebuilt)
         write_checksum(self.msi)
         publish_release(self.api, TAG, COMMIT, self.root)
         self.assertEqual(self.api.deleted, [1, 2, 3])
@@ -288,6 +338,102 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.api.uploads, [])
         self.assertEqual(self.api.deleted, [])
         self.assertTrue(self.api.release["draft"])
+
+
+class MsiTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.path = Path(scratch.name) / "ClipboardPal-fixture.msi"
+
+    def test_cli_aligns_only_unused_tail_and_is_idempotent(self):
+        script = Path(__file__).resolve().parents[2] / "packaging/release/packages.py"
+        for tail in (611, 615):
+            partial = msi_fixture(tail=tail)
+            self.path.write_bytes(partial)
+            command = [sys.executable, "-B", str(script), "align-msi", str(self.path)]
+            first = subprocess.run(command, capture_output=True, check=True)
+            padded = partial + bytes(4096 - tail)
+            self.assertIn(f"added {4096 - tail} alignment bytes".encode(), first.stdout)
+            self.assertEqual(self.path.read_bytes(), padded)
+            verify_format(self.path)
+            second = subprocess.run(command, capture_output=True, check=True)
+            self.assertIn(b"added 0 alignment bytes", second.stdout)
+            self.assertEqual(self.path.read_bytes(), padded)
+
+    def test_aligned_cfb_v3_and_v4_are_accepted_and_unchanged(self):
+        for major in (3, 4):
+            aligned = msi_fixture(major=major, aligned=True)
+            self.path.write_bytes(aligned)
+            verify_format(self.path)
+            self.assertEqual(align_msi(self.path), 0)
+            self.assertEqual(self.path.read_bytes(), aligned)
+
+    def test_removing_an_entire_final_sector_cannot_hide_missing_data(self):
+        for aligned in (False, True):
+            original = msi_fixture(aligned=aligned)
+            complete_prefix = original[:6 * 4096]
+            self.path.write_bytes(complete_prefix)
+            with self.subTest(aligned=aligned):
+                with self.assertRaisesRegex(ValueError, "FAT metadata|sector chain"):
+                    align_msi(self.path)
+                with self.assertRaisesRegex(ValueError, "FAT metadata|sector chain"):
+                    verify_format(self.path)
+                self.assertEqual(self.path.read_bytes(), complete_prefix)
+
+    def test_rejects_an_invalid_aligned_header_root_or_sector_bounds(self):
+        aligned = msi_fixture(aligned=True)
+        for offset, value, message in (
+            (0, 0, "header"), (28, 0, "header"), (30, 0, "header"),
+            (44, 0, "bounds"), (48, 0, "bounds"), (76, 254, "bounds"),
+            (8192 + 66, 2, "root storage CLSID"), (8192 + 80, 0, "root storage CLSID"),
+        ):
+            data = bytearray(aligned)
+            data[offset] = value
+            self.path.write_bytes(data)
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, message):
+                verify_format(self.path)
+
+    def test_rejects_packages_larger_than_the_updater_limit(self):
+        with patch("msi.read_at") as read_at:
+            self.path.write_bytes(msi_fixture())
+            with self.path.open("rb") as stream, patch.object(stream, "seek", return_value=512 * 1024 * 1024 + 1):
+                with self.assertRaisesRegex(ValueError, "updater's package bounds"):
+                    verify_msi_layout(stream)
+        read_at.assert_not_called()
+
+    def test_no_padding_for_unsupported_layout_or_unproven_eof(self):
+        partial = msi_fixture()
+        size = 4096
+
+        def mutate(offset, value):
+            data = bytearray(partial)
+            struct.pack_into("<I", data, offset, value)
+            return bytes(data)
+
+        # Point the directory at the partial final sector with its root entry intact.
+        directory_at_eof = bytearray(mutate(48, 5))
+        directory_at_eof[6 * size:] = partial[2 * size:2 * size + 615]
+
+        for label, data, message in (
+            ("truncated data", partial[:-1], "EOF"),
+            ("trailing nonstream data", partial + b"x", "EOF"),
+            ("partial v3", msi_fixture(major=3), "Unsupported MSI sector layout"),
+            ("external DIFAT", mutate(72, 1), "Unsupported MSI sector layout"),
+            ("metadata cap directory", mutate(40, 17), "directory or MiniFAT length"),
+            ("metadata cap mini FAT", mutate(64, 17), "directory or MiniFAT length"),
+            ("partial FAT", mutate(76, 5), "incomplete or out-of-range FAT"),
+            ("partial directory", directory_at_eof, "Truncated MSI compound file metadata"),
+            ("regular FAT cycle", mutate(size + 4 * 4, 4), "cyclic MSI sector chain"),
+            ("mini FAT cycle", mutate(3 * size, 0), "does not end"),
+            ("directory cycle", mutate(2 * size + 128 + 72, 1), "cyclic MSI directory"),
+            ("orphan stream", mutate(2 * size + 76, 0xFFFFFFFF), "unreachable stream"),
+            ("signed MSI", msi_fixture(name="\x05DigitalSignature"), "before signing"),
+        ):
+            self.path.write_bytes(data)
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, message):
+                align_msi(self.path)
+            self.assertEqual(self.path.read_bytes(), data, label)
 
 
 class VersionTest(unittest.TestCase):
@@ -404,6 +550,7 @@ esac
         return subprocess.run(["bash", self.repository / "packaging/release/branch.sh", mode], cwd=self.root,
                               capture_output=True, check=False, env={
                                   "PATH": f"{self.root}:{Path(sys.executable).parent}:/usr/bin:/bin",
+                                  "PYTHONDONTWRITEBYTECODE": "1",
                                   "GITHUB_OUTPUT": str(self.output), "FIXTURE_GIT_WRITES": str(self.writes),
                                   "FIXTURE_COMMIT": COMMIT, "FIXTURE_MAIN": in_main, "FIXTURE_TIP": tip,
                               })

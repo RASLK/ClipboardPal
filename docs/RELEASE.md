@@ -15,7 +15,20 @@ Use one stable version and one commit for a release. The application version com
 1. Inspect the worktree and run `git diff --check`. Check [platform requirements](../README.md#install), compatibility with existing local profiles and the release notes in [publish.py](../packaging/release/publish.py). Keep personal data and actual screenshots out of fixtures.
 2. Run `dotnet test ClipboardPal.sln -c Debug` and `dotnet test ClipboardPal.sln -c Release`. Use the trusted codec paths from [AGENTS.md](../AGENTS.md). Run `python3 -B tests/release/test_release.py` and `python3 -B tests/release/test_guides.py`. Check executed counts, skips and any affected native paths.
 3. Commit reviewed changes. Push the candidate to `main` when authorized. Verify the commit of all three CI jobs. Rehearse the same SHA using **Actions → Release → Run workflow** and the three-part version without the leading v. If the branch advances, compare the actual run SHA before proceeding.
-4. Choose one publication trigger. For a planned version, create an annotated tag such as `v2.1.0` on the verified SHA and push that tag explicitly. For branch automation advance `release` to a verified `main` commit. The branch workflow owns the tag and publication together. Its token-created tag does not require another workflow run.
+4. Choose one publication trigger. For a planned version, create an annotated tag such as `v2.1.1` on the verified SHA and push that tag explicitly. For branch automation advance `release` to a verified `main` commit. The branch workflow owns the tag and publication together. Its token-created tag does not require another workflow run.
+
+## Check installer compatibility
+
+The Windows packaging job runs `align-msi` on its unsigned WiX output before validation, any future signing and checksum generation. WiX can stop at the last byte of a stream. The updater in ClipboardPal 2.1.0 expects complete sectors. Only unused [final-sector bytes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/b089deda-be20-4b4a-aad5-fbe68bb19672) may be filled with zeroes. A missing stream byte requires a new build. Never modify a downloaded, signed or published installer.
+
+The [verification job](../.github/workflows/release-pack.yml) runs for both rehearsal and publication. It downloads the five artifact directories, checks all eight package and checksum pairs, then exercises the updater from the tagged source against the five installable formats. An empty or skipped test result blocks publication. The regular unit suite skips this one integration test until real artifacts are available.
+
+To repeat the check, preserve the artifact directory structure under `artifacts/` and set both variables for the test process. No installer is launched.
+
+```sh
+CLIPBOARDPAL_RELEASE_VERSION=2.1.1 CLIPBOARDPAL_RELEASE_PACKAGES="$PWD/artifacts" \
+  dotnet test ClipboardPal.sln -c Release --filter FullyQualifiedName~PackagedInstallerTests
+```
 
 ## Verify and recover
 
@@ -24,7 +37,7 @@ Use one stable version and one commit for a release. The application version com
 After publication, fetch tags and use the read-only verification command below from a checkout with the correct origin and GitHub CLI access. It checks the release marker, current tag target, asset names, sizes, transfer states and each checksum against GitHub's package digest. For older releases created without a marker, the explicit `--legacy-read-only` switch permits verification only.
 
 ```sh
-tag=v2.1.0
+tag=v2.1.1
 commit=$(git rev-parse "$tag^{commit}")
 GITHUB_REPOSITORY=RASLK/ClipboardPal python3 -B packaging/release/publish.py "$tag" "$commit"
 ```

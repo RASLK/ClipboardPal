@@ -57,7 +57,7 @@ Von der Seite [Releases](https://github.com/RASLK/ClipboardPal/releases) herunte
 Neben jeder Datei liegt eine `.sha256sum`:
 
 ```bash
-sha256sum -c ClipboardPal-2.1.0-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
 ```
 
 Die macOS-Builds sind ad hoc signiert und werden ohne Apple-Notarisierung ausgeliefert.

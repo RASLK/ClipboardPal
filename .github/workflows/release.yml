@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Stable version to rehearse (for example 2.1.0)
+        description: Stable version to rehearse (for example 2.1.1)
         required: true
         type: string
 
@@ -63,7 +63,6 @@ jobs:
     uses: ./.github/workflows/release-pack.yml
     with:
       version: ${{ needs.version.outputs.version }}
-      rehearsal: ${{ github.event_name == 'workflow_dispatch' }}
 
   release:
     name: Publish the stable release

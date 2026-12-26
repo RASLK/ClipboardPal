@@ -48,7 +48,7 @@ Avalonia и .NET 10 · распознавание текста офлайн · �
 Рядом с каждым файлом лежит `.sha256sum`:
 
 ```bash
-sha256sum -c ClipboardPal-2.1.0-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
 ```
 
 Для macOS используется локальная подпись ad hoc. Нотаризация Apple в текущую упаковку не входит.

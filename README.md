@@ -50,7 +50,7 @@ Download from [Releases](https://github.com/RASLK/ClipboardPal/releases).
 Every asset ships with a `.sha256sum` next to it:
 
 ```bash
-sha256sum -c ClipboardPal-2.1.0-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
 ```
 
 The macOS 14 baseline follows the [runtime requirements](https://learn.microsoft.com/en-us/dotnet/core/install/macos) and the bundled Apple Silicon OCR library. Older systems may still start the app and use Apple Vision. macOS builds use an ad hoc signature and currently ship without Apple notarization.

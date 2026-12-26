@@ -55,7 +55,7 @@ Avalonia と .NET 10 · オフラインの文字認識 · 単一の自己完結�
 各ファイルには `.sha256sum` が併せて置かれています。
 
 ```bash
-sha256sum -c ClipboardPal-2.1.0-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
 ```
 
 macOS 版はアドホック署名で配布され、Apple の公証は受けていません。

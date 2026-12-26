@@ -18,11 +18,11 @@ git merge-base --is-ancestor "$commit" origin/main || {
 }
 all_tags=$(git tag --list)
 commit_tags=$(git tag --points-at "$commit")
-tag=$(python3 packaging/release/packages.py next-tag \
+tag=$(python3 -B packaging/release/packages.py next-tag \
   --project src/ClipboardPal.App/ClipboardPal.App.csproj "$all_tags" "$commit_tags")
 
 if grep -Fxq "$tag" <<< "$commit_tags"; then
-  status=$(python3 packaging/release/publish.py "$tag" "$commit")
+  status=$(python3 -B packaging/release/publish.py "$tag" "$commit")
   if [[ "$status" == published ]]; then
     echo "$tag is already published for this commit."
     exit 0

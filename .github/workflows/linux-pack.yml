@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Stable version (for example 2.1.0)
+        description: Stable version (for example 2.1.1)
         required: true
         type: string
   workflow_dispatch:
     inputs:
       version:
-        description: Stable version (for example 2.1.0)
+        description: Stable version (for example 2.1.1)
         required: true
         type: string
 

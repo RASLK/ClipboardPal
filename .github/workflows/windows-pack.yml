@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Stable version (for example 2.1.0)
+        description: Stable version (for example 2.1.1)
         required: true
         type: string
   workflow_dispatch:
     inputs:
       version:
-        description: Stable version (for example 2.1.0)
+        description: Stable version (for example 2.1.1)
         required: true
         type: string
 
@@ -83,6 +83,8 @@ jobs:
           & (Join-Path $tools wix.exe) build packaging/windows/ClipboardPal.wxs `
             -arch $env:WIX_ARCH -d "ProductVersion=$env:VERSION.0" -d "ExeSource=$exe" `
             -pdbtype none -o "$stem.msi"
+          # Materialize only unallocated bytes in the last sector before validation and hashing.
+          python -B packaging/release/packages.py align-msi "$stem.msi"
           powershell.exe -NoProfile -NonInteractive -File packaging/windows/verify-msi.ps1 `
             -Package "$stem.msi" -ExpectedVersion $env:VERSION -ExpectedPlatform $env:MSI_PLATFORM
           foreach ($file in @("$stem.zip", "$stem.msi")) {

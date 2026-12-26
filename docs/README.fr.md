@@ -57,7 +57,7 @@ Téléchargez depuis la page [Releases](https://github.com/RASLK/ClipboardPal/re
 Un fichier `.sha256sum` accompagne chaque téléchargement :
 
 ```bash
-sha256sum -c ClipboardPal-2.1.0-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
 ```
 
 Les versions macOS utilisent une signature ad hoc et sont distribuées sans notarisation Apple.

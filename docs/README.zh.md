@@ -55,7 +55,7 @@
 每个文件旁都附有 `.sha256sum`：
 
 ```bash
-sha256sum -c ClipboardPal-2.1.0-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
 ```
 
 macOS 版本采用临时签名（ad hoc），目前未经过 Apple 公证。

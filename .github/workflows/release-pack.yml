@@ -6,9 +6,6 @@ on:
       version:
         required: true
         type: string
-      rehearsal:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -30,15 +27,17 @@ jobs:
       version: ${{ inputs.version }}
 
   verify:
-    name: Verify the rehearsal packages
+    name: Verify packages and updater compatibility
     needs: [windows, macos, linux]
-    if: inputs.rehearsal
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -47,3 +46,18 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: python3 packaging/release/packages.py verify "$VERSION" artifacts
+      - name: Check all five installers with the application updater
+        env:
+          CLIPBOARDPAL_RELEASE_VERSION: ${{ inputs.version }}
+          CLIPBOARDPAL_RELEASE_PACKAGES: ${{ github.workspace }}/artifacts
+        run: |
+          dotnet test ClipboardPal.sln -c Release --filter FullyQualifiedName~PackagedInstallerTests \
+            --logger 'trx;LogFileName=installers.trx' --results-directory TestResults \
+            -- RunConfiguration.TreatNoTestsAsError=true
+          python3 -B - <<'PY'
+          from xml.etree import ElementTree
+
+          results = ElementTree.parse("TestResults/installers.trx").findall("{*}Results/{*}UnitTestResult")
+          if len(results) != 1 or results[0].get("outcome") != "Passed":
+              raise SystemExit("Required installer verification did not pass.")
+          PY

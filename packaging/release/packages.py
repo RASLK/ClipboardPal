@@ -8,6 +8,8 @@ import sys
 from xml.etree import ElementTree
 import zipfile
 
+from msi import align_msi, verify_msi_layout
+
 
 PACKAGES = {
     "windows-win64": ("win64.msi", "win64.zip"),
@@ -133,8 +135,12 @@ def verify_format(path):
         return
     with path.open("rb") as stream:
         if path.suffix == ".msi":
-            valid = stream.read(8) == bytes.fromhex("d0cf11e0a1b11ae1")
-        elif path.suffix == ".dmg":
+            try:
+                verify_msi_layout(stream)
+            except ValueError as error:
+                raise ValueError(f"{path.name}: {error}") from error
+            return
+        if path.suffix == ".dmg":
             if path.stat().st_size <= 512:
                 raise ValueError(f"Truncated disk image {path.name}")
             stream.seek(-512, 2)
@@ -187,6 +193,8 @@ def main():
     verify = commands.add_parser("verify")
     verify.add_argument("version")
     verify.add_argument("root", type=Path)
+    align = commands.add_parser("align-msi", help="Pad the unused end of an unsigned WiX package sector")
+    align.add_argument("package", type=Path)
     args = parser.parse_args()
     if args.command == "version":
         version = args.value.removeprefix("v")
@@ -196,6 +204,9 @@ def main():
         print(next_tag(args.tags.splitlines(), args.tags_on_commit.splitlines(), args.project))
     elif args.command == "verify-tag":
         verify_release_tag(args.tag, args.tags_on_commit.splitlines())
+    elif args.command == "align-msi":
+        padding = align_msi(args.package)
+        print(f"{args.package.name}: added {padding} alignment bytes")
     else:
         verify_packages(args.root, args.version)
 
