@@ -13,9 +13,12 @@ public sealed class ClipThumbnail : Image
         AvaloniaProperty.Register<ClipThumbnail, string?>(nameof(ThumbnailPath));
 
     private static readonly ThumbnailCache Cache = new(32 * 1024 * 1024);
+    private static readonly Func<string, CancellationToken, ThumbnailCache.Lease?> SharedReader = Cache.Get;
     private static readonly SemaphoreSlim Decoders = new(2, 2);
     private CancellationTokenSource? _pending;
     private ThumbnailCache.Lease? _displayed;
+
+    internal Func<string, CancellationToken, ThumbnailCache.Lease?> ReadThumbnail { get; init; } = SharedReader;
 
     public string? ThumbnailPath
     {
@@ -64,23 +67,14 @@ public sealed class ClipThumbnail : Image
         _pending = request;
         try
         {
-            await Decoders.WaitAsync(request.Token);
-            try
+            var lease = await DecodeAsync(ReadThumbnail, path, request.Token);
+            if (request.IsCancellationRequested)
             {
-                var lease = await Task.Run(() => Cache.Get(path, request.Token), request.Token);
-                if (request.IsCancellationRequested)
-                {
-                    lease?.Dispose();
-                    return;
-                }
+                return;
+            }
 
-                _displayed = lease;
-                Source = lease?.Image;
-            }
-            finally
-            {
-                Decoders.Release();
-            }
+            _displayed = lease;
+            Source = lease?.Image;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
@@ -93,6 +87,32 @@ public sealed class ClipThumbnail : Image
             {
                 _pending = null;
             }
+        }
+    }
+
+    /// <summary>Returns decoder capacity before posting to a potentially suspended UI dispatcher.</summary>
+    /// <param name="read">Cache read that acquires an independent display lease</param>
+    /// <param name="path">Path for the current card</param>
+    /// <param name="token">Private request token cancelled on recycling or detach</param>
+    /// <returns>The display lease, or null for an unreadable image</returns>
+    private static async Task<ThumbnailCache.Lease?> DecodeAsync(
+        Func<string, CancellationToken, ThumbnailCache.Lease?> read, string path, CancellationToken token)
+    {
+        await Decoders.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var lease = await Task.Run(() => read(path, token), token).ConfigureAwait(false);
+            if (lease is not null)
+            {
+                // While delivery is queued the request owns the lease. Disposing its source after
+                // successful publication removes the callback and transfers ownership to the card.
+                token.UnsafeRegister(static value => ((ThumbnailCache.Lease)value!).Dispose(), lease);
+            }
+            return lease;
+        }
+        finally
+        {
+            Decoders.Release();
         }
     }
 }
