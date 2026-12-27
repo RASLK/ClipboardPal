@@ -12,6 +12,9 @@ public sealed class ClipboardPrivacy(TimeProvider? timeProvider = null)
     private long _generation;
     private ITimer? _expiry;
 
+    /// <summary>Raised after starting or extending a pause, outside the capture lock.</summary>
+    public event Action? Paused;
+
     /// <summary>Raised after manual resume or expiration. Expiration can run on a worker.</summary>
     public event Action? Resumed;
 
@@ -57,6 +60,7 @@ public sealed class ClipboardPrivacy(TimeProvider? timeProvider = null)
                 this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _expiry.Change(duration, Timeout.InfiniteTimeSpan);
         }
+        Paused?.Invoke();
     }
 
     /// <summary>

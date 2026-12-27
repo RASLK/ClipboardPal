@@ -24,6 +24,7 @@ internal sealed class MacOverlayPanel : IDisposable
 
     private readonly EmbeddableControlRoot _root;
     private nint _panel;
+    private bool _rendering;
     private bool _visible;
     private bool _disposed;
 
@@ -36,7 +37,9 @@ internal sealed class MacOverlayPanel : IDisposable
     {
         Dispatcher.UIThread.VerifyAccess();
         if (window.TryGetPlatformHandle() is { HandleDescriptor: "NSWindow", Handle: var handle } && handle != 0)
+        {
             Send(handle, "setCollectionBehavior:", (nint)(CanJoinAllSpaces | FullScreenAuxiliary));
+        }
     }
 
     /// <summary>
@@ -58,14 +61,18 @@ internal sealed class MacOverlayPanel : IDisposable
         {
             var view = _root.TryGetPlatformHandle()?.Handle ?? 0;
             if (view == 0)
+            {
                 throw new InvalidOperationException("Avalonia did not supply an NSView for the overlay.");
+            }
 
             // A borderless panel has no key window eligibility. Avoid taking keyboard focus from
             // a viewer that dismisses on resignKeyWindow even when its app remains active.
             _panel = InitPanel(Send(objc_getClass("NSPanel"), "alloc"), Sel("initWithContentRect:styleMask:backing:defer:"),
                 new NativeRect(cocoaFrame), NonactivatingPanel, Buffered, 0);
             if (_panel == 0)
+            {
                 throw new InvalidOperationException("Could not create the AppKit overlay panel.");
+            }
 
             SetBool("setReleasedWhenClosed:", false);
             // NSWindowAnimationBehaviorNone keeps panel transitions out of screen captures.
@@ -82,6 +89,10 @@ internal sealed class MacOverlayPanel : IDisposable
             SetFrame(_panel, Sel("setFrame:display:"), new NativeRect(cocoaFrame), 0);
             Send(_panel, "setContentView:", view);
             _root.Prepare();
+            // Avalonia 11.3.18 can leave the NSView without a backing frame if the AppKit
+            // loop runs between Prepare and StartRendering. Keep the panel off-screen
+            // while the screenshot provider finishes reading the unobstructed display.
+            StartRendering();
         }
         catch
         {
@@ -91,17 +102,31 @@ internal sealed class MacOverlayPanel : IDisposable
     }
 
     /// <summary>
-    /// Starts the embedded renderer and orders the native panel above windows without requesting activation
+    /// Starts the first frame during preparation and resumes rendering only after a hide.
+    /// </summary>
+    private void StartRendering()
+    {
+        if (!_rendering)
+        {
+            _root.StartRendering();
+            _rendering = true;
+        }
+    }
+
+    /// <summary>
+    /// Orders the native panel above windows without requesting activation.
     /// </summary>
     public void Show()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_visible)
+        {
             return;
+        }
 
-        _visible = true;
-        _root.StartRendering();
+        StartRendering();
         Send(_panel, "orderFrontRegardless");
+        _visible = true;
     }
 
     /// <summary>
@@ -109,12 +134,17 @@ internal sealed class MacOverlayPanel : IDisposable
     /// </summary>
     public void Hide()
     {
-        if (!_visible)
-            return;
-
-        Send(_panel, "orderOut:", 0);
-        _visible = false;
-        _root.StopRendering();
+        if (_visible)
+        {
+            Send(_panel, "orderOut:", 0);
+            _visible = false;
+        }
+        // A cancelled initial capture can dispose a rendering panel that was never shown.
+        if (_rendering)
+        {
+            _root.StopRendering();
+            _rendering = false;
+        }
     }
 
     /// <summary>
@@ -123,7 +153,9 @@ internal sealed class MacOverlayPanel : IDisposable
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
+        }
 
         _disposed = true;
         Hide();
@@ -150,7 +182,9 @@ internal sealed class MacOverlayPanel : IDisposable
     {
         var platform = _root.PlatformImpl;
         if (platform is null)
+        {
             return;
+        }
 
         // The native panel owns the window. Disposing an embedded NSView does not report a
         // window close to Avalonia. Deliver it explicitly to release the compositor target
@@ -285,7 +319,9 @@ internal sealed class MacOverlayPanel : IDisposable
     {
         var screens = Send(objc_getClass("NSScreen"), "screens");
         if (Send(screens, "count") == 0)
+        {
             throw new InvalidOperationException("No screen is available for the overlay.");
+        }
         return GetScreenFrame(Send(screens, "objectAtIndex:", 0));
     }
 

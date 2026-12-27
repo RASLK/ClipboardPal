@@ -1,3 +1,4 @@
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using ClipboardPal.Core.Abstractions;
@@ -170,11 +171,9 @@ public sealed partial class PanelInteractionTests
 
     /// <summary>Verifies the queued card survives manual paste, cancellation and a superseded receipt.</summary>
     [Theory]
-    [InlineData(PasteResult.ManualPaste, 0, true)]
-    [InlineData(PasteResult.ManualPaste, 1, false)]
-    [InlineData(PasteResult.Rejected, 0, false)]
-    public Task ManualPastePreservesQueueAndOnlyReportsCurrentCopies(PasteResult result, int offset,
-        bool showHint)
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public Task ManualPastePreservesQueueAndOnlyReportsCurrentCopies(int offset, bool showHint)
     {
         var localization = new LocalizationService();
         localization.SetLanguage(UiLanguage.Russian);
@@ -183,7 +182,7 @@ public sealed partial class PanelInteractionTests
             {
                 settings.QueueRemoveAfterPaste = true;
                 settings.PermissionAccessibility = true;
-                platform.DispatchResult = result;
+                platform.DispatchResult = PasteResult.ManualPaste;
                 platform.RevisionOffset = offset;
                 model.Space = PanelSpace.Queue;
                 await model.AwaitSearchAsync(token);
@@ -199,4 +198,92 @@ public sealed partial class PanelInteractionTests
                 Assert.Equal(showHint ? hint : null, platform.FeedbackCaption);
             }, localization: localization);
     }
+
+    /// <summary>Reports a current ordinary paste rejection while keeping the card and the single clipboard write.</summary>
+    [Theory]
+    [InlineData(true, 0L, RawInputModifiers.None, true)]
+    [InlineData(false, 0L, RawInputModifiers.None, true)]
+    [InlineData(true, 1L, RawInputModifiers.None, false)]
+    [InlineData(true, 0L, RawInputModifiers.Shift, true)]
+    public Task RejectedOrdinaryPasteReportsOnlyAConfirmedClipboardWrite(bool hideAfterPaste, long revisionOffset,
+        RawInputModifiers modifiers, bool showHint)
+    {
+        var localization = new LocalizationService();
+        localization.SetLanguage(UiLanguage.English);
+        return WithPanelAsync([new ClipItem { Text = "queue sample", IsQueued = true }],
+            async (window, model, settings, platform, token) =>
+            {
+                settings.HidePopupAfterPaste = hideAfterPaste;
+                settings.QueueRemoveAfterPaste = true;
+                settings.PermissionAccessibility = true;
+                platform.DispatchResult = PasteResult.Rejected;
+                platform.RevisionOffset = revisionOffset;
+                model.Space = PanelSpace.Queue;
+                await model.AwaitSearchAsync(token);
+                var item = Assert.Single(model.FilteredItems);
+
+                Press(window, Key.Enter, PhysicalKey.Enter, modifiers);
+                await platform.PasteCompleted.WaitAsync(token);
+                await SettleLayoutAsync(window);
+
+                Assert.Equal(!hideAfterPaste, window.IsPanelOnScreen);
+                Assert.Equal("queue sample", Assert.Single(platform.CopiedText));
+                Assert.Single(platform.DispatchedFields);
+                Assert.Equal(0, platform.PasteCount);
+                Assert.Equal(0, platform.FocusRestorations);
+                Assert.True(item.IsQueued);
+                Assert.Equal(showHint ? "Automatic paste failed. Check the intended window." : null, platform.FeedbackCaption);
+            }, localization: localization);
+    }
+
+    /// <summary>Discards a late rejection after the current query or captured destination has been replaced.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SupersededOrdinaryPasteRejectionStaysSilent(bool reopenPanel) =>
+        WithPanelAsync([new ClipItem { Text = "queue sample", IsQueued = true }],
+            async (window, model, settings, platform, token) =>
+            {
+                settings.HidePopupAfterPaste = reopenPanel;
+                settings.QueueRemoveAfterPaste = true;
+                settings.PermissionAccessibility = true;
+                var pending = new TaskCompletionSource<PasteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                platform.PendingPaste = pending;
+                model.Space = PanelSpace.Queue;
+                await model.AwaitSearchAsync(token);
+                var item = Assert.Single(model.FilteredItems);
+
+                Press(window, Key.Enter, PhysicalKey.Enter);
+                await platform.PasteCompleted.WaitAsync(token);
+                try
+                {
+                    Assert.False(platform.PasteToken.IsCancellationRequested);
+                    if (reopenPanel)
+                    {
+                        Assert.False(window.IsPanelOnScreen);
+                        platform.DestinationWindow = 2;
+                        window.ShowPanel();
+                    }
+                    else
+                    {
+                        window.KeyTextInput("another query");
+                        await model.AwaitSearchAsync(token);
+                        Assert.Empty(model.FilteredItems);
+                    }
+                    Assert.True(platform.PasteToken.IsCancellationRequested);
+                }
+                finally
+                {
+                    pending.TrySetResult(PasteResult.Rejected);
+                }
+                await SettleLayoutAsync(window);
+
+                Assert.True(window.IsPanelOnScreen);
+                Assert.True(platform.HasLivePasteTarget);
+                Assert.Equal("queue sample", Assert.Single(platform.CopiedText));
+                Assert.Single(platform.DispatchedFields);
+                Assert.Equal(0, platform.FocusRestorations);
+                Assert.Null(platform.FeedbackCaption);
+                Assert.True(item.IsQueued);
+            });
 }

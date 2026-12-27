@@ -13,6 +13,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <Using Include="Xunit" />
     <None Include="../linux/screenshot-toolbar.json" Link="screenshot-toolbar.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../macos/HiddenPanelSoak.settings.json" Link="HiddenPanelSoak.settings.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/ClipboardPal.App/ClipboardPal.App.csproj" />
   </ItemGroup>
 </Project>

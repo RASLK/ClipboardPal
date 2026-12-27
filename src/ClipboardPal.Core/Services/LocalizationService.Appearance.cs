@@ -77,13 +77,15 @@ public sealed partial class LocalizationService
             french: "Standard",
             chinese: "标准",
             japanese: "標準");
+        Translate("appearance.effects.atmospheric", "Atmospheric", "Атмосферные", "Stimmungsvoll",
+            "Immersifs", "氛围", "雰囲気重視");
         Translate(
             key: "appearance.effects.hint",
-            english: "Set the strength of selection, queue and preview effects. Reduce motion overrides this choice.",
-            russian: "Настроить эффекты выбора, очереди и предпросмотра. Сокращение движения имеет приоритет.",
-            german: "Effekte für Auswahl, Warteschlange und Vorschau einstellen. „Bewegung reduzieren“ hat Vorrang.",
-            french: "Régler les effets de sélection, de file et d’aperçu. La réduction des animations est prioritaire.",
-            chinese: "设置选择、队列和预览的动效强度。“减少动画”优先。",
-            japanese: "選択、キュー、プレビューの演出の強さを設定します。動きを減らす設定が優先されます。");
+            english: "Atmospheric adds artwork to the panel. Reduce motion keeps it still.",
+            russian: "В атмосферном режиме на панели появляются детали темы. При сокращении движения рисунок остаётся неподвижным.",
+            german: "„Stimmungsvoll“ ergänzt das Panel um Motive. „Bewegung reduzieren“ hält sie an.",
+            french: "Le mode immersif décore le panneau. La réduction des animations fige le décor.",
+            chinese: "氛围模式会为面板添加主题装饰。启用“减少动画”后，装饰保持静止。",
+            japanese: "雰囲気重視ではパネルにテーマの装飾が加わります。動きを減らすと装飾は静止します。");
     }
 }

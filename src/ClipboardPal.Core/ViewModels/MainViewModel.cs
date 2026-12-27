@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
 using ClipboardPal.Core.Abstractions;
 using ClipboardPal.Core.Models;
 using ClipboardPal.Core.Services;
@@ -65,8 +66,17 @@ public sealed partial class MainViewModel : ObservableObject
         PanelSpace.Trash => _l10n["empty.trash"],
         PanelSpace.Queue when IsNamedQueueSpace => _l10n["namedQueue.empty"],
         PanelSpace.Queue => _l10n["empty.queue"],
-        _ => _l10n["empty"]
+        _ when ObservationBlockKey is { } reason => _l10n[reason + ".help"],
+        _ when _settings.Privacy.Until is { } until => string.Format(_l10n["observe.paused"], until.LocalDateTime),
+        _ => _l10n[_settings.CaptureImages ? "observe.empty" : "observe.empty.text"]
     };
+
+    /// <summary>Reports a persistent blocker before a temporary pause, just as the watcher checks the switches.</summary>
+    public string? ObservationBlockKey => !_settings.ClipboardMonitoringEnabled ? "observe.off" :
+        !_settings.PermissionClipboardRead ? "observe.blocked" : null;
+
+    /// <summary>Updates the empty state when a session pause starts or expires.</summary>
+    public void RefreshObservationMessage() => OnPropertyChanged(nameof(EmptyMessage));
 
     public bool ShowClipMenuButtons => _settings.ShowClipMenuButtons;
 
@@ -258,6 +268,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(QueueTabHint));
         OnPropertyChanged(nameof(HistoryTabHint));
         OnPropertyChanged(nameof(DeleteTooltip));
+        OnPropertyChanged(nameof(ObservationBlockKey));
         OnPropertyChanged(nameof(EmptyMessage));
         OnPropertyChanged(nameof(SpaceCountTooltip));
         OnPropertyChanged(nameof(ClearTooltip));
@@ -298,6 +309,14 @@ public sealed partial class MainViewModel : ObservableObject
     {
         switch (e.PropertyName)
         {
+            case nameof(AppSettings.ClipboardMonitoringEnabled):
+            case nameof(AppSettings.PermissionClipboardRead):
+                OnPropertyChanged(nameof(ObservationBlockKey));
+                RefreshObservationMessage();
+                break;
+            case nameof(AppSettings.CaptureImages):
+                RefreshObservationMessage();
+                break;
             case nameof(AppSettings.PreviewLength):
                 ClipItem.GlobalPreviewLength = _settings.PreviewLength;
                 foreach (var item in FilteredItems)
@@ -306,8 +325,11 @@ public sealed partial class MainViewModel : ObservableObject
                 }
                 break;
             case nameof(AppSettings.MaxHistoryItems):
-                TrimOverflow();
-                ScheduleSave();
+                if (!_applyingReviewedRetention)
+                {
+                    TrimOverflow();
+                    ScheduleSave();
+                }
                 break;
             case nameof(AppSettings.SearchUseRegex):
                 if (!ResetSavedSearchMatchingMode(regex: true))
@@ -340,7 +362,10 @@ public sealed partial class MainViewModel : ObservableObject
                 _tray.SetVisible(_settings.ShowTrayIcon);
                 break;
             case nameof(AppSettings.HistoryRetention):
-                ApplyRetention();
+                if (!_applyingReviewedRetention)
+                {
+                    ApplyRetention();
+                }
                 break;
             case nameof(AppSettings.SkipTrash):
                 OnPropertyChanged(nameof(DeleteTooltip));
@@ -708,6 +733,25 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
 
+        // The first insertion can synchronously populate a visible preview. Set the local
+        // classification first, but keep metadata requests behind the existing opt-in.
+        string? detectedUrl = null;
+        if (item.Type == ClipItemType.Text)
+        {
+            try
+            {
+                detectedUrl = UrlDetector.FirstUrl(item.Text);
+                if (detectedUrl is not null)
+                {
+                    item.LinkUrl = detectedUrl;
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // Optional URL detection must not prevent admission of the original text.
+            }
+        }
+
         Attach(item);
         if (delayed)
         {
@@ -728,7 +772,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _archiveRecognizedText.Add(item);
         }
-        _ = EnrichAsync(item);
+        _ = EnrichAsync(item, detectedUrl);
     }
 
     /// <summary>Archives nonempty text recognized from a screenshot as a separate text clip.</summary>
@@ -765,40 +809,33 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Finds optional link metadata and indexes image text for a captured clip.</summary>
     /// <param name="item">Accepted clip whose URL metadata or image text should be enriched</param>
-    private async Task EnrichAsync(ClipItem item)
+    /// <param name="detectedUrl">URL found in the admitted text, never an address supplied only by metadata</param>
+    private async Task EnrichAsync(ClipItem item, string? detectedUrl = null)
     {
         try
         {
             var cancellationToken = _cts.Token;
-            if (item.Type == ClipItemType.Text)
+            if (detectedUrl is not null && _settings.FetchLinkPreview)
             {
-                var url = UrlDetector.FirstUrl(item.Text);
-                if (url is not null)
+                var preview = await _linkPreview.FetchAsync(detectedUrl, cancellationToken).ConfigureAwait(false);
+                if (preview is not null)
                 {
-                    item.LinkUrl = url;
-                    if (_settings.FetchLinkPreview)
+                    // Item is already bound to cards — mutate observable state on the UI thread only.
+                    _dispatcher.Post(() =>
                     {
-                        var preview = await _linkPreview.FetchAsync(url, cancellationToken).ConfigureAwait(false);
-                        if (preview is not null)
+                        if (cancellationToken.IsCancellationRequested)
                         {
-                            // Item is already bound to cards — mutate observable state on the UI thread only.
-                            _dispatcher.Post(() =>
-                            {
-                                if (cancellationToken.IsCancellationRequested)
-                                {
-                                    return;
-                                }
-                                item.LinkPreviewTitle = preview.Title;
-                                item.LinkPreviewDescription = preview.Description;
-                                if (string.IsNullOrWhiteSpace(item.Title))
-                                {
-                                    item.Title = preview.Title;
-                                }
-                                ScheduleSave();
-                                RefreshFilter();
-                            });
+                            return;
                         }
-                    }
+                        item.LinkPreviewTitle = preview.Title;
+                        item.LinkPreviewDescription = preview.Description;
+                        if (string.IsNullOrWhiteSpace(item.Title))
+                        {
+                            item.Title = preview.Title;
+                        }
+                        ScheduleSave();
+                        RefreshFilter();
+                    });
                 }
             }
 
@@ -1263,21 +1300,24 @@ public sealed partial class MainViewModel : ObservableObject
             changed = true;
         }
 
-        // Trash is not covered by the history retention setting — purge it on its own schedule.
-        // Keep original deletion times for restored cards. An old archive may be opened months after export.
-        var reviewingTrash = _settings.RestoredTrashReviewUntilUtc is { } reviewUntil && DateTime.UtcNow < reviewUntil;
-        var trashCutoff = reviewingTrash ? DateTime.MinValue : DateTime.Now.AddDays(-TrashRetentionDays);
-        foreach (var item in TrashItems.Where(i => i.TrashedAt is { } t && t < trashCutoff).ToList())
-        {
-            DeleteCore(item);
-            changed = true;
-        }
-
-        if (changed)
+        if (PurgeExpiredTrash() || changed)
         {
             ScheduleSave();
             RefreshFilter();
         }
+    }
+
+    /// <summary>Purges trash on its own schedule, honoring the review window for restored archives.</summary>
+    private bool PurgeExpiredTrash()
+    {
+        var reviewingTrash = _settings.RestoredTrashReviewUntilUtc is { } reviewUntil && DateTime.UtcNow < reviewUntil;
+        var trashCutoff = reviewingTrash ? DateTime.MinValue : DateTime.Now.AddDays(-TrashRetentionDays);
+        var expired = TrashItems.Where(i => i.TrashedAt is { } t && t < trashCutoff).ToList();
+        foreach (var item in expired)
+        {
+            DeleteCore(item);
+        }
+        return expired.Count > 0;
     }
 
     /// <summary>Schedules retention on the panel dispatcher until shutdown cancels the timer.</summary>
@@ -1390,12 +1430,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else
         {
-            var victims = Items
-                .Where(static item => !item.IsPinned)
-                .Reverse()
-                .OrderBy(static item => item.CreatedAt)
-                .Take(overflow)
-                .ToArray();
+            var victims = HistoryRetentionSelection.OldestUnpinned(Items, overflow).ToArray();
 
             if (victims.Length == 0)
             {

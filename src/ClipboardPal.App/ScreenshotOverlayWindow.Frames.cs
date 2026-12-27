@@ -9,15 +9,18 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
+    internal AppDiagnostics? CaptureDiagnostics { get; init; }
     private byte[]? _shortcutPng;
     private Task _frameChange = Task.CompletedTask;
     private Button? _requestedSource;
     private CancellationTokenSource? _pendingFrame;
     private bool _frameError;
     private bool _burstInterrupted;
-    private bool _showingBurst;
+    // A sampled crop and a burst frame both own an exact source grid. Only whole-display frames can be resized.
+    private CaptureArea? _displayedCrop;
+    private bool IsCroppedFrame => _displayedCrop is not null;
     private Thickness BurstFrameMargin => new(
         left: _selection.Left,
         top: _selection.Top,
@@ -50,8 +53,12 @@ public partial class ScreenshotOverlayWindow
         {
             _shortcutPng = await ReadDisplayAsync(waitForCompositor: false);
         }
-        catch (OperationCanceledException) when (!_shutdown.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            if (_shutdown.IsCancellationRequested)
+            {
+                throw;
+            }
             CancelCapture();
             return;
         }
@@ -65,7 +72,7 @@ public partial class ScreenshotOverlayWindow
         ConfigureFrameBar();
         if (_settings.ScreenshotTiming == ScreenshotTiming.Frozen)
         {
-            await DisplayFrameAsync(ShortcutFrame, _shortcutPng!, _l10n["shot.frozen"]);
+            await DisplayFrameAsync(ShortcutFrame, _shortcutPng!, _l10n["shot.atStart"]);
         }
     }
 
@@ -86,12 +93,17 @@ public partial class ScreenshotOverlayWindow
             }
             EnsureCaptureDisplay(liveViewport.HasValue, liveViewport);
             read.CancelAfter(TimeSpan.FromSeconds(10));
-            var png = await CaptureArea.FreezeAsync(
+            // Start the macOS tool immediately. Windows and Linux already own their worker dispatch.
+            var started = waitForCompositor ? null : CaptureDiagnostics?.Timestamp();
+            var pending = CaptureArea.FreezeAsync(
                 source: _screenCapture,
                 display: _display,
                 screenCount: _screenCount,
                 nativeRegion: _desktopWindow is null,
                 token: read.Token);
+            var png = started is { } timestamp
+                ? await ObserveInitialReadAsync(pending, timestamp, cancel.Token)
+                : await pending;
             read.Token.ThrowIfCancellationRequested();
             EnsureCaptureDisplay(liveViewport.HasValue, liveViewport);
             return png;
@@ -103,6 +115,30 @@ public partial class ScreenshotOverlayWindow
         finally
         {
             _pendingFrame = null;
+        }
+    }
+
+    /// <summary>Ends the read measurement before awaiting the dispatcher that is preparing the hidden host.</summary>
+    /// <param name="pending">The single display acquisition, including any required desktop crop</param>
+    /// <param name="started">Monotonic timestamp before the provider was invoked</param>
+    /// <param name="cancel">User and session cancellation, independent of the read deadline</param>
+    private async Task<byte[]> ObserveInitialReadAsync(Task<byte[]> pending, long started, CancellationToken cancel)
+    {
+        var outcome = DiagnosticReason.Failed;
+        try
+        {
+            var pixels = await pending.ConfigureAwait(false);
+            outcome = DiagnosticReason.Completed;
+            return pixels;
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = cancel.IsCancellationRequested ? DiagnosticReason.Cancelled : DiagnosticReason.TimedOut;
+            throw;
+        }
+        finally
+        {
+            CaptureDiagnostics?.RecordOperation(DiagnosticStage.CaptureInitialRead, outcome, started);
         }
     }
 
@@ -132,7 +168,7 @@ public partial class ScreenshotOverlayWindow
         AutomationProperties.SetName(RecentSlider, _l10n["shot.burst.pick"]);
         FrameBar.IsVisible = true;
         var frozen = _settings.ScreenshotTiming == ScreenshotTiming.Frozen;
-        MarkSource(frozen ? ShortcutFrame : LiveFrame, _l10n[frozen ? "shot.frozen" : "shot.atSave"]);
+        MarkSource(frozen ? ShortcutFrame : LiveFrame, _l10n[frozen ? "shot.atStart" : "shot.atSave"]);
     }
 
     /// <summary>Change the current source without modifying the saved preference.</summary>
@@ -170,7 +206,7 @@ public partial class ScreenshotOverlayWindow
     /// <param name="source">Button identifying the desired capture source</param>
     private void RequestFrame(Button source)
     {
-        if (_finished || _strip is not null || _gesturePointer is not null || IsTakingBurst)
+        if (_finished || _retryableSavePending || _strip is not null || _gesturePointer is not null || IsTakingBurst)
         {
             return;
         }
@@ -211,7 +247,7 @@ public partial class ScreenshotOverlayWindow
                 }
                 else if (source == ShortcutFrame && _shortcutPng is not null)
                 {
-                    await DisplayFrameAsync(source, _shortcutPng, _l10n["shot.frozen"]);
+                    await DisplayFrameAsync(source, _shortcutPng, _l10n["shot.atStart"]);
                 }
                 else if (source == FreezeNow || source == BurstButton)
                 {
@@ -377,7 +413,7 @@ public partial class ScreenshotOverlayWindow
         var index = Math.Clamp((int)Math.Round(RecentSlider.Value), 0, _burstFrames.Count - 1);
         var frame = _burstFrames[index];
         var label = _burstInterrupted ? _l10n["shot.burst.interrupted"] : BurstTime(frame);
-        if (liveViewport is null && _showingBurst && !_frameError && ReferenceEquals(_frozen, frame.Png) &&
+        if (liveViewport is null && IsCroppedFrame && !_frameError && ReferenceEquals(_frozen, frame.Png) &&
             FrozenFrame is { IsVisible: true, Source: Bitmap })
         {
             // The navigation controls already moved to this instant. Its pixels and
@@ -398,7 +434,7 @@ public partial class ScreenshotOverlayWindow
         _burstFrames = [];
         _burstArea = null;
         RecentBar.IsVisible = false;
-        _showingBurst = false;
+        _displayedCrop = null;
     }
 
     /// <summary>Keep full resolution for output, disposing superseded display previews before returning.</summary>
@@ -406,7 +442,9 @@ public partial class ScreenshotOverlayWindow
     /// <param name="png">Lossless frame bytes retained for output</param>
     /// <param name="label">Localized label to display for this frame</param>
     /// <param name="liveViewport">Expected viewport to revalidate before publishing a new live preview</param>
-    private async Task DisplayFrameAsync(Button source, byte[] png, string label, Size? liveViewport = null)
+    /// <param name="retainedCrop">The original pixel grid when retrying a captured region instead of a whole display</param>
+    private async Task DisplayFrameAsync(Button source, byte[] png, string label, Size? liveViewport = null,
+        CaptureArea? retainedCrop = null)
     {
         var bitmap = await Task.Run(() => DecodePreview(png, 2560), _shutdown.Token);
         if (_finished || _shutdown.IsCancellationRequested || _requestedSource is not null)
@@ -424,28 +462,31 @@ public partial class ScreenshotOverlayWindow
             throw;
         }
         var previous = FrozenFrame.Source as Bitmap;
-        FrozenFrame.Margin = source == RecentButton ? BurstFrameMargin : default;
+        FrozenFrame.Margin = source == RecentButton || retainedCrop is not null ? BurstFrameMargin : default;
         FrozenFrame.Source = bitmap;
         FrozenFrame.IsVisible = true;
         previous?.Dispose();
         _frozen = png;
-        MarkSource(source, label);
+        MarkSource(source, label, retainedCrop);
     }
 
     /// <summary>Commit the output source and its visible name together, including after a retry.</summary>
     /// <param name="source">Button to mark as the active source</param>
     /// <param name="label">Localized label for the committed source</param>
-    private void MarkSource(Button source, string label)
+    /// <param name="retainedCrop">Pixel mapping retained only until the user chooses another source</param>
+    private void MarkSource(Button source, string label, CaptureArea? retainedCrop = null)
     {
         _frameError = false;
-        _showingBurst = source == RecentButton;
+        _displayedCrop = source == RecentButton ? _burstArea : retainedCrop;
         UpdateLoupeHelp();
-        PrecisionButton.IsEnabled = _activeTool == ScreenshotTool.Select && !_showingBurst;
+        PrecisionButton.IsEnabled = _activeTool == ScreenshotTool.Select && !IsCroppedFrame;
         Outputs.IsEnabled = true;
         ModeLabel.Text = label;
         foreach (var button in new[] { ShortcutFrame, LiveFrame, FreezeNow, RecentButton })
         {
-            button.Classes.Set("active", source == button);
+            var active = source == button;
+            button.Classes.Set("active", active);
+            AutomationProperties.SetItemStatus(button, active ? _l10n["shot.source.active"] : string.Empty);
         }
         if (_selection.Width > 0)
         {

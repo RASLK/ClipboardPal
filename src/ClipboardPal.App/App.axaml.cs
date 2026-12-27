@@ -115,6 +115,10 @@ public partial class App : Application
             {
                 UpdateHotkeyHealth();
             }
+            if (e.PropertyName is nameof(AppSettings.ClipboardMonitoringEnabled) or nameof(AppSettings.PermissionClipboardRead))
+            {
+                ApplyTrayLocalization();
+            }
             if (e.PropertyName == nameof(AppSettings.Theme))
             {
                 ApplyTheme(_settingsService.Settings.Theme);
@@ -138,7 +142,7 @@ public partial class App : Application
         _diagnostics.SetHistorySource(_services.GetRequiredService<HistoryStore>().GetPersistenceDiagnostics);
         _clipboard = _services.GetRequiredService<IClipboardWatcher>();
         _hotkeys = _services.GetRequiredService<IGlobalHotkeyService>();
-        _diagnostics.Start();
+        _diagnostics.Start(ClipThumbnail.RefreshMemoryBudget);
         UpdateHotkeyHealth();
         if (_hotkeys is SharpHookHotkeyService hook)
         {
@@ -150,6 +154,13 @@ public partial class App : Application
         if (TrayIcon.GetIcons(this) is { Count: > 0 } icons)
         {
             _trayFeedback.Attach(icons[0]);
+            if (icons[0].Menu is { } menu)
+            {
+                // Some platform exporters never request a refresh before opening the menu.
+                menu.NeedsUpdate += RefreshTrayStatus;
+                _settingsService.Settings.Privacy.Paused += ApplyTrayLocalization;
+                _settingsService.Settings.Privacy.Resumed += ApplyTrayLocalization;
+            }
             ActualThemeVariantChanged += OnThemeChanged;
             RefreshTrayTheme();
             _trayFeedback.SetVisible(_settingsService.Settings.ShowTrayIcon);
@@ -371,7 +382,7 @@ public partial class App : Application
         // Native menu items must be updated on the dispatcher even when language changes originate elsewhere.
         void Apply()
         {
-            if (_l10n is null)
+            if (_shutdownStarted || _l10n is null)
             {
                 return;
             }
@@ -388,6 +399,20 @@ public partial class App : Application
             {
                 if (GetMenuKey(item) is { Length: > 0 } key)
                 {
+                    if (key == "privacy.toggle" && _viewModel is not null && _settingsService is not null)
+                    {
+                        item.Header = ObservationMenuLabel(_viewModel, _settingsService.Settings, _l10n);
+                        continue;
+                    }
+                    if (key == "tray.open" && _hotkeys is not null && _settingsService is not null)
+                    {
+                        var settings = _settingsService.Settings;
+                        var shortcut = GetHotkeyHealth(_hotkeys, settings).Panel == DiagnosticHotkeyStatus.Ready
+                            ? settings.Hotkey.ToString()
+                            : _l10n["observe.unavailable"];
+                        item.Header = _l10n[key] + " · " + shortcut;
+                        continue;
+                    }
                     item.Header = _l10n[RecordingMenuKey(
                         key: key,
                         burst: _activeScreenshot?.IsTakingBurst == true,
@@ -405,6 +430,19 @@ public partial class App : Application
         {
             Dispatcher.UIThread.Post(Apply);
         }
+    }
+
+    /// <summary>Evaluate the shortcut and pause deadline when the menu opens, without polling in the background.</summary>
+    private void RefreshTrayStatus(object? sender, EventArgs args) => ApplyTrayLocalization();
+
+    /// <summary>Distinguishes a permanent block from a temporary pause without altering capture preferences.</summary>
+    internal static string ObservationMenuLabel(MainViewModel model, AppSettings settings, ILocalizationService text)
+    {
+        if (model.ObservationBlockKey is { } reason)
+        {
+            return text[reason] + " · " + text["tray.settings"];
+        }
+        return settings.Privacy.IsPaused ? text["observe.resume"] : text["observe.pause"];
     }
 
     /// <summary>Serializes editor sessions and routes a repeated shortcut to the active recording or OCR job.</summary>
@@ -445,6 +483,7 @@ public partial class App : Application
         var captureKeys = _hotkeys as SharpHookHotkeyService;
         try
         {
+            var requestedAt = _diagnostics.Timestamp();
             _mainWindow?.HidePanel();
 
             var feedback = _services.GetRequiredService<IFeedbackOverlay>();
@@ -456,6 +495,12 @@ public partial class App : Application
                 feedback: feedback)
             {
                 LastSelection = _lastCaptureSelection,
+                CaptureDiagnostics = _diagnostics,
+                HostShown = () => _diagnostics.RecordOperation(DiagnosticStage.CaptureHostShown,
+                    DiagnosticReason.Completed, requestedAt),
+                CaptureErrorKey = static () => OperatingSystem.IsMacOSVersionAtLeast(10, 15) &&
+                    !PlatformScreenCaptureService.CGPreflightScreenCaptureAccess()
+                    ? "screenshot.error.screenPermission" : "screenshot.error.capture",
                 RecordingBindings = captureKeys?.CreateRecordingKeyboardBindings()
             };
             _activeScreenshot = overlay;
@@ -468,18 +513,19 @@ public partial class App : Application
 
             overlay.CaptureFailed += anchor =>
             {
-                var permissionMissing = OperatingSystem.IsMacOSVersionAtLeast(10, 15) &&
-                                        !PlatformScreenCaptureService.CGPreflightScreenCaptureAccess();
-                feedback.Flash(FeedbackKind.Failure, anchor, _l10n[permissionMissing
-                    ? "screenshot.error.screenPermission"
-                    : "screenshot.error.capture"]);
+                feedback.Flash(FeedbackKind.Failure, anchor, _l10n[overlay.CaptureErrorKey()]);
             };
             if (captureKeys is not null)
             {
                 overlay.RecordingKeyboardChanged += UpdateRecordingKeyboard;
                 if (OperatingSystem.IsMacOS())
                 {
-                    captureKeys.ScreenshotEscapeHandler = () => _ = overlay.HandleEscapeAsync();
+                    // Each registration has its own identity so a queued key cannot act after OCR resumes the editor.
+                    /// <summary>Routes Escape only while this editor owns keyboard input.</summary>
+                    void HandleEditorEscape() => _ = overlay.HandleEscapeAsync();
+                    captureKeys.ScreenshotEscapeHandler = new Action(HandleEditorEscape);
+                    overlay.RecognitionVisibilityChanged += hidden =>
+                        captureKeys.ScreenshotEscapeHandler = hidden ? null : new Action(HandleEditorEscape);
                     overlay.InteractionEnded += () => captureKeys.ScreenshotEscapeHandler = null;
                 }
                 // Acknowledging Escape on the hook thread prevents a busy UI from missing
@@ -678,6 +724,7 @@ public partial class App : Application
         }
         _diagnostics.SetHotkeyStatus(DiagnosticHotkey.Panel, panel);
         _diagnostics.SetHotkeyStatus(DiagnosticHotkey.Screenshot, screenshot);
+        ApplyTrayLocalization();
     }
 
     /// <summary>The panel wins duplicate bindings. A running hook alone cannot make a missing binding usable.</summary>
@@ -822,6 +869,15 @@ public partial class App : Application
             await TryAsync(_activation.DisposeAsync);
         }
         ActualThemeVariantChanged -= OnThemeChanged;
+        if (_settingsService is not null)
+        {
+            _settingsService.Settings.Privacy.Paused -= ApplyTrayLocalization;
+            _settingsService.Settings.Privacy.Resumed -= ApplyTrayLocalization;
+        }
+        if (TrayIcon.GetIcons(this) is { Count: > 0 } icons && icons[0].Menu is { } menu)
+        {
+            menu.NeedsUpdate -= RefreshTrayStatus;
+        }
         _trayFeedback?.Dispose();
 
         // History can be much larger than the native service teardown budget. Give it

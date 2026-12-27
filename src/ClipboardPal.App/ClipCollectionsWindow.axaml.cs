@@ -11,7 +11,7 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Edits one kind of named list and returns the definition explicitly opened by the user.</summary>
-public partial class ClipCollectionsWindow : Window
+internal partial class ClipCollectionsWindow : Window
 {
     private enum EditMode { Browse, Create, Rename, Delete }
 

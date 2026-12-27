@@ -5,6 +5,57 @@ namespace ClipboardPal.Tests;
 [Collection("Feedback rendering")]
 public sealed class HeadlessTestHostTests
 {
+    /// <summary>A late success cannot turn an expired scenario into a pass or start a cancelled scenario.</summary>
+    [Fact]
+    public async Task CancelledDispatchRejectsLateSuccessAndSkipsTheNextCallback()
+    {
+        var host = HeadlessTestHost.For<Application>();
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        var calls = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.Dispatch<int>(async () =>
+        {
+            calls++;
+            cancellation.Cancel();
+            await Task.Yield();
+            return 42;
+        }, token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.Dispatch(() => calls++, token));
+        Assert.Equal(1, calls);
+    }
+
+    /// <summary>A timeout must leave the UI worker available for asynchronous cleanup and the next scenario.</summary>
+    [Fact]
+    public async Task CancellationDuringDispatchDrainsCleanupBeforeReusingTheWorker()
+    {
+        var host = HeadlessTestHost.For<Application>();
+        using var cancellation = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var cleaned = false;
+        var worker = 0;
+        var dispatch = host.Dispatch(async () =>
+        {
+            worker = Environment.CurrentManagedThreadId;
+            try
+            {
+                cancellation.CancelAfter(TimeSpan.FromMilliseconds(50));
+                await Task.Delay(Timeout.Infinite, cancellation.Token);
+            }
+            finally
+            {
+                // Simulate disposal completing from an I/O thread after the cancellation tick.
+                await Task.Delay(100, deadline.Token);
+                Assert.Equal(worker, Environment.CurrentManagedThreadId);
+                cleaned = true;
+            }
+        }, cancellation.Token);
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatch.WaitAsync(deadline.Token));
+        Assert.Equal(cancellation.Token, exception.CancellationToken);
+        Assert.True(cleaned);
+        await host.Dispatch(() => Assert.Equal(worker, Environment.CurrentManagedThreadId), deadline.Token)
+            .WaitAsync(deadline.Token);
+    }
+
     /// <summary>Exercise multiple application types on one worker and check that resources and exceptions never leak across cases.</summary>
     [Fact]
     public async Task IsolatedApplicationsSurviveRepeatedDispatchAndFailure()

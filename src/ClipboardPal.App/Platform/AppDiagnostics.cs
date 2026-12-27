@@ -60,6 +60,9 @@ internal sealed record DiagnosticEngineStatus(DiagnosticOcrEngine Engine, bool R
 /// </summary>
 /// <param name="Uptime">The elapsed time since monitor creation</param>
 /// <param name="WorkingSetBytes">The sampled process working set</param>
+/// <param name="ManagedBytes">Approximate bytes in the managed heap without forcing collection</param>
+/// <param name="UiWindowSamples">Number of completed callbacks in the current latency window</param>
+/// <param name="UiP95">Nearest-rank p95 of the most recent completed callbacks</param>
 /// <param name="UiSamples">The count of completed heartbeat callbacks</param>
 /// <param name="UiDelayedSamples">The count of callbacks at or above the delay threshold</param>
 /// <param name="UiLast">The most recent completed heartbeat latency</param>
@@ -78,6 +81,9 @@ internal sealed record DiagnosticEngineStatus(DiagnosticOcrEngine Engine, bool R
 internal sealed record DiagnosticsSnapshot(
     TimeSpan Uptime,
     long WorkingSetBytes,
+    long ManagedBytes,
+    int UiWindowSamples,
+    TimeSpan? UiP95,
     int UiSamples,
     int UiDelayedSamples,
     TimeSpan? UiLast,
@@ -109,6 +115,9 @@ internal sealed partial class AppDiagnostics : IDisposable
     private ITimer? _timer;
     private bool _disposed;
     private long? _heartbeatPostedAt;
+    // At one check per five seconds, retain at most five minutes of completed callbacks.
+    private const int LatencyCapacity = 60;
+    private readonly TimeSpan[] _recentLatency = new TimeSpan[LatencyCapacity];
     private int _uiSamples;
     private int _uiDelayedSamples;
     private TimeSpan? _uiLast;
@@ -148,13 +157,18 @@ internal sealed partial class AppDiagnostics : IDisposable
     /// <summary>
     /// Starts one recurring heartbeat timer for the monitor
     /// </summary>
-    public void Start()
+    /// <param name="onSample">Optional background maintenance sharing this session's existing timer</param>
+    public void Start(Action? onSample = null)
     {
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _timer ??= _clock.CreateTimer(
-                callback: _ => PostHeartbeat(),
+                callback: _ =>
+                {
+                    PostHeartbeat();
+                    onSample?.Invoke();
+                },
                 state: null,
                 dueTime: HeartbeatInterval,
                 period: HeartbeatInterval);
@@ -209,6 +223,7 @@ internal sealed partial class AppDiagnostics : IDisposable
             }
             _heartbeatPostedAt = null;
             var latency = _clock.GetElapsedTime(postedAt);
+            _recentLatency[_uiSamples % LatencyCapacity] = latency;
             _uiSamples++;
             _uiLast = latency;
             if (!_uiMax.HasValue || latency > _uiMax)
@@ -325,6 +340,19 @@ internal sealed partial class AppDiagnostics : IDisposable
         _events.Enqueue(new DiagnosticEvent(kind, _clock.GetElapsedTime(_startedAt)));
     }
 
+    /// <summary>Sorts a bounded copy only on request, preserving the ring's eviction order.</summary>
+    private TimeSpan? RecentP95(int count)
+    {
+        if (count == 0)
+        {
+            return null;
+        }
+        Span<TimeSpan> samples = stackalloc TimeSpan[count];
+        _recentLatency.AsSpan(0, count).CopyTo(samples);
+        samples.Sort();
+        return samples[(95 * count - 1) / 100];
+    }
+
     /// <summary>
     /// Copies the timers, counters, and event history for a diagnostics reader
     /// </summary>
@@ -332,12 +360,17 @@ internal sealed partial class AppDiagnostics : IDisposable
     public DiagnosticsSnapshot Snapshot()
     {
         var memory = _workingSet();
+        var managed = GC.GetTotalMemory(forceFullCollection: false);
         var history = Volatile.Read(ref _readHistory)?.Invoke() ?? default;
         lock (_gate)
         {
+            var count = Math.Min(LatencyCapacity, _uiSamples);
             return new DiagnosticsSnapshot(
                 Uptime: _clock.GetElapsedTime(_startedAt),
                 WorkingSetBytes: memory,
+                ManagedBytes: managed,
+                UiWindowSamples: count,
+                UiP95: RecentP95(count),
                 UiSamples: _uiSamples,
                 UiDelayedSamples: _uiDelayedSamples,
                 UiLast: _uiLast,
@@ -370,7 +403,10 @@ internal sealed partial class AppDiagnostics : IDisposable
         json.WriteString("appVersion", typeof(AppDiagnostics).Assembly.GetName().Version?.ToString());
         json.WriteNumber("uptimeSeconds", (long)snapshot.Uptime.TotalSeconds);
         json.WriteNumber("workingSetBytes", snapshot.WorkingSetBytes);
+        json.WriteNumber("managedHeapBytes", snapshot.ManagedBytes);
         json.WriteStartObject("ui");
+        json.WriteNumber("recentSamples", snapshot.UiWindowSamples);
+        WriteDuration(json, "recentP95Milliseconds", snapshot.UiP95);
         json.WriteNumber("sampleIntervalMilliseconds", HeartbeatInterval.TotalMilliseconds);
         json.WriteNumber("delayThresholdMilliseconds", DelayThreshold.TotalMilliseconds);
         json.WriteNumber("samples", snapshot.UiSamples);

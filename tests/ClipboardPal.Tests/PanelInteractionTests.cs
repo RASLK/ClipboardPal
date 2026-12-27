@@ -1129,12 +1129,19 @@ public sealed partial class PanelInteractionTests
         /// </summary>
         /// <param name="token">Cancellation token supplied by an unexpected probe</param>
         public Task<IReadOnlyList<OcrEngineStatus>> ProbeAsync(CancellationToken token) => throw new NotSupportedException();
+        public Action<string>? PreviewRequested { get; set; }
+
         /// <summary>
-        /// Rejects preview requests to keep panel interactions offline
+        /// Records the attempted destination for an interested fixture, then rejects all network access
         /// </summary>
         /// <param name="url">URL supplied by an unexpected request</param>
         /// <param name="token">Cancellation token supplied by an unexpected request</param>
-        public Task<LinkPreview?> FetchAsync(string url, CancellationToken token) => throw new NotSupportedException();
+        public Task<LinkPreview?> FetchAsync(string url, CancellationToken token)
+        {
+            PreviewRequested?.Invoke(url);
+            throw new NotSupportedException();
+        }
+
         /// <summary>
         /// Ignores audio feedback in the headless session
         /// </summary>

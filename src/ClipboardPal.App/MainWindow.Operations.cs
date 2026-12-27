@@ -2,7 +2,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private long _panelGeneration;
     private bool _panelActivationPending;

@@ -57,7 +57,7 @@ Von der Seite [Releases](https://github.com/RASLK/ClipboardPal/releases) herunte
 Neben jeder Datei liegt eine `.sha256sum`:
 
 ```bash
-sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.2.0-win64.zip.sha256sum
 ```
 
 Die macOS-Builds sind ad hoc signiert und werden ohne Apple-Notarisierung ausgeliefert.
@@ -68,14 +68,16 @@ Die macOS-Builds sind ad hoc signiert und werden ohne Apple-Notarisierung ausgel
 
 ### Das Panel
 
+Wählen Sie eine Karte mit einem Klick auf den Kreis oder den Typ aus, ohne sie einzufügen. Ein Klick auf den Inhalt führt die gewohnte Aktion aus. Das Symbolmenü zeigt den Pausenstatus. Prüfen Sie beim Verkürzen der Aufbewahrungsdauer oder Verkleinern des Verlaufs, wie viele Karten in den Papierkorb verschoben oder endgültig gelöscht werden.
+
 Der Hotkey (Vorgabe **Win/Cmd + Shift + V**) öffnet die Kartenleiste, `Esc` schließt sie. Das Panel lässt sich an jedem Bildschirmrand andocken.
 
 | Taste | Aktion |
 | --- | --- |
 | `↵` | Ausgewählte Karte einfügen |
-| `←` `→` `↑` `↓` | Zwischen Karten wechseln |
+| `←` `→` `↑` `↓` | ↑ und ↓ wechseln die Karte. Im Suchtext bewegen ← und → den Cursor. |
 | Hotkey-Modifikatoren + `1`…`0` | Karte mit dieser Nummer einfügen |
-| `Home` / `End` | Erste / letzte Karte |
+| `Home` / `End` | Anfang oder Ende des Suchtexts, sonst erste oder letzte Karte. |
 | `Strg + Tab` / `Strg + Umschalt + Tab` | Nächster / vorheriger Bereich |
 | `Strg/Cmd + F` / `F2` | Zur Suche wechseln / ausgewählte Karte umbenennen |
 | `Strg/Cmd + K` | Befehlspalette mit den verfügbaren Aktionen öffnen |
@@ -203,6 +205,8 @@ Markieren Sie zwei Bildkarten der Reihe nach mit Strg/Cmd + Klick oder Strg/Cmd 
 Bei gleicher Größe markiert die **Differenzkarte** Änderungen gelb. Ein Ring zeigt auf der verkleinerten Karte die erste Änderung. Gezählt werden die Originalpixel einschließlich transparenter Pixel. Bei verschiedenen Größen sehen Sie beide Bilder ohne Zählung. Unterstützt werden gespeicherte, nicht animierte PNGs mit bis zu 8 Bit pro Kanal. OCR ist optional. Liegt für beide Bilder Text vor, vergleicht Strg/Cmd + D den Text und Strg/Cmd + E öffnet den Entwurf. Die Zwischenablage bleibt unverändert.
 
 ### Bildschirmbereich aufnehmen
+
+Scheitert das Speichern eines Bildes oder die Texterkennung, können Sie es mit demselben Bild erneut versuchen. Nach dem Abbruch der Dateiauswahl oder einem Schreibfehler können Sie eine fertige Aufnahme erneut speichern, ein anderes Ziel wählen oder die Aufnahme verwerfen. Beim Beenden von ClipboardPal wird die temporäre Datei entfernt.
 
 Im aktuellen Quellstand öffnet **Cmd+Shift+7** unter macOS oder **Ctrl+Shift+7** unter Windows und Linux den Editor. Ziehen Sie einen Bereich auf. Die Werkzeugschaltflächen sind beschriftet. Lassen Sie den Mauszeiger 0,8 Sekunden auf einem Werkzeug ruhen, um daneben eine Vorschau zu sehen. Bei Auswahl mit der Tabulatortaste erscheint sie sofort.
 

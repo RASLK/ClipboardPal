@@ -57,7 +57,7 @@ Téléchargez depuis la page [Releases](https://github.com/RASLK/ClipboardPal/re
 Un fichier `.sha256sum` accompagne chaque téléchargement :
 
 ```bash
-sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.2.0-win64.zip.sha256sum
 ```
 
 Les versions macOS utilisent une signature ad hoc et sont distribuées sans notarisation Apple.
@@ -68,14 +68,16 @@ Les versions macOS utilisent une signature ad hoc et sont distribuées sans nota
 
 ### Le panneau
 
+Cliquez sur le cercle ou le type pour sélectionner une carte sans la coller. Le corps de la carte exécute l’action habituelle. Le menu de l’icône indique si la collecte est suspendue. Avant de réduire la durée ou la taille de l’historique, vérifiez le nombre de cartes concernées et leur destination.
+
 Le raccourci (**Win/Cmd + Shift + V** par défaut) ouvre la bande de cartes, `Esc` la referme. Le panneau s’ancre au bord de votre choix.
 
 | Touche | Action |
 | --- | --- |
 | `↵` | Coller la carte sélectionnée |
-| `←` `→` `↑` `↓` | Se déplacer entre les cartes |
+| `←` `→` `↑` `↓` | ↑ et ↓ changent de carte. Dans une recherche, ← et → déplacent le curseur. |
 | modificateurs + `1`…`0` | Coller la carte portant ce numéro |
-| `Home` / `End` | Première / dernière carte |
+| `Home` / `End` | Début ou fin de la recherche en cours. Sinon, première ou dernière carte. |
 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Espace suivant / précédent |
 | `Ctrl/Cmd + F` / `F2` | Accéder à la recherche / renommer la carte sélectionnée |
 | `Ctrl/Cmd + K` | Ouvrir la palette des commandes disponibles |
@@ -203,6 +205,8 @@ Marquez deux images dans l’ordre voulu avec Ctrl/Cmd + clic ou Ctrl/Cmd + espa
 Si les dimensions correspondent, la **Carte des différences** affiche les modifications en jaune. Un cercle indique la première sur la carte réduite. Le décompte porte sur les pixels d’origine, y compris les pixels transparents. Les images de tailles différentes s’affichent côte à côte sans décompte. Utilisez des PNG fixes enregistrés dans l’historique, avec au plus 8 bits par canal. La reconnaissance de texte est facultative. Si les deux images contiennent du texte reconnu, Ctrl/Cmd + D le compare et Ctrl/Cmd + E ouvre le brouillon. Le presse-papiers reste inchangé.
 
 ### Capturer ou enregistrer une zone
+
+En cas d’échec de l’enregistrement d’une image ou de la reconnaissance du texte, réessayez sur la même image. Si vous annulez le choix du fichier vidéo ou si l’écriture échoue, vous pouvez réessayer, choisir un autre emplacement ou abandonner la vidéo. Le fichier temporaire disparaît à la fermeture de ClipboardPal.
 
 Dans la version actuelle du code source, **Cmd+Shift+7** sous macOS ou **Ctrl+Shift+7** sous Windows et Linux ouvre l’éditeur. Faites glisser le pointeur pour sélectionner une zone. Les boutons affichent le nom de l’outil. Laissez le pointeur sur un outil pendant 0,8 seconde pour afficher un exemple à côté de la barre. Avec la touche Tab, l’exemple apparaît immédiatement.
 

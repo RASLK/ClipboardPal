@@ -49,6 +49,36 @@ public sealed partial class PanelInteractionTests
         Assert.Equal(PanelEffects.Standard, reloaded.Settings.PanelEffects);
     }
 
+    /// <summary>An older app can still read the stored intensity after selecting the new ambient mode.</summary>
+    [Fact]
+    public async Task PanelEffectsAtmosphericRoundTripsWithLegacyFallback()
+    {
+        var path = Path.Combine(AppDataPaths.Root, $"atmosphere-{Guid.NewGuid():N}.json");
+        await using (var service = new SettingsService(path))
+        {
+            service.Settings.PanelEffects = PanelEffects.Atmospheric;
+            await service.SaveAsync();
+        }
+        using var persisted = JsonDocument.Parse(await File.ReadAllBytesAsync(path));
+        Assert.Equal("standard", persisted.RootElement.GetProperty("PanelEffects").GetString());
+        Assert.True(persisted.RootElement.GetProperty("AmbientPanelArtwork").GetBoolean());
+        await using var reloaded = new SettingsService(path);
+        Assert.False(reloaded.IsReadOnly);
+        Assert.Equal(PanelEffects.Atmospheric, reloaded.Settings.PanelEffects);
+        reloaded.Settings.ResetToDefaults();
+        await reloaded.SaveAsync();
+        await using var reset = new SettingsService(path);
+        Assert.Equal(PanelEffects.Standard, reset.Settings.PanelEffects);
+        foreach (var json in new[]
+        {
+            """{"PanelEffects":"off","AmbientPanelArtwork":true}""",
+            """{"AmbientPanelArtwork":true,"PanelEffects":"off"}"""
+        })
+        {
+            Assert.Equal(PanelEffects.Off, JsonSerializer.Deserialize(json, AppJson.SettingsType)!.PanelEffects);
+        }
+    }
+
     /// <summary>Exercises the actual localized appearance controls at minimum settings width.</summary>
     [Fact]
     public Task PanelDensityAndEffectsAreEditableInAppearance() =>
@@ -289,7 +319,7 @@ public sealed partial class PanelInteractionTests
             Assert.Equal(PanelMotionKind.Selection, layer.ActiveKind);
             window.HidePanel();
             Assert.Null(layer.ActiveKind);
-            Assert.Null(CardPart<Border>(second, "selection-mark").Transitions);
+            Assert.Null(CardPart<Border>(second, "card-light").Transitions);
             settings.PanelDock = PanelDock.Left;
             window.ShowPanel();
             await SettleLayoutAsync(window);
@@ -304,6 +334,7 @@ public sealed partial class PanelInteractionTests
             var app = Assert.IsAssignableFrom<App>(Application.Current);
             var layer = window.FindControl<PanelMotionLayer>("PanelEffectsLayer")!;
             layer.Clock = new PanelFrameClock();
+            settings.PanelEffects = PanelEffects.Standard;
             settings.ReducePanelMotion = false;
             window.Width = 1280;
             window.RequestedThemeVariant = ThemeVariant.Default;
@@ -319,15 +350,14 @@ public sealed partial class PanelInteractionTests
                 }
                 Assert.Null(layer.ActiveKind);
                 AssertPanelPaletteContrast(app, window.ActualThemeVariant);
-                var art = window.FindControl<Viewbox>("HeaderArtwork")!;
-                Assert.Equal(theme == ThemeKind.NewYear, art.IsVisible);
-                if (art.IsVisible)
-                {
-                    var search = window.FindControl<Border>("SearchBorder")!;
-                    var searchRight = search.TranslatePoint(new Point(search.Bounds.Width, 0), window)!.Value.X;
-                    Assert.True(art.TranslatePoint(default, window)!.Value.X > searchRight);
-                    Assert.False(art.IsHitTestVisible);
-                }
+                var art = window.GetControl<ThemeScene>("HeaderArtwork");
+                Assert.True(art.IsVisible);
+                var frost = CardPart<Avalonia.Controls.Shapes.Path>(CardAt(window, 0), "frost");
+                Assert.Equal(theme == ThemeKind.NewYear, frost.IsVisible);
+                var search = window.GetControl<Border>("SearchBorder");
+                var searchRight = search.TranslatePoint(new Point(search.Bounds.Width, 0), window)!.Value.X;
+                Assert.True(art.TranslatePoint(default, window)!.Value.X > searchRight);
+                Assert.False(art.IsHitTestVisible);
                 model.SelectFirst();
                 Press(window, Key.Right, PhysicalKey.ArrowRight);
                 await SettleLayoutAsync(window);
@@ -356,7 +386,8 @@ public sealed partial class PanelInteractionTests
             app.ApplyTheme(ThemeKind.NewYear);
             window.Width = 1280;
             var layer = window.FindControl<PanelMotionLayer>("PanelEffectsLayer")!;
-            var clock = new PanelFrameClock();
+            var clock = new HeadlessAnimationClock();
+            clock.Attach(window);
             layer.Clock = clock;
             await SettleCapturedPanelAsync(window, token);
             settings.ReducePanelMotion = false;
@@ -364,12 +395,15 @@ public sealed partial class PanelInteractionTests
             using var gif = new AnimatedGif(stream, token);
             var frame = 0;
 
-            SaveDocumentationFrame(650);
+            await SampleFramesAsync(6);
+            var pin = CardPart<Button>(CardAt(window, 1), "pin-toggle");
+            window.MouseMove(ActionCenter(window, pin));
+            await SampleFramesAsync(8);
+            window.MouseMove(new Point(5, 5));
             Press(window, Key.Right, PhysicalKey.ArrowRight);
             await SettleLayoutAsync(window);
             Assert.Equal(PanelMotionKind.Selection, layer.ActiveKind);
-            await SampleFramesAsync(8);
-            SaveDocumentationFrame(450);
+            await SampleFramesAsync(16);
 
             Press(
                 window: window,
@@ -379,17 +413,16 @@ public sealed partial class PanelInteractionTests
             await SettleLayoutAsync(window);
             Assert.True(model.SelectedClip!.IsQueued);
             Assert.Equal(PanelMotionKind.Queue, layer.ActiveKind);
-            await SampleFramesAsync(12);
-            SaveDocumentationFrame(450);
+            await SampleFramesAsync(20);
 
             settings.PanelViewMode = PanelViewMode.Preview;
             await SettleLayoutAsync(window);
+            await SampleFramesAsync(10);
             Press(window, Key.Down, PhysicalKey.ArrowDown);
             await SettleLayoutAsync(window);
             Assert.Equal(PanelMotionKind.Selection | PanelMotionKind.Preview, layer.ActiveKind);
             Assert.Equal(model.SelectedClip!.Text, window.FindControl<TextBlock>("PreviewText")!.Text);
-            await SampleFramesAsync(8);
-            SaveDocumentationFrame(950);
+            await SampleFramesAsync(21);
             gif.Complete();
 
             // Advance the actual drawing code by fixed steps, independent of host render speed.
@@ -397,10 +430,10 @@ public sealed partial class PanelInteractionTests
             {
                 for (var index = 0; index < count; index++)
                 {
-                    clock.Advance(33);
+                    clock.Advance(TimeSpan.FromMilliseconds(50));
                     layer.AdvanceFrame();
                     await SettleLayoutAsync(window);
-                    SaveDocumentationFrame(30);
+                    SaveDocumentationFrame(50);
                 }
             }
 

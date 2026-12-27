@@ -8,7 +8,7 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Shows differences between two immutable snapshots in their selection order.</summary>
-public partial class TextComparisonWindow : Window
+internal partial class TextComparisonWindow : Window
 {
     private readonly string _first;
     private readonly string _second;

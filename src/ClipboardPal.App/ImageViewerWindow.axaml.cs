@@ -17,7 +17,7 @@ namespace ClipboardPal;
 /// recognize a screenshot and not enough to read one — so anything the user actually wants to
 /// check (a code snippet, a receipt, small print) had no way of being seen inside the app.
 /// </summary>
-public partial class ImageViewerWindow : Window
+internal partial class ImageViewerWindow : Window
 {
     private readonly ClipItem _item;
     private readonly ILocalizationService _l10n;

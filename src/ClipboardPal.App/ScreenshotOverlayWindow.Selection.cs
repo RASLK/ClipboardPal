@@ -11,7 +11,7 @@ using SkiaSharp;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private Rect? _macCaptureFrame;
     private CaptureDisplay? _initialCaptureDisplay;
@@ -244,7 +244,7 @@ public partial class ScreenshotOverlayWindow
     /// <returns>True when the arrow command is handled, even at a boundary where the crop cannot change</returns>
     private bool TryNudgeSelection(Key key, KeyModifiers modifiers)
     {
-        if (_finished || _gesturePointer is not null || _activeTool != ScreenshotTool.Select || _showingBurst ||
+        if (_finished || _gesturePointer is not null || _activeTool != ScreenshotTool.Select || IsCroppedFrame ||
             !_frameChange.IsCompleted || _selection is not { Width: >= 4, Height: >= 4 } ||
             modifiers is not (KeyModifiers.None or KeyModifiers.Shift))
         {
@@ -319,7 +319,7 @@ public partial class ScreenshotOverlayWindow
     {
         if (_frozen is { } png && PlatformScreenCaptureService.ReadPngSize(png) is { Width: > 0, Height: > 0 } size)
         {
-            if (_showingBurst)
+            if (IsCroppedFrame)
             {
                 return string.Format(_l10n["shot.selection.size.pixels"], size.Width, size.Height);
             }

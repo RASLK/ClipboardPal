@@ -30,6 +30,10 @@
       <CornerRadius x:Key="PanelInsetRadius">6</CornerRadius>
       <x:Double x:Key="PanelCaptionSize">11</x:Double>
       <x:Double x:Key="PanelBodySize">13</x:Double>
+      <x:Double x:Key="CommandTextSize">12.5</x:Double>
+      <x:Double x:Key="CompactCommandHeight">30</x:Double>
+      <Thickness x:Key="CommandPadding">10,4</Thickness>
+      <CornerRadius x:Key="CommandRadius">8</CornerRadius>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
@@ -108,7 +112,7 @@
       <Setter Property="Grid.Column" Value="1" />
       <Setter Property="Margin" Value="8,3,5,3" />
       <Setter Property="MaxLines" Value="3" />
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{StaticResource CommandTextSize}" />
     </Style>
     <Style Selector="ItemsControl.vertical Grid.with-preview TextBlock.side-ocr">
       <Setter Property="IsVisible" Value="True" />
@@ -147,7 +151,7 @@
     <Style Selector="ItemsControl.preview Button.clip-reveal">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="ItemsControl.preview Panel.clip-kind-badge, ItemsControl.rows Panel.clip-kind-labels, ItemsControl.rows TextBlock.type-label">
+    <Style Selector="ItemsControl.preview Panel.clip-kind-badge, ItemsControl.rows TextBlock.type-label">
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
@@ -187,7 +191,7 @@
       <Setter Property="Padding" Value="5,2" />
     </Style>
     <Style Selector="ItemsControl.rows TextBlock.preview-title">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{StaticResource CommandTextSize}" />
       <Setter Property="Margin" Value="0,0,0,1" />
     </Style>
     <Style Selector="ItemsControl.rows Panel.clip-row-summary">
@@ -426,7 +430,7 @@
 
     <!-- Visible focus ring for the controls that had none: Tab/arrow-key users previously had
          no way to see where keyboard focus was. -->
-    <Style Selector="Button.icon-btn:focus-visible, Button.seg:focus-visible, Button.danger:focus-visible, Button.primary:focus-visible, ToggleButton:focus-visible, ToggleSwitch:focus-visible, RadioButton:focus-visible, CheckBox:focus-visible">
+    <Style Selector="Button.icon-btn:focus-visible, Button.quiet:focus-visible, Button.seg:focus-visible, Button.danger:focus-visible, Button.primary:focus-visible, ToggleButton:focus-visible, ToggleSwitch:focus-visible, RadioButton:focus-visible, CheckBox:focus-visible">
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
       <Setter Property="BorderThickness" Value="2" />
     </Style>
@@ -522,7 +526,7 @@
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="14,5" />
       <Setter Property="MinHeight" Value="28" />
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{StaticResource CommandTextSize}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -549,10 +553,10 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
       <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="{StaticResource CommandRadius}" />
     </Style>
     <Style Selector="Button.quiet">
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="{StaticResource PanelBodySize}" />
       <Setter Property="Padding" Value="12,7" />
     </Style>
     <Style Selector="Button.icon-btn /template/ ContentPresenter, Button.quiet /template/ ContentPresenter, Button.primary /template/ ContentPresenter, ToggleButton.regex /template/ ContentPresenter">
@@ -652,7 +656,7 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="TextBlock.row-hint">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{StaticResource CommandTextSize}" />
       <Setter Property="LineHeight" Value="17" />
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
@@ -700,7 +704,7 @@
       <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource FieldBorderBrush}" />
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="{StaticResource CommandRadius}" />
     </Style>
     <Style Selector="Border.section-card ToggleSwitch">
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -715,7 +719,7 @@
       <Setter Property="Background" Value="{DynamicResource CardBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="{StaticResource CommandRadius}" />
     </Style>
     <Style Selector="Border.section-card Slider">
       <Setter Property="MinWidth" Value="120" />
@@ -728,16 +732,25 @@
     <!-- A separate class keeps Fluent's built-in accent template from overriding theme colors. -->
     <Style Selector="Button.primary">
       <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="{StaticResource CommandRadius}" />
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="Button.command">
+      <Setter Property="Padding" Value="{StaticResource CommandPadding}" />
+      <Setter Property="MinHeight" Value="{StaticResource CompactCommandHeight}" />
+      <Setter Property="Height" Value="{StaticResource CompactCommandHeight}" />
+      <Setter Property="CornerRadius" Value="{StaticResource CommandRadius}" />
+      <Setter Property="FontSize" Value="{StaticResource CommandTextSize}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
     <Style Selector="TabControl > TabItem">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{StaticResource CommandTextSize}" />
       <Setter Property="Padding" Value="10,8" />
     </Style>
     <!-- One keyboard-accessible radio group, including an explicit selected state independent of color. -->
@@ -748,30 +761,6 @@
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="Background" Value="{DynamicResource SectionBrush}" />
       <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <!-- Transfer both selection colors with the check. Only the new check grows into place. -->
-          <Border Name="Swatch" CornerRadius="11" Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="4,10">
-            <Grid>
-              <ContentPresenter Name="SwatchContent" Content="{TemplateBinding Content}" VerticalAlignment="Center"
-                                HorizontalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
-              <Border Name="Chosen" Width="15" Height="15" CornerRadius="8" Margin="0,-3,3,0"
-                      Background="{DynamicResource AccentBrush}" Opacity="0" RenderTransform="scale(0.72)"
-                      HorizontalAlignment="Right" VerticalAlignment="Top">
-                <Border.Transitions>
-                  <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
-                  </Transitions>
-                </Border.Transitions>
-                <Path Data="M1 4 L3.7 6.7 L9 1.4" Width="10" Height="8" StrokeLineCap="Round"
-                      StrokeJoin="Round" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"
-                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-            </Grid>
-          </Border>
-        </ControlTemplate>
-      </Setter>
     </Style>
     <Style Selector="RadioButton.palette:pointerover">
       <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
@@ -824,7 +813,7 @@
     <!-- A single header presenter prevents the platform tab accent from competing with
          the current palette. Do not animate the entire pane on each search result. -->
     <Style Selector="TabControl.settings-nav > TabItem">
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="{StaticResource PanelBodySize}" />
       <Setter Property="Padding" Value="11,10" />
       <Setter Property="Margin" Value="0,2" />
       <Setter Property="MinHeight" Value="42" />

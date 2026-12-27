@@ -7,7 +7,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     // Missing offsets mean the mark is absent. Its index preserves stacking across undo and redo.
     /// <summary>

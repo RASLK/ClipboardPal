@@ -7,7 +7,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private enum CaptureGoal { Screenshot, Markup, Text, Recording }
 
@@ -21,25 +21,21 @@ public partial class ScreenshotOverlayWindow
         ConfigureGoal(
             button: ScreenshotGoal,
             title: ScreenshotGoalTitle,
-            detail: ScreenshotGoalDetail,
             key: "still",
             index: 1);
         ConfigureGoal(
             button: MarkupGoal,
             title: MarkupGoalTitle,
-            detail: MarkupGoalDetail,
             key: "markup",
             index: 2);
         ConfigureGoal(
             button: TextGoal,
             title: TextGoalTitle,
-            detail: TextGoalDetail,
             key: "text",
             index: 3);
         ConfigureGoal(
             button: RecordingGoal,
             title: RecordingGoalTitle,
-            detail: RecordingGoalDetail,
             key: "record",
             index: 4);
         SetCommandLabel(DeleteMarkButton, "shot.editor.delete", "Delete");
@@ -53,14 +49,12 @@ public partial class ScreenshotOverlayWindow
     /// <summary>Advertises a destination in the toolbar and supplies its full explanation to delayed help.</summary>
     /// <param name="button">Button used to activate the goal</param>
     /// <param name="title">Text block displaying the goal name</param>
-    /// <param name="detail">Text block displaying the shorter goal description</param>
     /// <param name="key">Goal-specific suffix under the editor localization keys</param>
     /// <param name="index">Digit used by the goal's Alt shortcut</param>
-    private void ConfigureGoal(Button button, TextBlock title, TextBlock detail, string key, int index)
+    private void ConfigureGoal(Button button, TextBlock title, string key, int index)
     {
         var root = $"shot.editor.{key}";
         title.Text = _l10n[$"{root}.title"];
-        detail.Text = _l10n[$"{root}.detail"];
         SetCommandLabel(button, $"{root}.title", $"Alt+{index}");
         AutomationProperties.SetHelpText(button, _l10n[$"{root}.help"]);
     }
@@ -156,6 +150,11 @@ public partial class ScreenshotOverlayWindow
         TextActions.IsVisible = _goal == CaptureGoal.Text;
         RecordActions.IsVisible = _goal == CaptureGoal.Recording;
         StillActions.IsVisible = _goal is CaptureGoal.Screenshot or CaptureGoal.Markup;
+        LiveRecordingSource.IsVisible = RecordActions.IsVisible;
+        ModeLabel.IsVisible = !RecordActions.IsVisible;
+        Grid.SetColumnSpan(FileDestination, RecordActions.IsVisible ? 2 : 1);
+        Grid.SetColumn(FileDestination, RecordActions.IsVisible ? 0 : 1);
+        UpdateFileDestinationSummary();
         UpdateGoalStatus();
     }
 
@@ -183,7 +182,7 @@ public partial class ScreenshotOverlayWindow
         var status = _l10n[$"shot.editor.{key}"];
         if (_goal == CaptureGoal.Recording && RecordingKeyboardHelp() is { } keyboardHelp)
         {
-            status = keyboardHelp;
+            status = $"{status} · {keyboardHelp}";
         }
         GoalStatus.IsVisible = _goal != CaptureGoal.Markup;
         GoalStatus.Text = MarkupHint.Text = status;
@@ -192,11 +191,6 @@ public partial class ScreenshotOverlayWindow
     /// <summary>Preserves accessible labels on short or narrow displays while making descriptions available on demand.</summary>
     private void ArrangeEditorGoals()
     {
-        var details = Toolbar.Width >= 680 && ViewportSize.Height >= 540;
-        foreach (var detail in new[] { ScreenshotGoalDetail, MarkupGoalDetail, TextGoalDetail, RecordingGoalDetail })
-        {
-            detail.IsVisible = details;
-        }
         GoalShortcut.IsVisible = Toolbar.Width >= 520;
         CopyTextLabel.Text = _l10n[Toolbar.Width < 340 ? "shot.editor.text.copy" : "shot.text"];
         var narrowOutput = Toolbar.Width < 360;

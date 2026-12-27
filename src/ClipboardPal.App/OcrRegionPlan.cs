@@ -18,7 +18,7 @@ internal enum OcrRegionStatus
 /// <summary>A region and the result for its current pixel bounds.</summary>
 /// <param name="Bounds">The region in source image pixels.</param>
 /// <param name="Status">The state of recognition for these bounds.</param>
-/// <param name="Text">The original text of a successful result, when available.</param>
+/// <param name="Text">The text of a successful result, including any applied corrections.</param>
 internal sealed record OcrRegionEntry(PixelRect Bounds, OcrRegionStatus Status, string? Text = null)
 {
     /// <summary>The length of an oversized result whose text was discarded.</summary>
@@ -51,9 +51,19 @@ internal sealed class OcrRegionPlan
     internal bool Ready => _entries.Count > 0 && _entries.All(entry => entry.Status == OcrRegionStatus.Recognized);
     private bool HasRunning => _entries.Any(entry => entry.Status == OcrRegionStatus.Running);
 
-    // Reserve room for the longest separator between a new result and each retained result.
-    private int AvailableTextLength => Math.Max(0, TextLimit -
-        _entries.Sum(entry => entry.Text is { } accepted ? accepted.Length + LongestSeparatorLength : 0));
+    /// <summary>Reserves room for the longest separator between a new result and each retained result.</summary>
+    private int AvailableTextLength(int replacingIndex = -1)
+    {
+        int available = TextLimit;
+        for (int index = 0; index < _entries.Count; index++)
+        {
+            if (index != replacingIndex && _entries[index].Text is { } accepted)
+            {
+                available -= accepted.Length + LongestSeparatorLength;
+            }
+        }
+        return Math.Max(0, available);
+    }
 
     /// <summary>Adds and selects a new region when its bounds and the region limit allow it.</summary>
     internal bool Add(PixelRect bounds)
@@ -112,6 +122,20 @@ internal sealed class OcrRegionPlan
         return true;
     }
 
+    /// <summary>Applies a correction to a successful result while keeping the region and aggregate text limit.</summary>
+    internal bool EditText(int index, string text)
+    {
+        if (HasRunning || !IsValidIndex(index) || _entries[index].Status != OcrRegionStatus.Recognized ||
+            text.Length > AvailableTextLength(index) || string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        _entries[index] = _entries[index] with { Text = text };
+        AllowRetriesWithinTextLimit();
+        return true;
+    }
+
     /// <summary>Removes the selected region and selects the next region or the previous last region.</summary>
     internal bool Remove()
     {
@@ -150,7 +174,7 @@ internal sealed class OcrRegionPlan
         var bounds = _entries[index].Bounds;
         if (result.Outcome == OcrOutcome.Success && result.Text is { } text && !string.IsNullOrWhiteSpace(text))
         {
-            _entries[index] = text.Length <= AvailableTextLength
+            _entries[index] = text.Length <= AvailableTextLength()
                 ? new OcrRegionEntry(bounds, OcrRegionStatus.Recognized, text)
                 : new OcrRegionEntry(bounds, OcrRegionStatus.TooLong) { RejectedTextLength = text.Length };
             return true;
@@ -190,7 +214,7 @@ internal sealed class OcrRegionPlan
     /// <summary>Makes previously oversized regions eligible for an explicit retry when their text would now fit.</summary>
     private void AllowRetriesWithinTextLimit()
     {
-        var available = AvailableTextLength;
+        var available = AvailableTextLength();
         for (var index = 0; index < _entries.Count; index++)
         {
             var entry = _entries[index];

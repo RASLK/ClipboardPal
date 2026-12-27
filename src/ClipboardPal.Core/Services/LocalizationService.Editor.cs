@@ -14,14 +14,6 @@ public partial class LocalizationService
             chinese: "截图",
             japanese: "スクリーンショット");
         Translate(
-            key: "shot.editor.still.detail",
-            english: "Copy or save an image",
-            russian: "Копировать или сохранить",
-            german: "Bild kopieren oder speichern",
-            french: "Copier ou enregistrer l’image",
-            chinese: "复制或保存图片",
-            japanese: "画像をコピー・保存");
-        Translate(
             key: "shot.editor.still.help",
             english: "Copy a PNG or save the selected area to a file.",
             russian: "Скопируйте PNG или сохраните выбранную область в файл.",
@@ -46,14 +38,6 @@ public partial class LocalizationService
             chinese: "标注",
             japanese: "注釈");
         Translate(
-            key: "shot.editor.markup.detail",
-            english: "Draw, hide and edit",
-            russian: "Рисовать, скрывать, править",
-            german: "Zeichnen, abdecken, ändern",
-            french: "Dessiner, masquer, modifier",
-            chinese: "绘制、遮盖和编辑",
-            japanese: "描画・目隠し・編集");
-        Translate(
             key: "shot.editor.markup.help",
             english: "Draw on the selection, hide sensitive details, or edit an existing mark.",
             russian: "Рисуйте поверх выделения, скрывайте детали и исправляйте готовую разметку.",
@@ -77,14 +61,6 @@ public partial class LocalizationService
             french: "Texte",
             chinese: "文字",
             japanese: "テキスト");
-        Translate(
-            key: "shot.editor.text.detail",
-            english: "Recognize text in the image",
-            russian: "Распознать текст на снимке",
-            german: "Text im Bild erkennen",
-            french: "Reconnaître le texte de l’image",
-            chinese: "识别图片中的文字",
-            japanese: "画像内の文字を認識");
         Translate(
             key: "shot.editor.text.help",
             english: "Copy recognized text, review a draft, or choose individual regions.",
@@ -134,14 +110,6 @@ public partial class LocalizationService
             chinese: "录制",
             japanese: "録画");
         Translate(
-            key: "shot.editor.record.detail",
-            english: "Record the selected area",
-            russian: "Записать выбранную область",
-            german: "Ausschnitt aufnehmen",
-            french: "Filmer la zone sélectionnée",
-            chinese: "录制所选区域",
-            japanese: "選択範囲を録画");
-        Translate(
             key: "shot.editor.record.help",
             english: "Record the live selection with its marks, or open recording options first.",
             russian: "Запишите выбранную область с разметкой или сначала откройте параметры записи.",
@@ -151,12 +119,12 @@ public partial class LocalizationService
             japanese: "注釈を含めて選択範囲を録画するか、先に録画オプションを開きます。");
         Translate(
             key: "shot.editor.record.status",
-            english: "Live area and marks · Esc copies a still",
-            russian: "Текущая область и разметка · Esc копирует снимок",
-            german: "Live-Ausschnitt mit Markierungen · Esc kopiert ein Standbild",
-            french: "Zone en direct et annotations · Échap copie une image fixe",
-            chinese: "实时区域与标注 · Esc 复制静态图",
-            japanese: "選択範囲と注釈を録画 · Esc で静止画をコピー");
+            english: "Esc copies a still",
+            russian: "Esc копирует снимок",
+            german: "Esc kopiert ein Standbild",
+            french: "Échap copie une image fixe",
+            chinese: "Esc 复制静态图",
+            japanese: "Esc で静止画をコピー");
         Translate(
             key: "shot.editor.active",
             english: "Selected goal",

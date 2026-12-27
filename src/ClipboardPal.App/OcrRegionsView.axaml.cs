@@ -30,7 +30,8 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
     internal event Action<string>? TextRequested;
     internal Bitmap? Preview => _image?.Preview;
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
-    private bool CanEdit => _plan is not null && _batch is null && _lifetime is { IsCancellationRequested: false };
+    private bool CanEdit => _plan is not null && _batch is null && !RegionTextPage.IsVisible &&
+        _lifetime is { IsCancellationRequested: false };
 
     /// <summary>Connect the canvas and list to the same selection and order.</summary>
     public OcrRegionsView()
@@ -74,6 +75,7 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
         Describe(RemoveButton, "remove");
         Describe(ZoomInButton, "zoomIn");
         Describe(ZoomOutButton, "zoomOut");
+        InitializeRegionTextEditing();
         UpdateBack(canReturn);
         ShowZoom();
         Refresh();
@@ -89,7 +91,11 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
     /// <summary>Cancel the most local operation first, leaving completed text in the draft.</summary>
     internal void Dismiss()
     {
-        if (Separator.IsDropDownOpen)
+        if (RegionTextPage.IsVisible)
+        {
+            CloseRegionTextEditor();
+        }
+        else if (Separator.IsDropDownOpen)
         {
             Separator.IsDropDownOpen = false;
         }
@@ -118,7 +124,7 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
             RegionCanvas.Begin(_image.Preview, _image.PixelSize);
             LoadMessage.IsVisible = false;
             Refresh();
-            if (IsEffectivelyVisible)
+            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null)
             {
                 RegionCanvas.Focus();
             }
@@ -177,7 +183,7 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
     /// <summary>Reflect selection without rebuilding the list or interrupting the pointer gesture.</summary>
     private void SelectRegion(int index)
     {
-        if (_refreshing || _plan is null || !_plan.Select(index))
+        if (_refreshing || RegionTextPage.IsVisible || _plan is null || !_plan.Select(index))
         {
             return;
         }
@@ -207,6 +213,7 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
     /// <summary>Project up to eight entries and show a bounded excerpt for each successful recognition.</summary>
     private void Refresh(string? message = null)
     {
+        var keepListFocus = RegionsList.IsKeyboardFocusWithin;
         _refreshing = true;
         try
         {
@@ -237,6 +244,20 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
         finally
         {
             _refreshing = false;
+        }
+        if (keepListFocus && !RegionsList.IsKeyboardFocusWithin && RegionsList.IsEffectivelyVisible)
+        {
+            FocusSelectedRegion();
+        }
+    }
+
+    /// <summary>Returns focus to the selected row after the list recreates its containers.</summary>
+    private void FocusSelectedRegion()
+    {
+        if (RegionsList.SelectedIndex >= 0)
+        {
+            RegionsList.UpdateLayout();
+            RegionsList.ContainerFromIndex(RegionsList.SelectedIndex)?.Focus();
         }
     }
 
@@ -292,6 +313,7 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
         UpButton.IsEnabled = CanEdit && selected > 0;
         DownButton.IsEnabled = CanEdit && selected >= 0 && selected + 1 < count;
         RemoveButton.IsEnabled = CanEdit && selected >= 0;
+        EditTextButton.IsVisible = CanEdit && SelectedResult is not null;
         BackButton.IsEnabled = !busy;
         StopButton.IsVisible = busy;
         StopButton.IsEnabled = _batch is { IsCancellationRequested: false };
@@ -383,8 +405,13 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
             return;
         }
         RegionCanvas.CancelGesture();
+        var moveFocus = RecognizeButton.IsFocused;
         _batch = CancellationTokenSource.CreateLinkedTokenSource(_lifetime!.Token);
         _worker = RecognizeAsync(_plan, _image!, _draft!, _batch);
+        if (moveFocus && StopButton.IsEffectivelyVisible)
+        {
+            StopButton.Focus();
+        }
     }
 
     /// <summary>Stop this batch and retain completed results for the next explicit attempt.</summary>
@@ -446,14 +473,16 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
         }
         finally
         {
+            var moveFocus = StopButton.IsFocused;
             _batch = null;
             batch.Dispose();
             if (_lifetime is { IsCancellationRequested: false })
             {
                 Refresh(status);
-                if (IsEffectivelyVisible)
+                if (moveFocus && IsEffectivelyVisible)
                 {
-                    (plan.Ready ? UseButton : RecognizeButton).Focus();
+                    var next = plan.Ready ? UseButton : RecognizeButton;
+                    (next.IsEffectivelyVisible ? next : BackButton).Focus();
                 }
             }
         }
@@ -490,6 +519,7 @@ public partial class OcrRegionsView : UserControl, IAsyncDisposable
         finally
         {
             RegionCanvas.End();
+            ReleaseRegionTextEditor();
             RegionsList.Items.Clear();
             _image?.Dispose();
             _image = null;

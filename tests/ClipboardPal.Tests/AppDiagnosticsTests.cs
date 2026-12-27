@@ -198,6 +198,41 @@ public sealed class AppDiagnosticsTests
         }
     }
 
+    /// <summary>Expired delays leave the percentile window while the session maximum stays intact.</summary>
+    [Fact]
+    public void RecentHeartbeatPercentileDropsExpiredSamplesAndExcludesPendingWork()
+    {
+        var clock = new ManualClock();
+        var dispatcher = new Queue<Action>();
+        using var diagnostics = new AppDiagnostics(clock, dispatcher.Enqueue, () => 123);
+        diagnostics.Start();
+        Assert.Null(diagnostics.Snapshot().UiP95);
+        for (var index = 0; index < 64; index++)
+        {
+            clock.Tick();
+            clock.Advance(TimeSpan.FromMilliseconds(index < 4 ? 700 : index - 3));
+            dispatcher.Dequeue()();
+            if (index == 59)
+            {
+                Assert.Equal(TimeSpan.FromMilliseconds(700), diagnostics.Snapshot().UiP95);
+            }
+        }
+        clock.Tick();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var state = diagnostics.Snapshot();
+        Assert.Equal(64, state.UiSamples);
+        Assert.Equal(60, state.UiWindowSamples);
+        Assert.Equal(TimeSpan.FromMilliseconds(57), state.UiP95);
+        Assert.Equal(TimeSpan.FromMilliseconds(700), state.UiMax);
+        using var stream = new MemoryStream();
+        diagnostics.WriteReport(stream);
+        using var report = JsonDocument.Parse(stream.ToArray());
+        var root = report.RootElement;
+        Assert.True(root.GetProperty("managedHeapBytes").GetInt64() > 0);
+        Assert.Equal(60, root.GetProperty("ui").GetProperty("recentSamples").GetInt32());
+        Assert.Equal(57, root.GetProperty("ui").GetProperty("recentP95Milliseconds").GetInt32());
+    }
+
     private sealed class ManualClock : TimeProvider
     {
         private long _timestamp;

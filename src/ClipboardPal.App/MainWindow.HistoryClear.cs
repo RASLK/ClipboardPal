@@ -6,7 +6,7 @@ using ClipboardPal.Core.ViewModels;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private HistoryClearWindow? _panelClearConfirmation;
 

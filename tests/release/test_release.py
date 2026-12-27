@@ -163,7 +163,8 @@ class ReleaseTest(unittest.TestCase):
 
     def test_version_notes_preserve_download_instructions_and_a_single_marker(self):
         for tag, heading in (("v2.1.0", "## ClipboardPal 2.1"),
-                             ("v2.1.1", "## ClipboardPal 2.1.1"), ("v75.77.200", None)):
+                             ("v2.1.1", "## ClipboardPal 2.1.1"), ("v2.2.0", "## ClipboardPal 2.2.0"),
+                             ("v75.77.200", None)):
             with self.subTest(tag=tag):
                 notes = release_notes(tag, "a" * 40)
                 self.assertEqual(notes.count("<!-- clipboardpal-release:"), 1)

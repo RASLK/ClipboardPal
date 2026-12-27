@@ -26,6 +26,14 @@ public sealed class ClipThumbnail : Image
         set => SetValue(ThumbnailPathProperty, value);
     }
 
+    /// <summary>Updates cache retention from the latest completed GC sample on the background heartbeat.</summary>
+    /// <remarks>Changes in load are visible only after a natural collection reports a new sample.</remarks>
+    internal static void RefreshMemoryBudget()
+    {
+        var sample = GC.GetGCMemoryInfo();
+        Cache.RefreshMemoryBudget(sample.Index, sample.MemoryLoadBytes, sample.HighMemoryLoadThresholdBytes);
+    }
+
     /// <summary>Starts loading the current card when its visual is realized.</summary>
     /// <param name="e">Attachment to the card host</param>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -126,6 +134,9 @@ public sealed class ClipThumbnail : Image
 /// <param name="decode">Decoder for the opened file and requested size limit</param>
 internal sealed class ThumbnailCache(long budget, Func<Stream, int, CancellationToken, Bitmap?>? decode = null)
 {
+    private const int PressureBudgetDivisor = 4;
+    private const double RecoveryLoadRatio = 0.85;
+
     /// <summary>Holds the bitmap and pixel cost until its cache and display references are released.</summary>
     /// <param name="path">Source path used for eviction</param>
     /// <param name="writeTime">Last write time observed before decoding</param>
@@ -172,6 +183,51 @@ internal sealed class ThumbnailCache(long budget, Func<Stream, int, Cancellation
     private readonly Dictionary<string, LinkedListNode<Entry>> _byPath = new();
     private readonly LinkedList<Entry> _recent = new();
     private long _bytes;
+    private long _lastMemorySample;
+    private bool _underPressure;
+
+    /// <summary>Gets the retained pixel cost estimated at four bytes per pixel.</summary>
+    internal long CachedBytes
+    {
+        get
+        {
+            lock (_recent)
+            {
+                return _bytes;
+            }
+        }
+    }
+
+    /// <summary>Uses each valid GC sample once and keeps the reduced budget until load reaches the recovery threshold.</summary>
+    /// <param name="sampleIndex">Index of the completed GC that reported the load</param>
+    /// <param name="memoryLoadBytes">Physical memory load at that collection</param>
+    /// <param name="highLoadThresholdBytes">Runtime high-load threshold at that collection</param>
+    internal void RefreshMemoryBudget(long sampleIndex, long memoryLoadBytes, long highLoadThresholdBytes)
+    {
+        if (sampleIndex <= 0 || memoryLoadBytes <= 0 || highLoadThresholdBytes <= 0)
+        {
+            return;
+        }
+
+        lock (_recent)
+        {
+            if (sampleIndex <= _lastMemorySample)
+            {
+                return;
+            }
+
+            _lastMemorySample = sampleIndex;
+            if (memoryLoadBytes >= highLoadThresholdBytes)
+            {
+                _underPressure = true;
+                TrimToBudget();
+            }
+            else if (memoryLoadBytes <= highLoadThresholdBytes * RecoveryLoadRatio)
+            {
+                _underPressure = false;
+            }
+        }
+    }
 
     /// <summary>Gets a disposable reference to the current file's thumbnail, decoding on a cache miss.</summary>
     /// <param name="path">Source path used for decoding and cache lookup</param>
@@ -195,7 +251,7 @@ internal sealed class ThumbnailCache(long budget, Func<Stream, int, Cancellation
         using (var stream = ImagePreview.OpenSource(path))
         {
             // A 2x card is 400 pixels wide. Bound height too for very tall screenshots.
-            bitmap = (decode ?? ImagePreview.Decode)(stream, 400, cancellationToken);
+            bitmap = (decode ?? ImagePreview.DecodeThumbnail)(stream, 400, cancellationToken);
         }
         if (bitmap is null)
         {
@@ -226,11 +282,18 @@ internal sealed class ThumbnailCache(long budget, Func<Stream, int, Cancellation
             var lease = entry.Acquire();
             _byPath[path] = _recent.AddFirst(entry);
             _bytes += entry.Size;
-            while (_bytes > budget && _recent.Last is { } oldest)
-            {
-                Remove(oldest);
-            }
+            TrimToBudget();
             return lease;
+        }
+    }
+
+    /// <summary>Releases the oldest cache references above the current budget while holding the cache lock.</summary>
+    private void TrimToBudget()
+    {
+        var activeBudget = _underPressure ? budget / PressureBudgetDivisor : budget;
+        while (_bytes > activeBudget && _recent.Last is { } oldest)
+        {
+            Remove(oldest);
         }
     }
 
@@ -246,7 +309,7 @@ internal sealed class ThumbnailCache(long budget, Func<Stream, int, Cancellation
 }
 
 /// <summary>Decodes a bounded bitmap for use in a preview surface.</summary>
-internal static class ImagePreview
+internal static partial class ImagePreview
 {
     /// <summary>Allow history cleanup to retire a PNG while an in-flight preview finishes reading it.</summary>
     /// <param name="path">Path to the source image selected for display</param>
@@ -265,39 +328,54 @@ internal static class ImagePreview
     /// <param name="longestSide">The maximum width or height, in pixels</param>
     /// <param name="cancellationToken">Cancellation checked before probing and decoding the image</param>
     /// <returns>A bitmap owned by the caller, or null when the image header cannot be read</returns>
-    public static Bitmap? Decode(Stream stream, int longestSide, CancellationToken cancellationToken = default)
+    public static Bitmap? Decode(Stream stream, int longestSide, CancellationToken cancellationToken = default) =>
+        Decode(stream, longestSide, cancellationToken, thumbnail: false);
+
+    /// <summary>Decodes a preview, with cancellable source reads and limited overlap for costly thumbnails.</summary>
+    private static Bitmap? Decode(Stream stream, int longestSide, CancellationToken cancellationToken, bool thumbnail)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(longestSide);
         cancellationToken.ThrowIfCancellationRequested();
         var start = stream.Position;
-        SKImageInfo info;
-        using (var probe = new SKManagedStream(stream, false))
+        bool portrait;
+        PixelSize target;
+        var codecInput = thumbnail && cancellationToken.CanBeCanceled
+            ? new ThumbnailInput(stream, cancellationToken)
+            : stream;
+        using (var probe = new SKManagedStream(codecInput, false))
         using (var codec = SKCodec.Create(probe, out var result))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (result != SKCodecResult.Success || codec is null)
             {
                 return null;
             }
 
-            info = codec.Info;
+            var info = codec.Info;
+            portrait = info.Height > info.Width;
+            var targetLongSide = Math.Min(portrait ? info.Height : info.Width, longestSide);
+            target = portrait
+                ? new PixelSize((int)((double)info.Width / info.Height * targetLongSide), targetLongSide)
+                : new PixelSize(targetLongSide, (int)((double)info.Height / info.Width * targetLongSide));
+            if (thumbnail && codec.EncodedFormat == SKEncodedImageFormat.Png &&
+                (long)info.Width * info.Height > LargePngPixels)
+            {
+                return DecodeLargePng(codec, target, cancellationToken);
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         stream.Position = start;
-        var portrait = info.Height > info.Width;
-        var sourceLongSide = portrait ? info.Height : info.Width;
-        var sourceShortSide = portrait ? info.Width : info.Height;
-        var targetLongSide = Math.Min(sourceLongSide, longestSide);
         // Avalonia 11.3 truncates the calculated short side to an integer. When that becomes
         // zero, decode the source first and pass an explicit nonempty size to its scaler.
-        if ((double)sourceShortSide / sourceLongSide * targetLongSide < 1)
+        if (target.Width == 0 || target.Height == 0)
         {
             using var original = new Bitmap(stream);
             cancellationToken.ThrowIfCancellationRequested();
-            var size = portrait ? new PixelSize(1, targetLongSide) : new PixelSize(targetLongSide, 1);
+            var size = new PixelSize(Math.Max(1, target.Width), Math.Max(1, target.Height));
             return original.CreateScaledBitmap(size);
         }
 
-        return portrait ? Bitmap.DecodeToHeight(stream, targetLongSide) : Bitmap.DecodeToWidth(stream, targetLongSide);
+        return portrait ? Bitmap.DecodeToHeight(stream, target.Height) : Bitmap.DecodeToWidth(stream, target.Width);
     }
 }

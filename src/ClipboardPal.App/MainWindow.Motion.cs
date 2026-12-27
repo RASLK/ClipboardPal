@@ -2,16 +2,17 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ClipboardPal.Core.Models;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private DispatcherOperation? _panelMotionLayout;
-    private (PanelMotionKind Kind, Guid Source, int Direction)? _pendingPanelMotion;
+    private (PanelMotionKind Kind, Guid Source)? _pendingPanelMotion;
     private long? _lastKeyboardMotion;
     private int _keyboardMotionBurst;
 
@@ -23,7 +24,6 @@ public partial class MainWindow
     private void InitializePanelMotion()
     {
         ClipsScroll.ScrollChanged += PanelMotionScrolled;
-        PreviewTextScroll.ScrollChanged += PanelMotionScrolled;
         ClipsList.CardRecycling += PanelMotionCardRecycling;
         ActualThemeVariantChanged += PanelMotionThemeChanged;
         PanelEffectsLayer.SizeChanged += PanelMotionResized;
@@ -37,7 +37,6 @@ public partial class MainWindow
     {
         CancelPanelMotion();
         ClipsScroll.ScrollChanged -= PanelMotionScrolled;
-        PreviewTextScroll.ScrollChanged -= PanelMotionScrolled;
         ClipsList.CardRecycling -= PanelMotionCardRecycling;
         ActualThemeVariantChanged -= PanelMotionThemeChanged;
         PanelEffectsLayer.SizeChanged -= PanelMotionResized;
@@ -54,11 +53,23 @@ public partial class MainWindow
         _keyboardMotionBurst = 0;
         var subtle = _settings.PanelEffects == PanelEffects.Subtle;
         Classes.Set("subtle-effects", subtle);
-        PanelTrim.SetMotionSuppressed(!_panelShown || PanelMotionIsReduced || subtle);
+        HeaderArtwork.EffectLevel = LegendScene.EffectLevel = _settings.PanelEffects;
+        RefreshHeaderArtwork(this, EventArgs.Empty);
+        RefreshPanelArtwork();
     }
 
-    /// <summary>Gives the new keyboard selection a directional accent, inside its own stationary card.</summary>
-    /// <param name="previous">Clip selected before the key movement, used to determine the direction</param>
+    /// <summary>Keeps the reusable panel idle when hidden, obscured or in a quieter effects mode.</summary>
+    private void RefreshPanelArtwork()
+    {
+        var suppressed = !_panelShown || _settings.ReducePanelMotion || _settings.PanelEffects is PanelEffects.Off or PanelEffects.Subtle ||
+            !HistorySurface.IsVisible || CommandPalette.IsVisible;
+        PanelTrim.SetMotionSuppressed(suppressed);
+        HeaderArtwork.SetMotionSuppressed(suppressed);
+        LegendScene.SetMotionSuppressed(suppressed);
+    }
+
+    /// <summary>Briefly emphasizes the existing outline of the selected card.</summary>
+    /// <param name="previous">Previous selection used to ignore a key press at the end of the list</param>
     private void AnimatePanelSelection(ClipItem? previous)
     {
         var index = _viewModel.SelectedIndex();
@@ -74,8 +85,7 @@ public partial class MainWindow
             ? Math.Min(_keyboardMotionBurst + 1, 4)
             : 1;
         _lastKeyboardMotion = now;
-        var direction = previous is null || index >= _viewModel.FilteredItems.IndexOf(previous) ? 1 : -1;
-        SchedulePanelMotion(PanelMotionKind.Selection, _viewModel.FilteredItems[index].Id, direction);
+        SchedulePanelMotion(PanelMotionKind.Selection, _viewModel.FilteredItems[index].Id);
     }
 
     /// <summary>Connects a confirmed queue addition to its tab and cancels an immediately reversed addition.</summary>
@@ -95,8 +105,7 @@ public partial class MainWindow
     /// <summary>Combines the preview reveal and keyboard accent into one layout request and one frame stream.</summary>
     /// <param name="kind">Requested cue, which may combine selection and preview effects</param>
     /// <param name="source">Clip identity used to resolve the current card after layout</param>
-    /// <param name="direction">Direction along the card flow, negative for backward movement or zero when no direction is requested</param>
-    private void SchedulePanelMotion(PanelMotionKind kind, Guid source, int direction = 0)
+    private void SchedulePanelMotion(PanelMotionKind kind, Guid source)
     {
         if (!CanAnimatePanel)
         {
@@ -109,7 +118,7 @@ public partial class MainWindow
         {
             kind |= pending.Kind;
         }
-        _pendingPanelMotion = (kind, source, direction);
+        _pendingPanelMotion = (kind, source);
         _panelMotionLayout ??= Dispatcher.UIThread.InvokeAsync(CommitPanelMotion, DispatcherPriority.Loaded);
     }
 
@@ -162,7 +171,7 @@ public partial class MainWindow
             preview: preview,
             queue: queue,
             anchor: source,
-            direction: motion.Direction,
+            radius: card.CornerRadius.TopLeft,
             vertical: _clipsVertical == true,
             subtle: subtle);
     }
@@ -190,10 +199,9 @@ public partial class MainWindow
     /// <param name="args">Notification carrying the offset change that can invalidate the painted cue</param>
     private void PanelMotionScrolled(object? sender, ScrollChangedEventArgs args)
     {
-        if (args.OffsetDelta != default)
+        if (ReferenceEquals(args.Source, ClipsScroll) && args.OffsetDelta != default)
         {
-            // ScrollChanged bubbles. A preview request already awaiting layout will measure the
-            // new offset, including the reset to the top of a newly selected preview.
+            // ScrollChanged bubbles. Scrolling text inside a card does not move its edges.
             PanelEffectsLayer.Stop();
         }
     }
@@ -223,9 +231,13 @@ public partial class MainWindow
     /// <param name="args">Notification checked for a visibility or window-state change</param>
     private void PanelMotionVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
     {
-        if ((args.Property == IsVisibleProperty || args.Property == WindowStateProperty) && !CanAnimatePanel)
+        if (args.Property == IsVisibleProperty || args.Property == WindowStateProperty)
         {
-            CancelPanelMotion();
+            RefreshPanelArtwork();
+            if (!CanAnimatePanel)
+            {
+                CancelPanelMotion();
+            }
         }
     }
 }
@@ -241,11 +253,12 @@ internal sealed class PanelMotionLayer : Control
     private static readonly TimeSpan LateFrame = TimeSpan.FromMilliseconds(72);
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
     private (PanelMotionKind Kind, Rect Card, Rect Viewport, Rect? Preview, Rect? Queue,
-        Point Anchor, int Direction, bool Vertical) _motion;
+        Point Anchor, double Radius, bool Vertical) _motion;
     private Color _accent;
     private Color _detail;
     private long _started;
     private long _lastFrame;
+    private double _durationMs;
     private double _progress;
 
     internal TimeProvider Clock { get; set; } = TimeProvider.System;
@@ -264,17 +277,18 @@ internal sealed class PanelMotionLayer : Control
     /// <param name="preview">Optional preview rectangle for the reveal cue</param>
     /// <param name="queue">Optional tab rectangle for the queue confirmation cue</param>
     /// <param name="anchor">Point on the source card from which the preview or transfer cue originates</param>
-    /// <param name="direction">Direction along the card flow, negative for backward selection movement</param>
+    /// <param name="radius">Outer corner radius resolved from the active card layout</param>
     /// <param name="vertical">Whether the cards flow along the vertical axis</param>
     /// <param name="subtle">Whether to start with a shorter cue without spatial movement</param>
     internal void Play(Guid source, PanelMotionKind kind, Rect card, Rect viewport, Rect? preview, Rect? queue,
-        Point anchor, int direction, bool vertical, bool subtle)
+        Point anchor, double radius, bool vertical, bool subtle)
     {
         Source = source;
-        _motion = (kind, card, viewport, preview, queue, anchor, direction, vertical);
+        _motion = (kind, card, viewport, preview, queue, anchor, radius, vertical);
         _accent = ResolvePanelColor("AccentBrush");
         _detail = ResolvePanelColor("ThemeDetailBrush");
         _started = _lastFrame = Clock.GetTimestamp();
+        _durationMs = subtle ? 170 : kind == PanelMotionKind.Queue ? 440 : 320;
         _progress = 0;
         IsSimplified = subtle;
         _timer.Interval = subtle ? SubtleFrameInterval : FullFrameInterval;
@@ -291,15 +305,18 @@ internal sealed class PanelMotionLayer : Control
         }
 
         var now = Clock.GetTimestamp();
+        var elapsed = Clock.GetElapsedTime(_started, now).TotalMilliseconds;
         if (!IsSimplified && Clock.GetElapsedTime(_lastFrame, now) > LateFrame)
         {
+            // Bound the remaining acknowledgement rather than retroactively shortening the
+            // whole animation. A slow first frame must not erase a still-current receipt.
             IsSimplified = true;
+            _durationMs = Math.Min(_durationMs, elapsed + 150);
             _timer.Interval = SubtleFrameInterval;
         }
 
         _lastFrame = now;
-        var duration = IsSimplified ? 170 : _motion.Kind == PanelMotionKind.Queue ? 380 : 260;
-        _progress = Clock.GetElapsedTime(_started, now).TotalMilliseconds / duration;
+        _progress = elapsed / _durationMs;
         if (_progress >= 1)
         {
             Stop();
@@ -338,12 +355,14 @@ internal sealed class PanelMotionLayer : Control
             return;
         }
 
-        var eased = 1 - Math.Pow(1 - _progress, 3);
-        var fade = 1 - eased;
+        // Keep the edge readable during travel. A cubic ease-out used as opacity would
+        // leave only one eighth of the light at the midpoint.
+        var eased = SmoothStep(_progress);
+        var fade = 1 - SmoothStep(Math.Max(0, (_progress - .38) / .62));
         if (_motion.Kind.HasFlag(PanelMotionKind.Selection))
         {
             using var viewport = context.PushClip(_motion.Viewport);
-            DrawSelection(context, eased, fade);
+            DrawSelection(context, fade);
         }
         if (_motion.Preview is { } preview)
         {
@@ -359,31 +378,21 @@ internal sealed class PanelMotionLayer : Control
         }
     }
 
-    /// <summary>Travels in the direction of navigation while the actual selected outline remains anchored.</summary>
-    /// <param name="context">Drawing context clipped to the card viewport</param>
-    /// <param name="eased">Eased progress through the selection cue</param>
-    /// <param name="fade">Remaining opacity factor for the outline or moving accent</param>
-    private void DrawSelection(DrawingContext context, double eased, double fade)
-    {
-        var card = _motion.Card;
-        if (IsSimplified)
-        {
-            context.DrawRectangle(
-                brush: null,
-                pen: new Pen(Tinted(_accent, fade * 0.6), 2),
-                rect: card.Deflate(2),
-                radiusX: 8,
-                radiusY: 8);
-            return;
-        }
+    /// <summary>Interpolates a unit interval with zero velocity at both ends.</summary>
+    private static double SmoothStep(double t) => t * t * (3 - 2 * t);
 
-        var fraction = _motion.Direction < 0 ? 1 - eased : eased;
-        var start = _motion.Vertical
-            ? new Point(card.X + 2.5, card.Y + 8 + Math.Max(0, card.Height - 44) * fraction)
-            : new Point(card.X + 8 + Math.Max(0, card.Width - 56) * fraction, card.Bottom - 3.5);
-        var end = start + (_motion.Vertical ? new Vector(0, 32) : new Vector(44, 0));
-        context.DrawLine(new Pen(Tinted(_accent, fade * 0.28), 7, lineCap: PenLineCap.Round), start, end);
-        context.DrawLine(new Pen(Tinted(_detail, fade), 2.5, lineCap: PenLineCap.Round), start, end);
+    /// <summary>Fades a single accent outline without moving a stripe across the card or its contents.</summary>
+    /// <param name="context">Drawing context clipped to the card viewport</param>
+    /// <param name="fade">Remaining opacity of the temporary outline</param>
+    private void DrawSelection(DrawingContext context, double fade)
+    {
+        var radius = Math.Max(0, _motion.Radius - 1);
+        context.DrawRectangle(
+            brush: null,
+            pen: new ImmutablePen(Tinted(_accent, fade * (IsSimplified ? .4 : .62)), 2),
+            rect: _motion.Card.Deflate(1),
+            radiusX: radius,
+            radiusY: radius);
     }
 
     /// <summary>Reveals only an edge light, expanding from the selected card's position.</summary>
@@ -397,16 +406,16 @@ internal sealed class PanelMotionLayer : Control
         var edgeStart = fromSide ? preview.Top + 8 : preview.Left + 8;
         var edgeEnd = fromSide ? preview.Bottom - 8 : preview.Right - 8;
         var center = Math.Clamp(fromSide ? _motion.Anchor.Y : _motion.Anchor.X, edgeStart, Math.Max(edgeStart, edgeEnd));
-        var growth = IsSimplified ? 1 : 0.12 + 0.88 * eased;
+        var growth = IsSimplified ? 1 : .08 + .92 * (1 - (1 - eased) * (1 - eased));
         var start = center + (edgeStart - center) * growth;
         var end = center + (edgeEnd - center) * growth;
         context.DrawRectangle(
             brush: null,
-            pen: new Pen(Tinted(_accent, fade * 0.45), 2),
+            pen: new ImmutablePen(Tinted(_accent, fade * .6), 2),
             rect: preview.Deflate(2),
             radiusX: 10,
             radiusY: 10);
-        context.DrawLine(new Pen(Tinted(_accent, fade * 0.95), 3, lineCap: PenLineCap.Round),
+        context.DrawLine(new ImmutablePen(Tinted(_accent, fade * .42), 1.5, lineCap: PenLineCap.Round),
             fromSide ? new Point(preview.Left + 3, start) : new Point(start, preview.Top + 3),
             fromSide ? new Point(preview.Left + 3, end) : new Point(end, preview.Top + 3));
     }
@@ -417,38 +426,59 @@ internal sealed class PanelMotionLayer : Control
     /// <param name="fade">Remaining opacity for the source cue and the simplified destination flash</param>
     private void DrawQueueTransfer(DrawingContext context, Rect queue, double fade)
     {
-        var end = new Point(queue.Right - 8, queue.Top + 5);
-        if (!IsSimplified)
+        if (!IsSimplified && _motion.Vertical)
         {
-            var progress = Math.Clamp(_progress / 0.74, 0, 1);
+            // Partial vertical scrolling can bring text right up to the viewport edge.
+            // Let the queue underline open into the arrival outline within the tab instead.
+            var half = Math.Max(0, queue.Width / 2 - 7) * SmoothStep(Math.Min(1, _progress / .6));
+            var center = new Point(queue.Center.X, queue.Bottom - 2);
+            var offset = new Vector(half, 0);
+            context.DrawLine(new ImmutablePen(Tinted(_detail, fade), 2.5, lineCap: PenLineCap.Round),
+                center - offset, center + offset);
+        }
+        else if (!IsSimplified)
+        {
+            // Run along the seam between the header and the list. A direct flight from the
+            // button would cross the text of neighbouring clips and the other tab labels.
+            var seam = _motion.Viewport.Top + 7;
+            var start = new Point(_motion.Anchor.X, seam);
+            var end = new Point(queue.Center.X, Math.Min(seam, Math.Max(queue.Bottom + 8, seam - 9)));
+            var progress = Math.Min(1, _progress / .74);
             for (var index = 3; index >= 0; index--)
             {
-                var sample = Math.Max(0, progress - index * 0.055);
-                var point = _motion.Anchor + (end - _motion.Anchor) * sample +
-                    new Vector(18 * Math.Sin(Math.PI * sample), 0);
-                var radius = 4 - index * 0.85;
-                var alpha = (1 - index * 0.21) * (1 - _progress);
-                context.DrawEllipse(
-                    brush: Tinted(_detail, alpha),
-                    pen: null,
-                    center: point,
-                    radiusX: radius,
-                    radiusY: radius);
+                var sample = SmoothStep(Math.Max(0, progress - index * .032));
+                var point = start + (end - start) * sample;
+                var radius = 6 - index * 1.4;
+                var alpha = (1 - index * .23) * (1 - SmoothStep(Math.Max(0, (_progress - .7) / .3)));
+                if (index == 0)
+                {
+                    context.DrawEllipse(Tinted(_detail, alpha * .21), null, point, 10, 10);
+                    if (ThemeGlyph.QueueEmblem(ThemeScene.Resolve(ActualThemeVariant)) is { } emblem)
+                    {
+                        var pose = Matrix.CreateTranslation(-12, -12) * Matrix.CreateScale(.78, .78) *
+                            Matrix.CreateRotation(Math.Sin(sample * Math.PI) * .22) * Matrix.CreateTranslation(point.X, point.Y);
+                        using var turn = context.PushTransform(pose);
+                        context.DrawGeometry(null, new ImmutablePen(Tinted(_detail, alpha), 2, lineCap: PenLineCap.Round), emblem);
+                        continue;
+                    }
+                }
+                context.DrawEllipse(Tinted(_detail, alpha), null, point, radius, radius);
             }
         }
 
-        var arrival = IsSimplified ? fade : Math.Max(0, 1 - Math.Abs(_progress - 0.74) * 4);
+        var ring = IsSimplified ? 9 : 9 + 6 * SmoothStep(_progress);
+        var arrival = IsSimplified ? fade : SmoothStep(Math.Max(0, 1 - Math.Abs(_progress - .74) / .26));
         context.DrawEllipse(
             brush: null,
-            pen: new Pen(Tinted(_detail, fade), 1.5),
+            pen: new ImmutablePen(Tinted(_detail, fade), 1.5),
             center: _motion.Anchor,
-            radiusX: 9,
-            radiusY: 9);
+            radiusX: ring,
+            radiusY: ring);
         if (arrival > 0)
         {
             context.DrawRectangle(
                 brush: null,
-                pen: new Pen(Tinted(_detail, arrival * 0.9), 2),
+                pen: new ImmutablePen(Tinted(_detail, arrival * 0.9), 2),
                 rect: queue.Deflate(2),
                 radiusX: 7,
                 radiusY: 7);
@@ -466,5 +496,5 @@ internal sealed class PanelMotionLayer : Control
     /// <param name="color">Theme color used by the decoration</param>
     /// <param name="opacity">Opacity the brush applies to the current frame</param>
     /// <returns>A brush with the supplied color and frame opacity</returns>
-    private static SolidColorBrush Tinted(Color color, double opacity) => new(color, opacity);
+    private static ImmutableSolidColorBrush Tinted(Color color, double opacity) => new(color, opacity);
 }

@@ -22,7 +22,7 @@ internal sealed record PaletteEntry(string Caption, string Gesture, GlyphRole Ic
     public bool HasGesture => Gesture.Length != 0;
 }
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     /// <summary>Binds a visible palette row to the command or workspace it represents.</summary>
     /// <param name="Label">Visible label and shortcut hint</param>
@@ -32,12 +32,7 @@ public partial class MainWindow
     /// <param name="List">Named workspace definition available for confirmation</param>
     /// <param name="Source">Card and workspace snapshot for an action that depends on the selected card</param>
     private sealed record PaletteResult(PaletteEntry Label, PanelCommand? Command = null, TextAction? Transformation = null,
-        PanelSpace? Space = null, ClipList? List = null, PaletteSource? Source = null);
-
-    /// <summary>Identifies the card and the workspace which gave a row its meaning.</summary>
-    /// <param name="Item">Card offered by the action, when one was available</param>
-    /// <param name="Scope">Base space and optional named workspace identifier at the time the action was offered</param>
-    private readonly record struct PaletteSource(ClipItem? Item, (PanelSpace Space, Guid? ListId) Scope);
+        PanelSpace? Space = null, ClipList? List = null, PanelCommandTarget? Source = null);
 
     private PaletteResult[] _paletteResults = [];
     private ClipItem? _paletteItem;
@@ -45,7 +40,7 @@ public partial class MainWindow
     private CancellationTokenSource? _paletteLifetime;
     private bool _paletteRefreshPending;
     private bool _paletteNeedsSelection;
-    private PaletteSource PaletteCard => new(_paletteItem, _paletteScope);
+    private PanelCommandTarget PaletteCard => new(_paletteItem, _paletteScope, PanelGeneration, _markRevision);
 
     /// <summary>Shows available panel actions in the same window that owns the captured paste target.</summary>
     private void ShowCommandPalette()
@@ -135,7 +130,7 @@ public partial class MainWindow
                 (shortcut.Command != PanelCommand.PasteText ||
                     _paletteItem is { } item && (item.IsImage ? item.HasOcr : !string.IsNullOrWhiteSpace(item.Text))))
             .Select(shortcut => new PaletteResult(DescribeCommand(shortcut, _paletteItem), Command: shortcut.Command,
-                Source: CommandUsesPaletteCard(shortcut.Command) ? PaletteCard : null))
+                Source: CommandUsesSelection(shortcut.Command) ? PaletteCard : null))
             .ToArray();
         var results = commands.Take(1).Concat(ContextPaletteResults()).Concat(commands.Skip(1)).Concat(SavedWorkspacePaletteResults())
             .Where(result => result.Label.ToString().Contains(query, StringComparison.CurrentCultureIgnoreCase))
@@ -163,7 +158,7 @@ public partial class MainWindow
     /// <summary>Identifies commands whose confirmation depends on the selected card at the time the row was offered.</summary>
     /// <param name="command">Command offered by the palette row</param>
     /// <returns>Whether confirmation must use the card attached to the row</returns>
-    private static bool CommandUsesPaletteCard(PanelCommand command) =>
+    private static bool CommandUsesSelection(PanelCommand command) =>
         command is PanelCommand.Paste or PanelCommand.Copy or PanelCommand.PasteText or PanelCommand.ToggleQueue or
             PanelCommand.TogglePin or PanelCommand.SendClip or PanelCommand.QueueFront or PanelCommand.QueueUp or
             PanelCommand.QueueDown or PanelCommand.Templates;
@@ -237,7 +232,7 @@ public partial class MainWindow
         var result = _paletteResults[index];
         var item = result.Source is { } card ? card.Item : _paletteItem;
         if (_paletteScope != CurrentPaletteScope() ||
-            (result.Source is not null && !ReferenceEquals(item, _viewModel.SelectedOrFirst())))
+            (result.Source is { } target && target != CurrentCommandTarget()))
         {
             RefreshCommandPalette();
             return;

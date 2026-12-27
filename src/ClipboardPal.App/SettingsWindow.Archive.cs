@@ -7,7 +7,7 @@ using SkiaSharp;
 
 namespace ClipboardPal;
 
-public partial class SettingsWindow
+internal partial class SettingsWindow
 {
     private static readonly TimeSpan HistoryTransferBudget = TimeSpan.FromMinutes(10);
     private CancellationTokenSource? _historyTransfer;

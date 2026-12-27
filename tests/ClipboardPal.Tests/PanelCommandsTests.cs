@@ -13,6 +13,58 @@ namespace ClipboardPal.Tests;
 
 public sealed partial class PanelInteractionTests
 {
+    /// <summary>Routes caret keys as soon as the user types, even before search results publish.</summary>
+    [Fact]
+    public Task TypedPanelQueryKeepsCaretNavigationWithoutExplicitEditing() =>
+        WithPanelAsync(SampleCards(3), async (window, model, _, platform, token) =>
+        {
+            const string query = "synthetic 0";
+            var search = SearchBox(window);
+            window.KeyTextInput(query);
+            Assert.True(model.IsSearching);
+
+            Press(window, Key.Left, PhysicalKey.ArrowLeft);
+            Assert.Equal(query.Length - 1, search.CaretIndex);
+            (await platform.SearchCompletions.Reader.ReadAsync(token))();
+            await model.AwaitSearchAsync(token);
+            Assert.Equal(3, model.FilteredItems.Count);
+            model.SelectIndex(1);
+
+            Press(window, Key.Home, PhysicalKey.Home);
+            Assert.Equal(0, search.CaretIndex);
+            Press(window, Key.Right, PhysicalKey.ArrowRight);
+            Assert.Equal(1, search.CaretIndex);
+            Press(window, Key.End, PhysicalKey.End);
+            Assert.Equal(query.Length, search.CaretIndex);
+            Press(window, Key.Left, PhysicalKey.ArrowLeft);
+            Assert.Equal(query.Length - 1, search.CaretIndex);
+            Assert.Equal(1, model.SelectedIndex());
+
+            Press(window, Key.Down, PhysicalKey.ArrowDown);
+            Assert.Equal(2, model.SelectedIndex());
+            Press(window, Key.Up, PhysicalKey.ArrowUp);
+            Assert.Equal(1, model.SelectedIndex());
+            Assert.Equal(query.Length - 1, search.CaretIndex);
+            window.KeyTextInput("0");
+            Assert.Equal("synthetic 00", search.Text);
+            Assert.Equal(query.Length, search.CaretIndex);
+            (await platform.SearchCompletions.Reader.ReadAsync(token))();
+            await model.AwaitSearchAsync(token);
+
+            search.SelectAll();
+            Press(window, Key.Back, PhysicalKey.Backspace);
+            Assert.Empty(search.Text ?? string.Empty);
+            while (model.IsSearching)
+            {
+                (await platform.SearchCompletions.Reader.ReadAsync(token))();
+            }
+            Press(window, Key.End, PhysicalKey.End);
+            Assert.Equal(2, model.SelectedIndex());
+            Press(window, Key.Home, PhysicalKey.Home);
+            Assert.Equal(0, model.SelectedIndex());
+            Assert.Empty(platform.CopiedText);
+        }, holdSearchResults: true);
+
     /// <summary>Checks that explicit search editing preserves caret keys while arrows still select results.</summary>
     [Theory]
     [InlineData(false)]
@@ -20,11 +72,7 @@ public sealed partial class PanelInteractionTests
     public Task ExplicitSearchKeepsCaretNavigation(bool usePointer) =>
         WithPanelAsync(SampleCards(3), async (window, model, _, platform, token) =>
         {
-            window.KeyTextInput("synthetic 00");
-            await model.AwaitSearchAsync(token);
-            await SettleLayoutAsync(window);
             var search = SearchBox(window);
-            var queryLength = search.Text!.Length;
             model.SelectIndex(1);
             if (usePointer)
             {
@@ -34,6 +82,18 @@ public sealed partial class PanelInteractionTests
                 window.MouseUp(point.Value, MouseButton.Left);
             }
             else
+            {
+                Press(window, Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            }
+            Press(window, Key.End, PhysicalKey.End);
+            Assert.Equal(1, model.SelectedIndex());
+
+            window.KeyTextInput("synthetic 00");
+            await model.AwaitSearchAsync(token);
+            await SettleLayoutAsync(window);
+            model.SelectIndex(1);
+            var queryLength = search.Text!.Length;
+            if (!usePointer)
             {
                 Press(window, Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 Assert.Equal(queryLength, Math.Abs(search.SelectionEnd - search.SelectionStart));

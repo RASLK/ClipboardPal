@@ -1,0 +1,15 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClipboardPal.RecordingRecoveryWindow"
+        Width="420" SizeToContent="Height" CanResize="False" CanMaximize="False"
+        Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}"
+        WindowStartupLocation="CenterScreen">
+  <StackPanel Margin="20" Spacing="12" KeyboardNavigation.TabNavigation="Cycle">
+    <TextBlock x:Name="ProblemLabel" TextWrapping="Wrap" />
+    <StackPanel Spacing="6">
+      <Button x:Name="RetryButton" HorizontalAlignment="Stretch" Click="Retry_Click" />
+      <Button x:Name="SaveAsButton" HorizontalAlignment="Stretch" Click="SaveAs_Click" />
+      <Button x:Name="DiscardButton" HorizontalAlignment="Stretch" Click="Discard_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

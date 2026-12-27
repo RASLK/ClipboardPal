@@ -11,6 +11,154 @@ namespace ClipboardPal.Tests;
 
 public sealed partial class CaptureWorkflowTests
 {
+    /// <summary>Waits for the hidden editor to show the retained frame after a failed attempt.</summary>
+    private static async Task WaitForRetryAsync(Window window, ScreenshotOverlayWindow editor, Frames source,
+        CancellationToken token)
+    {
+        while ((!window.IsVisible || editor.IsRecognizingText || source.Count == 0) && !source.Finished.IsCompleted)
+        {
+            await Task.Delay(10, token);
+        }
+        Assert.False(source.Finished.IsCompleted);
+        Assert.True(window.IsVisible);
+        window.UpdateLayout();
+    }
+
+    /// <summary>A disconnected destination must not replace the first live crop with a later desktop.</summary>
+    /// <param name="refresh">Explicitly return to live mode instead of saving the same crop</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LiveExportKeepsPixelsUntilExplicitRefresh(bool refresh) =>
+        InEditorAsync(ScreenshotTiming.Live, async (window, editor, source, scenario, settings, token) =>
+        {
+            Select(window);
+            source.Color = SKColors.Green;
+            Click(window, editor, "SaveButton");
+            await WaitForRetryAsync(window, editor, source, token);
+            Assert.Equal(2, source.Count);
+            Assert.True(editor.GetControl<Image>("FrozenFrame").IsVisible);
+            Assert.False(editor.GetControl<Button>("PrecisionButton").IsEnabled);
+            Assert.Empty(scenario.Feedback);
+            source.Color = SKColors.Blue;
+            Directory.CreateDirectory(settings.ScreenshotFolder);
+            if (refresh)
+            {
+                Click(window, editor, "LiveFrame");
+                window.UpdateLayout();
+            }
+            Click(window, editor, "SaveButton");
+            await source.Finished.WaitAsync(token);
+            using var png = SKBitmap.Decode(Assert.Single(Directory.GetFiles(settings.ScreenshotFolder)));
+            Assert.Equal(new SKSizeI(120, 80), png.Info.Size);
+            Assert.Equal(refresh ? SKColors.Blue : SKColors.Green, png.GetPixel(10, 10));
+            Assert.Equal(refresh ? 3 : 2, source.Count);
+            Assert.Null(editor.GetControl<Image>("FrozenFrame").Source);
+        }, missingDestination: true);
+
+    /// <summary>A failed recognition keeps the same pixels available to the next explicit command.</summary>
+    [Fact]
+    public Task FailedRecognitionRetainsTheOriginalLiveSelection() =>
+        InEditorAsync(ScreenshotTiming.Live, async (window, editor, source, scenario, _, token) =>
+        {
+            var images = new List<byte[]>();
+            var visibility = new List<bool>();
+            editor.RecognitionVisibilityChanged += visibility.Add;
+            scenario.Clipboard.ImageWrite = bytes => { images.Add(bytes); return Task.CompletedTask; };
+            source.Color = SKColors.Green;
+            Select(window);
+            Click(window, editor, "TextGoal");
+            window.UpdateLayout();
+            Click(window, editor, "CopyTextButton");
+            await WaitForRetryAsync(window, editor, source, token);
+            Assert.Equal(1, scenario.OcrCalls);
+            Assert.Empty(images);
+            Assert.Equal([true, false], visibility);
+            Assert.True(editor.GetControl<Button>("ReviewRegionsButton").IsEffectivelyVisible);
+            source.Color = SKColors.Blue;
+            await editor.HandleEscapeAsync();
+            await source.Finished.WaitAsync(token);
+            using var png = SKBitmap.Decode(Assert.Single(images));
+            Assert.Equal(SKColors.Green, png.GetPixel(10, 10));
+            Assert.Equal(2, source.Count);
+        });
+
+    /// <summary>A late native write is neither an OCR failure nor proof that the clipboard stayed unchanged.</summary>
+    [Fact]
+    public Task RecognitionRetryNeverClaimsAnUnconfirmedCopyFailed()
+    {
+        var clock = new OcrReviewTests.ConfirmationClock();
+        return InEditorAsync(ScreenshotTiming.Frozen, async (window, editor, source, scenario, _, token) =>
+        {
+            var native = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var writes = 0;
+            scenario.Recognize = _ => Task.FromResult(OcrResult.Success("synthetic", "fixture"));
+            scenario.Clipboard.TextWrite = _ => { writes++; started.TrySetResult(); return native.Task; };
+            Select(window);
+            Click(window, editor, "TextGoal");
+            window.UpdateLayout();
+            Click(window, editor, "CopyTextButton");
+            try
+            {
+                await started.Task.WaitAsync(token);
+                clock.Expire();
+                await WaitForRetryAsync(window, editor, source, token);
+                Assert.Equal(new LocalizationService()["shot.copy.unconfirmed"], editor.GetControl<TextBlock>("GoalStatus").Text);
+                Assert.Empty(scenario.Items);
+            }
+            finally
+            {
+                native.TrySetResult();
+            }
+            Click(window, editor, "CancelButton");
+            await source.Finished.WaitAsync(token);
+            Assert.Equal(1, writes);
+            Assert.Single(scenario.Feedback);
+        }, clipboardClock: clock);
+    }
+
+    /// <summary>A failed acquisition must not offer OCR on a nonexistent live crop.</summary>
+    [Fact]
+    public Task RecognitionRetryExplainsMissingCaptureBeforeRunningOcr() =>
+        InEditorAsync(ScreenshotTiming.Live, async (window, editor, source, scenario, _, token) =>
+        {
+            source.Missing = true;
+            Select(window);
+            Click(window, editor, "TextGoal");
+            window.UpdateLayout();
+            Click(window, editor, "CopyTextButton");
+            await WaitForRetryAsync(window, editor, source, token);
+            Assert.Equal(0, scenario.OcrCalls);
+            Assert.Equal(new LocalizationService()["screenshot.error.capture"], editor.GetControl<TextBlock>("GoalStatus").Text);
+            Assert.Null(editor.GetControl<Image>("FrozenFrame").Source);
+            Click(window, editor, "CancelButton");
+        });
+
+    /// <summary>Only an explicit second attempt can publish text after a transient recognition failure.</summary>
+    [Fact]
+    public Task RecognitionRetryReusesTheCropAfterAnEngineError() =>
+        InEditorAsync(ScreenshotTiming.Live, async (window, editor, source, scenario, _, token) =>
+        {
+            var writes = new List<string>();
+            scenario.Recognize = _ => scenario.OcrCalls == 1
+                ? throw new IOException("Synthetic engine error")
+                : Task.FromResult(OcrResult.Success("recovered", "fixture"));
+            scenario.Clipboard.TextWrite = value => { writes.Add(value); return Task.CompletedTask; };
+            Select(window);
+            Click(window, editor, "TextGoal");
+            window.UpdateLayout();
+            Click(window, editor, "CopyTextButton");
+            await WaitForRetryAsync(window, editor, source, token);
+            Assert.Empty(writes);
+            source.Missing = true;
+            Click(window, editor, "CopyTextButton");
+            await source.Finished.WaitAsync(token);
+            Assert.Equal("recovered", Assert.Single(writes));
+            Assert.Equal(2, scenario.OcrCalls);
+            Assert.Equal(2, source.Count);
+        });
+
     /// <summary>A rejected file write leaves the same frozen pixels, editable marks and a working Save command.</summary>
     [Fact]
     public Task StillExportRetryKeepsTheFrozenFrameAndCorrectedRedaction() =>

@@ -60,19 +60,37 @@ jobs:
           python3 -B tests/release/test_release.py
           python3 -B tests/release/test_guides.py
 
+      - name: Check interaction budget calculations
+        if: runner.os == 'Linux'
+        run: python3 -B benchmarks/test_interaction.py
+
+      - name: Check macOS fixtures and simulate the observation schedule without a GUI
+        if: runner.os == 'macOS'
+        run: |
+          swiftc -typecheck -warnings-as-errors "$PWD/tests/macos/HiddenPanel.swift"
+          swiftc -typecheck -warnings-as-errors tests/macos/PanelSpaces.swift
+          swiftc -typecheck -warnings-as-errors -parse-as-library tests/macos/ScreenshotFocus.swift
+          swiftc -warnings-as-errors -D SOAK_MONITOR_TESTS tests/macos/HiddenPanel.swift -o "$RUNNER_TEMP/soak-monitor-tests"
+          "$RUNNER_TEMP/soak-monitor-tests"
+
       - name: Check WebDAV over loopback HTTPS
         if: runner.os == 'Linux'
         run: bash tests/linux/webdav-smoke.sh
 
       - name: Run Debug tests
         run: >-
-          dotnet test ClipboardPal.sln -c Debug --logger 'trx;LogFileName=debug.trx'
+          dotnet test ClipboardPal.sln -c Debug -warnaserror:AVLN3001 --logger 'trx;LogFileName=debug.trx'
           --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
       - name: Run Release tests
         run: >-
-          dotnet test ClipboardPal.sln -c Release --logger 'trx;LogFileName=release.trx'
+          dotnet test ClipboardPal.sln -c Release -warnaserror:AVLN3001 --logger 'trx;LogFileName=release.trx'
           --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Verify the first hidden AppKit selection frame
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: dotnet run --file tests/macos/OverlayFirstFrame.cs -c Release
 
       - name: Upload test results
         if: ${{ !cancelled() }}

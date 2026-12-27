@@ -12,6 +12,51 @@ namespace ClipboardPal.Tests;
 [Collection("History profile")]
 public sealed class PanelResourceTests
 {
+    /// <summary>Checks the effective local controls without reading or changing the system clipboard.</summary>
+    [Fact]
+    public async Task ObservationStateExplainsEmptyHistoryAndTheAvailableTrayAction()
+    {
+        var settings = new AppSettings();
+        var text = new LocalizationService();
+        var platform = new StubPlatform();
+        await using var model = new MainViewModel(new HistoryStore(), settings, new ClipQueueService(),
+            platform, platform, platform, platform, platform, text);
+        await model.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(10));
+        var changes = new List<string?>();
+        model.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+        foreach (var language in Enum.GetValues<UiLanguage>())
+        {
+            text.SetLanguage(language);
+            Assert.Equal(text["observe.empty"], model.EmptyMessage);
+            Assert.Equal(text["observe.pause"], App.ObservationMenuLabel(model, settings, text));
+            settings.CaptureImages = false;
+            Assert.Equal(text["observe.empty.text"], model.EmptyMessage);
+            settings.Privacy.Pause(TimeSpan.FromMinutes(15));
+            try
+            {
+                Assert.Equal(text["observe.resume"], App.ObservationMenuLabel(model, settings, text));
+                Assert.Equal(string.Format(text["observe.paused"], settings.Privacy.Until!.Value.LocalDateTime),
+                    model.EmptyMessage);
+                changes.Clear();
+                settings.PermissionClipboardRead = false;
+                Assert.Contains(nameof(model.EmptyMessage), changes);
+                Assert.Equal(text["observe.blocked.help"], model.EmptyMessage);
+                settings.ClipboardMonitoringEnabled = false;
+                Assert.Equal(text["observe.off.help"], model.EmptyMessage);
+                Assert.Contains(text["tray.settings"], App.ObservationMenuLabel(model, settings, text));
+                settings.PermissionClipboardRead = true;
+                Assert.Equal(text["observe.off.help"], model.EmptyMessage);
+                settings.ClipboardMonitoringEnabled = true;
+                Assert.Equal(text["observe.resume"], App.ObservationMenuLabel(model, settings, text));
+            }
+            finally
+            {
+                settings.Privacy.Resume();
+            }
+            settings.CaptureImages = true;
+        }
+    }
+
     /// <summary>Checks that queued cards and localization can outlive a disposed panel without notifying it.</summary>
     [Fact]
     public async Task DisposedPanelUnsubscribesFromItsSharedServices()

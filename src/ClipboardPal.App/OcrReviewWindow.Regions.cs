@@ -5,7 +5,7 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Keeps region selection and the editable draft in one review with one publication boundary.</summary>
-public partial class OcrReviewWindow
+internal partial class OcrReviewWindow
 {
     private bool _hasRegionDraft;
     private bool _escapeHeld;

@@ -31,6 +31,11 @@ internal sealed class HistoryDocument
     }
 
     private const int LatestEnvelopeVersion = 3;
+    private static readonly JsonDocumentOptions ReadOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip
+    };
     private static readonly StringComparer PropertyNames = StringComparer.OrdinalIgnoreCase;
     private static readonly HashSet<string> ItemPropertyNames = AppJson.HistoryItemType.Properties
         .Where(static property => property.Get is not null)
@@ -44,18 +49,26 @@ internal sealed class HistoryDocument
     public List<ClipItem> Items { get; } = [];
 
     /// <summary>
-    /// Reads an item array or a supported history envelope, keeping unknown properties for round-tripping
+    /// Reads a transcoded legacy history document, keeping unknown properties for round-tripping
     /// </summary>
     /// <param name="json">The stored history document</param>
     /// <returns>The loaded clips and the additional fields needed to rewrite their original structure</returns>
     public static HistoryDocument Parse(string json)
     {
-        using var document = JsonDocument.Parse(json, new JsonDocumentOptions
-        {
-            AllowTrailingCommas = true,
-            CommentHandling = JsonCommentHandling.Skip
-        });
-        var root = document.RootElement;
+        using var document = JsonDocument.Parse(json, ReadOptions);
+        return ReadRoot(document.RootElement);
+    }
+
+    /// <summary>Reads validated UTF-8 bytes directly and retains only copied extension fields.</summary>
+    public static HistoryDocument Parse(ReadOnlyMemory<byte> utf8Json)
+    {
+        using var document = JsonDocument.Parse(utf8Json, ReadOptions);
+        return ReadRoot(document.RootElement);
+    }
+
+    /// <summary>Reads an item array or a supported envelope and checks the clip types and identities.</summary>
+    private static HistoryDocument ReadRoot(JsonElement root)
+    {
         var history = new HistoryDocument();
         var isEnvelope = root.ValueKind == JsonValueKind.Object;
         if (isEnvelope)
@@ -75,10 +88,15 @@ internal sealed class HistoryDocument
             List<ExtraField>? extra = null;
             foreach (var property in element.EnumerateObject())
             {
-                if (PropertyNames.Equals(property.Name, nameof(ClipItem.Type)) && !IsKnownClipType(property.Value))
+                var name = property.Name;
+                if (PropertyNames.Equals(name, nameof(ClipItem.Type)) && !IsKnownClipType(property.Value))
+                {
                     throw new UnsupportedHistoryFormatException("History contains an unsupported clip type.");
-                if (!ItemPropertyNames.Contains(property.Name))
-                    (extra ??= []).Add(new ExtraField(property.Name, property.Value.Clone()));
+                }
+                if (!ItemPropertyNames.Contains(name))
+                {
+                    (extra ??= []).Add(new ExtraField(name, property.Value.Clone()));
+                }
             }
             var item = element.Deserialize(AppJson.HistoryItemType) ?? throw new JsonException("History contains an invalid clip.");
             if (!ids.Add(item.Id))

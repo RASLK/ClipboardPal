@@ -21,7 +21,7 @@ namespace ClipboardPal;
 /// On confirmation the host hides before the capture is taken.
 /// Selections use desktop points. The resulting image uses native-resolution pixels.
 /// </summary>
-public partial class ScreenshotOverlayWindow : UserControl
+internal partial class ScreenshotOverlayWindow : UserControl
 {
     private enum Grip
     {
@@ -88,6 +88,9 @@ public partial class ScreenshotOverlayWindow : UserControl
 
     /// <summary>Indicates that the overlay no longer accepts screenshot commands.</summary>
     public event Action? InteractionEnded;
+
+    /// <summary>Reports the first native show request, before any selection or retry, without claiming compositor timing.</summary>
+    internal Action? HostShown { get; init; }
 
     internal bool IsRecognizingText { get; private set; }
 
@@ -210,6 +213,7 @@ public partial class ScreenshotOverlayWindow : UserControl
             handler: Window_KeyUp,
             routes: RoutingStrategies.Tunnel,
             handledEventsToo: true);
+        DragHandle.PointerCaptureLost += (_, _) => _draggingToolbar = false;
 
         // Nested grids invalidate their ancestors on the next layout pass. Re-anchor using the final ink row height.
         Toolbar.SizeChanged += (_, _) =>
@@ -226,7 +230,7 @@ public partial class ScreenshotOverlayWindow : UserControl
             {
                 // The selected region stays fixed when the host changes size, including
                 // when the next sample reuses the already displayed bitmap.
-                if (_showingBurst)
+                if (IsCroppedFrame)
                 {
                     FrozenFrame.Margin = BurstFrameMargin;
                 }
@@ -276,13 +280,6 @@ public partial class ScreenshotOverlayWindow : UserControl
                     width: (int)screen.Width,
                     height: (int)screen.Height);
                 _screenCount = 1;
-                await PrepareFramesAsync();
-                if (_finished)
-                {
-                    return;
-                }
-                _macPanel = new MacOverlayPanel(this, frame, interactive: true);
-                _macPanel.Show();
             }
             else
             {
@@ -292,16 +289,48 @@ public partial class ScreenshotOverlayWindow : UserControl
                     return;
                 }
                 PrepareDesktopWindow(pointer);
-                await PrepareFramesAsync();
-                if (_finished)
+            }
+
+            var initial = PrepareFramesAsync();
+            try
+            {
+                // Attach and style the editor while the capture provider reads the unobstructed display.
+                // Nothing is ordered on-screen until the requested pixels are ready.
+                if (OperatingSystem.IsMacOS() && _macCaptureFrame is { } frame)
                 {
-                    return;
+                    _macPanel = new MacOverlayPanel(this, frame, interactive: true);
                 }
+                else
+                {
+                    _desktopWindow!.Content = this;
+                    _desktopWindow.ApplyTemplate();
+                    _desktopWindow.Presenter?.ApplyTemplate();
+                }
+            }
+            catch
+            {
+                // Drain the single in-flight read before releasing its owner. Preserve the host error.
+                _shutdown.Cancel();
+                await initial.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+            await initial;
+            if (_finished)
+            {
+                return;
+            }
+            if (OperatingSystem.IsMacOS() && _macPanel is not null)
+            {
+                _macPanel.Show();
+            }
+            else
+            {
                 _desktopWindow!.Show();
                 _desktopWindow.Activate();
                 Focus();
             }
 
+            HostShown?.Invoke();
             await _completion.Task;
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
@@ -377,8 +406,7 @@ public partial class ScreenshotOverlayWindow : UserControl
             ShowInTaskbar = false,
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
             Background = Brushes.Transparent,
-            Topmost = true,
-            Content = this
+            Topmost = true
         };
         var primary = window.Screens.Primary ?? window.Screens.All.FirstOrDefault();
         var screen = pointer is { } position
@@ -479,7 +507,7 @@ public partial class ScreenshotOverlayWindow : UserControl
             new Point(_selection.X, bottom), new Point(_selection.X, midY)
         };
 
-        var showHandles = _activeTool == ScreenshotTool.Select && !_showingBurst && _selectionConstraint?.IsFixed != true;
+        var showHandles = _activeTool == ScreenshotTool.Select && !IsCroppedFrame && _selectionConstraint?.IsFixed != true;
         for (var i = 0; i < _handles.Length; i++)
         {
             _handles[i].IsVisible = showHandles;
@@ -612,6 +640,7 @@ public partial class ScreenshotOverlayWindow : UserControl
         if (e.GetCurrentPoint(Surface).Properties.IsLeftButtonPressed && _gesturePointer is null)
         {
             _toolbarOffset = e.GetPosition(Surface) - Toolbar.Bounds.Position;
+            _draggingToolbar = true;
             e.Pointer.Capture(DragHandle);
             e.Handled = true;
         }
@@ -888,7 +917,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     {
         var point = e.GetCurrentPoint(Surface);
         if (_finished || _retryableSavePending || _gesturePointer is not null || !point.Properties.IsLeftButtonPressed ||
-            (_activeTool == ScreenshotTool.Select && (_showingBurst || !_frameChange.IsCompleted)) ||
+            (_activeTool == ScreenshotTool.Select && (IsCroppedFrame || !_frameChange.IsCompleted)) ||
             e.Source is Visual source && (source == Toolbar || Toolbar.IsVisualAncestorOf(source) ||
                                           source == CancelButton || CancelButton.IsVisualAncestorOf(source) ||
                                           source == LoupeToggle || LoupeToggle.IsVisualAncestorOf(source) ||
@@ -994,15 +1023,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         CopyTextLabel.Text = _l10n["shot.text"];
         CopyLabel.Text = _l10n["shot.image"];
         FileLabel.Text = _l10n["shot.file"];
-        DestinationHint.Text = _destination switch
-        {
-            null => _l10n["settings.capture.folder.ask"],
-            _ when string.IsNullOrWhiteSpace(_destination) => _l10n["settings.capture.folder.default"],
-            _ => _l10n["shot.tip.folder"]
-        };
+        DestinationHint.Text = DescribeFileDestination(_destination);
         SetCommandLabel(UndoButton, "shot.undo", OperatingSystem.IsMacOS() ? "⌘Z" : "Ctrl+Z");
         SetCommandLabel(RedoButton, "shot.redo", OperatingSystem.IsMacOS() ? "⌘⇧Z" : "Ctrl+Shift+Z");
-        SetCommandLabel(CopyButton, "shot.copy", "Esc");
+        CopyShortcutLabel.Text = OperatingSystem.IsMacOS() ? "Esc" : "Ctrl+C";
+        SetCommandLabel(CopyButton, "shot.copy", CopyShortcutLabel.Text);
         SetCommandLabel(CopyTextButton, "shot.copyText");
         SetCommandLabel(ReviewTextButton, "shot.ocr.review");
         SetCommandLabel(ReviewRegionsButton, "shot.ocr.zones.title");
@@ -1010,14 +1035,16 @@ public partial class ScreenshotOverlayWindow : UserControl
         SetCommandLabel(SaveButton, "viewer.save", OperatingSystem.IsMacOS() ? "⌘S" : "Ctrl+S");
         SetCommandLabel(ExportOptions, "shot.export.once");
         SetCommandLabel(RecordingOptions, "shot.options");
-        ModeLabel.Text = _l10n[_settings.ScreenshotTiming == ScreenshotTiming.Frozen ? "shot.frozen" : "shot.live"];
+        ModeLabel.Text = _l10n[_settings.ScreenshotTiming == ScreenshotTiming.Frozen ? "shot.atStart" : "shot.atSave"];
         GuideMode.Text = ModeLabel.Text;
+        LiveRecordingSource.Text = _l10n["shot.live"];
         SetCommandLabel(CancelButton, "shot.cancel");
         InkLabel.Text = _l10n["shot.color"];
         StrokeLabel.Text = _l10n["shot.width"];
         AutomationProperties.SetName(WidthSlider, StrokeLabel.Text);
+        var copyHelp = _l10n["shot.tip.picture"];
         AutomationProperties.SetHelpText(CopyButton,
-            _l10n[_settings.ScreenshotEscSavesOcrText ? "shot.tip.esc" : "shot.tip.picture"]);
+            _settings.ScreenshotEscSavesOcrText ? $"{copyHelp} · {_l10n["shot.tip.esc"]}" : copyHelp);
         AutomationProperties.SetHelpText(CopyTextButton, _l10n["shot.tip.text"]);
         AutomationProperties.SetHelpText(SaveButton, DestinationHint.Text);
         AutomationProperties.SetHelpText(ExportOptions, _l10n["shot.tip.export"]);
@@ -1210,7 +1237,7 @@ public partial class ScreenshotOverlayWindow : UserControl
     {
         var type = _activeTool switch
         {
-            ScreenshotTool.Select when !_showingBurst => HitTestCursor(HitTest(position)),
+            ScreenshotTool.Select when !IsCroppedFrame => HitTestCursor(HitTest(position)),
             ScreenshotTool.EditObjects when HitMark(position) is not null => StandardCursorType.SizeAll,
             not (ScreenshotTool.Select or ScreenshotTool.EditObjects) when _selection.Contains(position) => StandardCursorType.Cross,
             _ => StandardCursorType.Arrow
@@ -1267,7 +1294,7 @@ public partial class ScreenshotOverlayWindow : UserControl
         MarkupHint.IsVisible = !InkControls.IsVisible;
         DeleteMarkButton.IsVisible = _activeTool == ScreenshotTool.EditObjects;
         StrokeControls.IsVisible = _activeTool != ScreenshotTool.Number;
-        PrecisionButton.IsEnabled = _activeTool == ScreenshotTool.Select && !_showingBurst;
+        PrecisionButton.IsEnabled = _activeTool == ScreenshotTool.Select && !IsCroppedFrame;
     }
 
     /// <summary>Keep controls available while removing redundant labels on narrow displays.</summary>
@@ -1352,19 +1379,24 @@ public partial class ScreenshotOverlayWindow : UserControl
     // Keep the latch across activation changes. Losing a release can require one extra press,
     // whereas treating a held repeat as a fresh confirmation could replace another app's clipboard.
     private bool _escapeHeld;
+    private bool _copyHeld;
 
-    /// <summary>Separate dismissal of an editor layer from the next physical Escape that could publish a still.</summary>
+    /// <summary>Do not turn an auto-repeat into an unintended clipboard write when a gesture or menu ends.</summary>
     /// <param name="sender">Control delivering the routed key event</param>
-    /// <param name="e">Key release used to clear the Escape latch</param>
+    /// <param name="e">Key release used to clear the matching shortcut latch</param>
     private void Window_KeyUp(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
         {
             _escapeHeld = false;
         }
+        else if (e.Key == Key.C)
+        {
+            _copyHeld = false;
+        }
     }
 
-    /// <summary>Handles Escape and platform undo shortcuts before child controls consume them.</summary>
+    /// <summary>Handles Escape and capture shortcuts while preserving input owned by child controls.</summary>
     /// <param name="sender">Control delivering the routed key event</param>
     /// <param name="e">Key press and modifiers used to select an editor shortcut</param>
     private async void Window_KeyDown(object? sender, KeyEventArgs e)
@@ -1378,6 +1410,17 @@ public partial class ScreenshotOverlayWindow : UserControl
                 await HandleEscapeAsync();
             }
             return;
+        }
+
+        // Observe the press before checking the gesture or flyout. Its repeat can arrive
+        // after that control has closed, while the same physical key is still held.
+        if (e.Key == Key.C)
+        {
+            if (_copyHeld)
+            {
+                return;
+            }
+            _copyHeld = true;
         }
 
         if (_strip is not null || PrecisionButton.Flyout?.IsOpen == true)
@@ -1420,6 +1463,11 @@ public partial class ScreenshotOverlayWindow : UserControl
         {
             e.Handled = true;
             RedoAnnotation();
+        }
+        else if (e.Key == Key.C && !shift && CanCopySelection(e.Source))
+        {
+            e.Handled = true;
+            await ConfirmAsync(ConfirmAction.Image);
         }
     }
 
@@ -1550,7 +1598,7 @@ public partial class ScreenshotOverlayWindow : UserControl
             return;
         }
         DismissHint();
-        if (action is ConfirmAction.File or ConfirmAction.FileAs)
+        if (action is ConfirmAction.File or ConfirmAction.FileAs or ConfirmAction.Text or ConfirmAction.ReviewText)
         {
             await TryStillExportAsync(action);
             return;

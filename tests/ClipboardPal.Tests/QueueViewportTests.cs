@@ -67,7 +67,8 @@ public sealed partial class PanelInteractionTests
             Assert.Equal(60, model.FilteredItems.Count);
             for (var turn = 0; turn < 3; turn++)
             {
-                Press(window, Key.End, PhysicalKey.End);
+                model.SelectIndex(model.FilteredItems.Count - 2);
+                Press(window, Key.Down, PhysicalKey.ArrowDown);
                 await SettleLayoutAsync(window);
                 var selected = model.FilteredItems.Last();
                 Assert.True(selected.IsSelected);

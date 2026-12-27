@@ -13,7 +13,7 @@ using ClipboardPal.Platform;
 namespace ClipboardPal;
 
 /// <summary>Shows one private OCR draft and retains it until a confirmed copy succeeds or the review closes.</summary>
-public partial class OcrReviewWindow : Window
+internal partial class OcrReviewWindow : Window
 {
     private static readonly FontFamily Monospace = new("Cascadia Mono, Menlo, DejaVu Sans Mono, Liberation Mono, Courier New");
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -64,7 +64,11 @@ public partial class OcrReviewWindow : Window
         RegionPreview.Source = preview;
         OriginalText.Text = Editor.Text = draft.OriginalText;
         UpdateDraftControls();
-        Deactivated += (_, _) => _escapeHeld = false;
+        Deactivated += (_, _) =>
+        {
+            _escapeHeld = false;
+            RegionsView?.ReleaseRegionTextKey();
+        };
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, Window_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
@@ -265,6 +269,11 @@ public partial class OcrReviewWindow : Window
     {
         if (e.Key == Key.Escape)
         {
+            if (!_escapeHeld && RegionsHost.IsVisible && RegionsView?.IsRegionTextComposing == true)
+            {
+                _escapeHeld = true;
+                return;
+            }
             e.Handled = true;
             if (_escapeHeld || !CancelButton.IsEnabled)
             {

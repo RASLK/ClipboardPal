@@ -2,26 +2,44 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private bool _retryableSavePending;
     private CancellationTokenSource? _stillExportCancellation;
 
-    /// <summary>Keeps the active editor and its original frame until a still export is committed.</summary>
-    /// <param name="action">Still export command selecting the default destination or a one-off file path</param>
+    /// <summary>The native host can distinguish denied screen access from other acquisition failures.</summary>
+    internal Func<string> CaptureErrorKey { get; init; } = static () => "screenshot.error.capture";
+
+    /// <summary>Releases the global Escape binding while another window or OCR owns keyboard input.</summary>
+    internal event Action<bool>? RecognitionVisibilityChanged;
+
+    /// <summary>Keeps a captured still private until its export or text action finishes.</summary>
+    /// <param name="action">Retryable file or whole-selection text command</param>
     private async Task TryStillExportAsync(ConfirmAction action)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         _retryableSavePending = true;
         _stillExportCancellation = cancellation;
-        var status = "shot.editor.save.cancelled";
+        (CaptureArea Area, byte[] Pixels)? pending = null;
+        IsRecognizingText = action is ConfirmAction.Text or ConfirmAction.ReviewText;
+        var status = IsRecognizingText ? "shot.retry.text" : "shot.editor.save.cancelled";
         try
         {
-            if (await CaptureSelectionAsync(
+            if (IsRecognizingText)
+            {
+                RecognitionVisibilityChanged?.Invoke(true);
+            }
+            var disposition = await CaptureSelectionAsync(
                 action: action,
                 recognizeText: false,
                 prepareRecording: false,
-                token: cancellation.Token) && !_finished)
+                token: cancellation.Token,
+                retain: (area, pixels) => pending = (area, pixels));
+            if (disposition == CaptureDisposition.ClipboardUnconfirmed)
+            {
+                status = "shot.copy.unconfirmed";
+            }
+            else if (disposition == CaptureDisposition.Completed && !_finished)
             {
                 RememberConfirmedSelection();
                 _finished = true;
@@ -42,10 +60,35 @@ public partial class ScreenshotOverlayWindow
         }
         catch (Exception)
         {
-            status = "screenshot.error.file";
+            status = pending is null && _frozen is null ? CaptureErrorKey()
+                : IsRecognizingText ? "shot.retry.text" : "screenshot.error.file";
         }
         finally
         {
+            if (!_finished && !_shutdown.IsCancellationRequested && pending is { } crop)
+            {
+                try
+                {
+                    await DisplayFrameAsync(FreezeNow, crop.Pixels, _l10n["shot.still"], retainedCrop: crop.Area);
+                }
+                catch (CaptureDisplayChangedException)
+                {
+                    AbortChangedDisplay();
+                }
+                catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+                {
+                    // Shutdown still joins the pending decoder before tearing down the host.
+                }
+                catch (Exception)
+                {
+                    // A preview failure must never turn a retry into a fresh desktop read.
+                    _frozen = crop.Pixels;
+                    MarkSource(FreezeNow, _l10n["shot.still"], crop.Area);
+                    status = "shot.retry.preview";
+                }
+            }
+            var wasRecognizing = IsRecognizingText;
+            IsRecognizingText = false;
             _retryableSavePending = false;
             _stillExportCancellation = null;
             if (_finished || _shutdown.IsCancellationRequested)
@@ -56,6 +99,10 @@ public partial class ScreenshotOverlayWindow
             {
                 _feedbackSuspension ??= _feedback.SuspendForCapture();
                 RestoreCaptureHost();
+                if (wasRecognizing)
+                {
+                    RecognitionVisibilityChanged?.Invoke(false);
+                }
                 GoalStatus.Text = _l10n[status];
                 GoalStatus.IsVisible = true;
             }

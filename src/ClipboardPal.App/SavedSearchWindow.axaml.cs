@@ -11,7 +11,7 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Shows, saves and removes named search conditions without accessing clipboard contents.</summary>
-public partial class SavedSearchWindow : Window
+internal partial class SavedSearchWindow : Window
 {
     private readonly SavedSearchCriteria _current;
     private readonly ILocalizationService _l10n;

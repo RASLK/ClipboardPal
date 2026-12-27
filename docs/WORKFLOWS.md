@@ -41,6 +41,19 @@ The local changes below have consumer tests. See [the dated results and limitati
 
 ## Panel regression paths
 
+See the [ten panel and capture goals](PANEL-GOALS.ru.md) and [measured limits](QUALITY.ru.md). These are checks on the current working tree. A packaged macOS application has a separate startup path. Do not launch an app bundle, even with a temporary profile, during another person's desktop session. A background launch can change the active application through the Dock. Use the headless test assembly for regression and media fixtures.
+
+- Run `PanelActionBar`, `PanelCommands` and `ClipContent`. Hold Space, tab to a new button and release with and without a pointer press. Try a repeated Enter, a modified Enter and queue followed by arrows. Only the intended clip and action may be published.
+- Run `ThemeGallery`, `ThemeArtwork`, `PanelMotion` and `SettingsInteraction`. Check the narrowest settings window in all six languages. Verify the System split tile, static thumbnails, selected indicator, reduced motion and timer shutdown.
+- Run `CaptureClarity`, `OcrRegionEditing`, `CaptureWorkflow`, `RecordingPreparation` and `BurstMp4Integration`. Cover an incomplete drag, a held copy shortcut, a text input and the inactive macOS host. Confirm reordering and cancellation leave the clipboard untouched.
+- Run `HistorySafety`, `Thumbnail` and `WarmSearchAndClearMeasurement`. Cover invalid bytes, old encodings, cancellation while waiting for the decoder, extreme aspect ratios and page updates re-entered by notification handlers.
+
+Use one separate empty directory per enabled output. Set `CLIPBOARDPAL_THEME_SHEET_DIR` for `RenderPanelThemeArtDocumentation` to compare all twelve gallery tiles with the matching panel artwork. The panel fixture writes the GIF directly. For the capture GIF use the four `EditorGoalsRenderTheSameSyntheticFrame` PNGs in Screenshot, Markup, Text and Recording order with a two-second delay per frame. The fixtures use generated data only.
+
+Run [PanelMotion](../tests/ClipboardPal.Tests/PanelMotionRenderTests.cs) and [SettingsInteractionTests](../tests/ClipboardPal.Tests/SettingsInteractionTests.cs) for the selection, queue, preview and settings transitions. The tests sample rendered pixels during the transition and check input targets, scroll boundaries and reduced motion. For a clean XAML check, run `dotnet build src/ClipboardPal.App -t:Rebuild -warnaserror:AVLN3001`.
+
+To reproduce the guide, set `CLIPBOARDPAL_PANEL_EFFECTS_DIR` to an empty directory for `PanelEffectsDocumentationFrames`. Set `CLIPBOARDPAL_WORKFLOW_CAPTURE_DIR` to a separate empty directory for `RenderAppearanceCollectionDocumentation`. The first fixture steps the panel interaction clock. The second records the settings window with its own timers and saves the measured intervals between frames. Both use synthetic profiles. For the still panel views and the Russian queue and selection examples, point `CLIPBOARDPAL_PANEL_CAPTURE_DIR` at another empty directory and run `CapturePanelDocumentation`. Check the selected header dot, the entire card outline during navigation and the plus-to-check transition after queueing.
+
 | Scenario | Automated evidence | Remaining check |
 | --- | --- | --- |
 | One clip belongs to the main queue and two named queues. Switch queues during a search or a pending paste. Only a posted event may advance the original list when enabled. | [Panel commands and conflicts](../tests/ClipboardPal.Tests/NamedQueuePanelTests.cs), [pending dispatch](../tests/ClipboardPal.Tests/NamedQueueHandoffTests.cs), [scope changes](../tests/ClipboardPal.Tests/NamedQueueScopeTests.cs) | Repeat with an isolated native destination. Check focus changes between the last platform check and dispatch. |
@@ -97,6 +110,18 @@ For an isolated measurement, set `CLIPBOARDPAL_COMPARE_SAMPLE_DIR` to a new empt
 
 Run `Burst` and `CaptureWorkflow` tests plus live recording regressions. Use trusted local FFmpeg and ffprobe binaries with the existing opt-in variables. For generated documentation, point `CLIPBOARDPAL_WORKFLOW_CAPTURE_DIR` at a fresh empty directory and run `RenderBurstStripDocumentation`. For isolated Release timing, give `OptionalRetinaBurstSampleMetrics` a new `CLIPBOARDPAL_BURST_SAMPLE_DIR`. The output `frame-burst.csv` measures stop through availability of compressed frames in memory, before the editor paints.
 
+## Recovering an interrupted operation
+
+- Change the synthetic live display between attempts. Fail a write, cancel a picker and let OCR return no text. Retry before touching the source selector. Compare pixels, masks, display read counts and clipboard revisions. Select **At confirmation** to request a fresh read. Check that reviewing a draft, cancelling the session and dismissing a picker have distinct outcomes.
+- Complete a recording, fail a write after consuming a prefix, cancel the next picker, then choose a local destination. Verify the entire file, exactly one encoder run, one success signal and no remaining temporary file. Test window close, explicit discard and app shutdown separately. Change displays during a read and again after the last accepted sample. Only the former invalidates that sample.
+- Press on a card body and release on a nested action. Immediately click the original point. Expect one paste. Change the search, target, queue and clipboard revision during separate gestures. Verify that a stale gesture never dispatches, dequeues or recommends pasting an unrelated clipboard value.
+- Pause and resume while the panel is hidden. Verify the exported tray item after expiration and after disabling clipboard access, including on platforms without menu-open notifications. Preview a shorter retention period, pin an affected card, then apply. A stale selection needs another review. Repeat with an unavailable writer and after relaunch.
+- Run the corresponding tests with the filter below. Use a separate idle desktop to exercise the actual system picker, focus, global shortcuts, display changes and permission prompts.
+
+```sh
+dotnet test ClipboardPal.sln -c Release -m:1 --filter 'FullyQualifiedName~CaptureWorkflowTests|FullyQualifiedName~RecordingRecovery|FullyQualifiedName~Mp4CaptureUiTests|FullyQualifiedName~PanelIntent|FullyQualifiedName~ManualPaste|FullyQualifiedName~RetentionPreview|FullyQualifiedName~ClipboardPrivacy|FullyQualifiedName~ThumbnailPressure'
+```
+
 ## Recording a live selection
 
 1. Select **Record** and check the format, frame rate, duration and destination. The source remains the live selection with its marks, including when a frozen still is displayed. The rate and format persist. The usual folder remains available after using the one-off destination picker.
@@ -124,8 +149,8 @@ A local export is committed after the complete file has been written to a stagin
 ## Verification gates
 
 - For each slice run focused regression tests including negative paths, then Debug and Release for shared changes. Check tracked and new files, localization, accessibility, disposal and an independent review of risky changes. Keep actual results and platform gaps distinct.
-- Measure p95 from the initiating event through the first visible frame. Targets are 100 ms for a warm panel and 100 ms for a search over 10,000 clips. Check adjacent visible selection within a display frame. Record hardware, sample size, cold start and missed frames.
-- Run 10,000 panel cycles and a separate 72-hour soak with bounded synthetic data in an isolated session. Track process and child memory, decoded surfaces, open windows, file handles and idle CPU. Require no intercepted hidden clicks, wrong-window pastes, lost acknowledged saves or orphaned workers.
+- Measure p95 from the initiating event through the first visible frame. Targets are 50 ms for a warm panel and 100 ms for search, clear and re-entry over 10,000 clips. Capture feedback has a 100 ms target. Check adjacent visible selection within a display frame. Record hardware, sample size, cold start and missed frames.
+- Run 10,000 panel cycles with synthetic data. Track process and child memory, decoded surfaces, open windows, file handles and idle CPU where available. Require no intercepted hidden clicks, wrong-window pastes, lost acknowledged saves or orphaned workers. Multi-day observation is outside this acceptance run.
 - Use synthetic fixtures only. Native keyboard, clipboard, screen, microphone, system authentication and installer tests need an isolated machine or a coordinated session. Test app launch and terminal launch separately. Keep release workflows unchanged.
 
 ### Repeating the panel measurements
@@ -133,6 +158,10 @@ A local export is committed after the complete file has been written to a stagin
 Run the Release suite first to compile the current sources. From the repository root, run these separately on a quiet machine with the dependencies already restored. Each invocation writes aggregate timings to its own fresh temporary directory. Capture paths and test inputs are synthetic. The commands do not start a desktop instance.
 
 ```sh
+motion="$(mktemp -d)"
+efficiency="$(mktemp -d)"
+CLIPBOARDPAL_MOTION_SAMPLE_DIR="$motion" DOTNET_PROCESSOR_COUNT=2 dotnet test ClipboardPal.sln -m:1 --no-build -c Release --filter 'FullyQualifiedName~PanelMotionDrawingAllocationSample'
+CLIPBOARDPAL_SEARCH_EFFICIENCY_DIR="$efficiency" DOTNET_PROCESSOR_COUNT=2 dotnet test ClipboardPal.sln -m:1 --no-build -c Release --filter 'FullyQualifiedName~WarmSearchAndClearMeasurement'
 samples="$(mktemp -d)"
 history="$(mktemp -d)"
 CLIPBOARDPAL_HISTORY_SAMPLE_DIR="$history" DOTNET_PROCESSOR_COUNT=2 nice -n 10 dotnet test ClipboardPal.sln -m:1 --no-build -c Release --filter 'FullyQualifiedName~HistoryUndoBulkMeasurement'
@@ -145,11 +174,61 @@ overscan="$(mktemp -d)"
 CLIPBOARDPAL_OVERSCAN_DIR="$overscan" DOTNET_PROCESSOR_COUNT=2 nice -n 10 dotnet test ClipboardPal.sln -m:1 --no-build -c Release --filter 'FullyQualifiedName~PanelOverscanKeepsResultsAndScrollTargetsStable'
 ```
 
-The fourth run writes 100 alternating pairs to `overscan.csv`. Confirm that the realized container counts differ after warming the viewport. Compare median and p95 for clearing search and reaching the last card. The test checks the result order, both scroll targets and focus after each change.
+The overscan run writes 100 alternating pairs to `overscan.csv`. Compare the previous cache length of 0.10 with the configured 0.03 in both orders. Confirm that the realized container counts differ after warming the viewport. Compare median and p95 for clearing search and reaching the last card. The test checks the result order, both scroll targets and focus after each change.
 
-Check the test totals and the CSV sample counts. The first run should contain 400 highlight rows, 400 recovery rows, 1,200 stage rows and 200 clear samples per adapter. The frame measurement ends when the forced headless capture returns. The recovery file distinguishes template reuse with the same clip from rebinding to a different clip. Timing observers record aggregate thread pool and GC counters only when enabled by the fixture. The second should report 10,000 openings and 100 searches. The third should list 100 observations per scenario and preference. A regular unit run uses smaller fixtures. Compare the same hardware, input method and history shape. Record both p95 and the worst observed frame.
+Check the test totals and the CSV sample counts. The search run should contain 400 highlight rows, 400 recovery rows, 1,200 stage rows and 200 clear samples per adapter. The frame measurement ends when the forced headless capture returns. The recovery file distinguishes template reuse with the same clip from rebinding to a different clip. Timing observers record aggregate thread pool and GC counters only when enabled by the fixture. The second should report 10,000 openings and 100 searches. The third should list 100 observations per scenario and preference. A regular unit run uses smaller fixtures. Compare the same hardware, input method and history shape. Record both p95 and the worst observed frame.
 
 To isolate the worker queue, run only `PanelSearchTimingSeparatesInputAndRendering` in a fresh directory with `DOTNET_PROCESSOR_COUNT=2`. Repeat with the same processor count and `-p:ThreadPoolMinThreads=8`, allowing the Release build to regenerate its runtime configuration. Rebuild once more without the property and repeat the original condition. Keep all processor and worker overrides confined to the experiment. Inspect the generated runtime settings and verify the final run uses the defaults.
+
+### Measuring the first capture frame
+
+```sh
+capture="$(mktemp -d)"
+CLIPBOARDPAL_CAPTURE_SAMPLE_DIR="$capture" DOTNET_PROCESSOR_COUNT=2 dotnet test ClipboardPal.sln -m:1 --no-build -c Release --filter 'FullyQualifiedName~CaptureShowsOneHostAndRenders'
+```
+
+Check 100 alternating Live/Frozen pairs in each of `capture.csv` and `capture-worker.csv`. The first series retains the original synchronous synthetic PNG encoder. The second runs that same encoder on the bounded desktop worker. Each opening encodes a new full-size image. Neither series reads the real screen. The test checks a center pixel of the initial Skia frame, selects the full display, verifies Copy is available and checks that the provider was called once.
+
+`frame_ms` runs from editor construction through the first rendered frame. `source_ms` measures acquisition up to the provider result, including any desktop crop. `host_ms` ends at the show request. The hidden host can be prepared during acquisition, so these durations overlap. `selection_ms` is an independent observation from the full-screen click to the next rendered frame. Native shortcut delivery, AppKit, the display provider and compositor require a dedicated desktop check. The local diagnostic stages `CaptureInitialRead` and `CaptureHostShown` distinguish acquisition and presentation requests.
+
+### Checking interaction budgets
+
+Use the directories generated above for a single build. The [budget check](../benchmarks/interaction.py) validates 11 memory checkpoints, the 10,000-opening summary, the 100-search summary, 1,200 routed and keyboard events and 400 editor openings on the same display size. It uses nearest-rank p95 for the raw frame samples. The 14 targets include the original 12 and two worker captures. A historical report without the selection column can still be checked against its 12 targets. The command returns 0 if all headless targets pass, 1 if any target is missed and 2 for missing or invalid data. Run it on an idle machine before comparing branches.
+
+```sh
+python3 -B benchmarks/test_interaction.py
+python3 -B benchmarks/interaction.py "$cycles" "$samples" "$capture"
+```
+
+### First frame of the macOS selection panel
+
+Run `dotnet run --file tests/macos/OverlayFirstFrame.cs -c Release` on macOS. This [standalone regression](../tests/macos/OverlayFirstFrame.cs) uses AppKit on the main thread and software rendering. It lets the native event loop run while the overlay is hidden, as it would during a slow initial capture. The test reads the alpha of a corner pixel from its own layer before and after setting a crop. Both shades must appear without ordering the panel or making it key. The test uses no screen pixels, clipboard, hotkeys or desktop lifetime. It runs separately from the headless suite in CI. Visible presentation, real pointer delivery and focus across apps still require an isolated desktop.
+
+### Unattended macOS focus test
+
+The CI check below builds a separate program without AppKit. It exercises the observation loop against a virtual clock and synthetic window checks. A successful simulation verifies the schedule and failure handling only. It never opens a window, runs ClipboardPal or performs the 72-hour observation.
+
+```sh
+checks="$(mktemp -d)"
+swiftc -warnings-as-errors -D SOAK_MONITOR_TESTS tests/macos/HiddenPanel.swift -o "$checks/soak-monitor-tests"
+"$checks/soak-monitor-tests"
+```
+
+The short native test below needs a dedicated, idle and unlocked Mac with Accessibility permission for the fixture. The command activates its own windows. Use a self-contained executable or an apphost with the runtime installed in the standard location.
+
+```sh
+fixture="$(mktemp -d)"
+swiftc -warnings-as-errors "$PWD/tests/macos/HiddenPanel.swift" -o "$fixture/HiddenPanel"
+"$fixture/HiddenPanel" "$PWD/src/ClipboardPal.App/bin/Release/net10.0/ClipboardPal"
+```
+
+#### Optional long observation
+
+The long mode is disabled by default and excluded from current acceptance. It requires separate authorization and both `--soak-72h` and `--isolated-session`. Keep the [synthetic profile](../tests/macos/HiddenPanelSoak.settings.json) beside the Swift source. Compiling with the absolute path lets the runner find it from another working directory. [The profile test](../tests/ClipboardPal.Tests/HiddenPanelSoakProfileTests.cs) opens a private copy through the production loader and checks that monitoring, screen capture shortcuts and the panel shortcut are inactive. The app still starts its native input hook. The explicit isolation flag does not create an isolated desktop.
+
+The long run opens and hides the panel every minute in a single child. It observes foreground changes from startup and checks 21 hit-test destinations in the bottom band during idle seconds, after dismissal and at the final sample. Brief nonactivating obstructions between samples can escape detection. Sleep, losing the session, a missed interval, premature exit or a foreign activation invalidates the run. Require 4,320 cycles and the full 72 hours. A quit taking five seconds or more is inconclusive because the app watchdog can return zero. The runner still allows up to 50 seconds for shutdown and fails on forced termination or unsuccessful profile cleanup.
+
+Inspect the first, last and peak resident bytes, cumulative CPU time, window count and file descriptors. Treat unavailable samples as missing measurements. The counters cover the main child process only. Separately exercise OCR workers, decoded images, actual clipboard delivery and recording on synthetic content.
 
 ## Release acceptance for 2.1
 

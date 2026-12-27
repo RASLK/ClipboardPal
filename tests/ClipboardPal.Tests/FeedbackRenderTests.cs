@@ -212,6 +212,12 @@ public sealed class FeedbackRenderTests
             var first = bitmap.Pixels;
             canvas.Clear();
             ThemeIllustration.Draw(canvas, bitmap.Width, bitmap.Height, theme, placement, 1.2f);
+            if (placement == ScenePlacement.GalleryTile)
+            {
+                Assert.Contains(first, color => color.Alpha != 0);
+                Assert.True(first.AsSpan().SequenceEqual(bitmap.Pixels));
+                continue;
+            }
             Assert.True(first.Zip(bitmap.Pixels).Count(pair => pair.First != pair.Second) > 20,
                 $"Expected a moving {theme} {placement}.");
             canvas.Clear();

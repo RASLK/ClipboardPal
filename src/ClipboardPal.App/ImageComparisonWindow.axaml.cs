@@ -9,7 +9,7 @@ using ClipboardPal.Core.Abstractions;
 namespace ClipboardPal;
 
 /// <summary>Shows two local images in selection order with a shared viewport and exact pixel results.</summary>
-public partial class ImageComparisonWindow : Window
+internal partial class ImageComparisonWindow : Window
 {
     private static readonly TimeSpan LoadDeadline = TimeSpan.FromSeconds(30);
     private const double ZoomStep = 1.25;

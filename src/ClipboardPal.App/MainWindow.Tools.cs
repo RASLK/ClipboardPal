@@ -13,7 +13,7 @@ using ClipboardPal.Core.ViewModels;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private readonly List<ClipItem> _combined = [];
     private IDisposable? _pauseTimer;
@@ -32,6 +32,10 @@ public partial class MainWindow
     /// <param name="e">Property name identifying the changed search or space state</param>
     private void PanelStateChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (IsPanelOnScreen && e.PropertyName == nameof(MainViewModel.ObservationBlockKey))
+        {
+            UpdatePauseState();
+        }
         if (e.PropertyName is nameof(MainViewModel.SearchText) or nameof(MainViewModel.HasFilters) or
             nameof(MainViewModel.UseRegex) or nameof(MainViewModel.Space) or nameof(MainViewModel.ActiveCollection) ||
             e.PropertyName == nameof(MainViewModel.NamedQueueId) && _viewModel.IsQueueSpace)
@@ -76,6 +80,11 @@ public partial class MainWindow
             nameof(MainViewModel.NamedQueue) or nameof(MainViewModel.NamedQueueBusy) or nameof(MainViewModel.NamedQueueNeedsReload))
         {
             SchedulePaletteRefresh();
+            RefreshActionBar();
+        }
+        else if (e.PropertyName == nameof(MainViewModel.HasToast))
+        {
+            RefreshActionBar();
         }
     }
 
@@ -285,7 +294,8 @@ public partial class MainWindow
         var card = new MenuItem { Header = _l10n["panel.menu.card"], Icon = MenuGlyph(GlyphRole.Options) };
         MenuItem? palette = null;
         var directActions = new List<MenuItem>();
-        var item = _viewModel.SelectedOrFirst();
+        var target = CurrentCommandTarget();
+        var item = target.Item;
         // Keep the entire first level reachable in a default-height dock. The palette and keys use the same commands.
         foreach (var shortcut in PanelShortcuts)
         {
@@ -316,6 +326,10 @@ public partial class MainWindow
                     Volatile.Write(ref _suppressDismissUntil, Environment.TickCount64 + 600);
                 }
                 menu.Hide();
+                if (CommandUsesSelection(shortcut.Command) && target != CurrentCommandTarget())
+                {
+                    return;
+                }
                 await ExecutePanelCommandAsync(shortcut.Command, item);
             });
             if (shortcut.Command == PanelCommand.PasteFields)
@@ -374,7 +388,15 @@ public partial class MainWindow
             menu.Items.Add(card);
         }
         menu.Items.Add(new Separator());
-        if (_settings.Privacy.IsPaused)
+        if (_viewModel.ObservationBlockKey is { } blocked)
+        {
+            AddChoice(menu, _l10n[blocked] + " · " + _l10n["tray.settings"], () =>
+            {
+                HidePanel();
+                _openSettings();
+            }, icon: GlyphRole.Privacy);
+        }
+        else if (_settings.Privacy.IsPaused)
         {
             AddChoice(
                 menu: menu,
@@ -482,8 +504,9 @@ public partial class MainWindow
     /// </summary>
     internal void TogglePause()
     {
-        if (!_settings.ClipboardMonitoringEnabled)
+        if (_viewModel.ObservationBlockKey is not null)
         {
+            _openSettings();
             return;
         }
         PauseFor(_settings.Privacy.IsPaused ? 0 : 15);
@@ -515,10 +538,16 @@ public partial class MainWindow
     {
         _pauseTimer?.Dispose();
         _pauseTimer = null;
+        _viewModel.RefreshObservationMessage();
+        var blocked = _viewModel.ObservationBlockKey;
         var until = _settings.Privacy.Until;
-        OptionsButton.Classes.Set("active", until.HasValue);
-        PauseIndicator.IsVisible = until.HasValue;
-        if (until.HasValue)
+        OptionsButton.Classes.Set("active", blocked is not null || until.HasValue);
+        PauseIndicator.IsVisible = blocked is not null || until.HasValue;
+        if (blocked is not null)
+        {
+            PauseIndicator.Text = _l10n[blocked];
+        }
+        else if (until.HasValue)
         {
             PauseIndicator.Text = string.Format(_l10n["privacy.until"], until.Value.LocalDateTime);
             var remaining = until.Value - DateTimeOffset.UtcNow;
@@ -605,6 +634,8 @@ public partial class MainWindow
     /// </summary>
     private void UpdateCombination()
     {
+        _markRevision++;
+        RefreshActionBar();
         MarkedCount.IsVisible = _combined.Count != 0;
         MarkedCount.Text = _combined.Count.ToString();
         TextToolsButton.Classes.Set("active", _combined.Count != 0);

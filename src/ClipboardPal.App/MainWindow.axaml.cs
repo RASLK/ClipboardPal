@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ClipboardPal.Core.Abstractions;
 using ClipboardPal.Core.Models;
 using ClipboardPal.Core.Services;
@@ -18,7 +19,7 @@ using SkiaSharp;
 
 namespace ClipboardPal;
 
-public partial class MainWindow : Window
+internal partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly AppSettings _settings;
@@ -74,6 +75,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = viewModel;
         InitializePanelMotion();
+        InitializeActionBar();
         InitializeFieldPaste();
         _l10n.LanguageChanged += UpdateCombinationCaption;
         UpdateCombinationCaption();
@@ -83,10 +85,11 @@ public partial class MainWindow : Window
         _settings.PropertyChanged += MotionPreferenceChanged;
         _settings.PropertyChanged += PanelViewModeChanged;
         ActualThemeVariantChanged += RefreshHeaderArtwork;
+        HeaderArtSlot.SizeChanged += RefreshHeaderArtwork;
+        PanelBrand.SizeChanged += RefreshHeaderArtwork;
         SizeChanged += PanelSizeChanged;
 
         ConfigureMotion();
-        PanelBorder.RenderTransform = DockEntryOffset(_settings.PanelDock);
         viewModel.PasteRequested += OnPasteRequested;
         Opacity = 0;
         ShowActivated = false;
@@ -273,6 +276,9 @@ public partial class MainWindow : Window
         _clipActions.Cancel();
         if (!IsPanelOnScreen)
         {
+            // The dock may have changed since dismissal. Set the entry position while
+            // transitions are disabled and the window still cannot receive input.
+            PanelBorder.RenderTransform = DockEntryOffset(_settings.PanelDock);
             AdvancePanelGeneration();
             _panelActivationPending = true;
             _pasteTarget?.Dispose();
@@ -283,13 +289,13 @@ public partial class MainWindow : Window
             _heldEnterKeys.Clear();
             _editingSearch = false;
             _heldPanelShortcuts.Clear();
+            _rejectedFirstPress = null;
             _lastActivated = null;
             _deferredSingleClick = null;
         }
 
         _panelShown = true;
         PaletteShortcutLabel.Text = FormatPanelGesture(Key.K, KeyModifiers.Control, "K");
-        PaletteShortcutHint.IsVisible = !string.IsNullOrEmpty(PaletteShortcutLabel.Text);
         Topmost = _settings.KeepWindowOnTop;
 
         ConfigureMotion();
@@ -375,6 +381,7 @@ public partial class MainWindow : Window
             string.Format(_viewModel.Loc["hint.panel"], _settings.Hotkey.ModifiersLabel()));
         PreparePanelSearch();
         ResumeFieldPaste();
+        RefreshActionBar();
 
         // Prevent tray-click / focus races from instantly dismissing the panel.
         Volatile.Write(ref _suppressDismissUntil, Environment.TickCount64 + 600);
@@ -479,12 +486,12 @@ public partial class MainWindow : Window
         }
         else
         {
-            PanelBorder.Transitions ??= new Avalonia.Animation.Transitions
+            PanelBorder.Transitions = new Avalonia.Animation.Transitions
             {
                 new Avalonia.Animation.TransformOperationsTransition
                 {
                     Property = Border.RenderTransformProperty,
-                    Duration = TimeSpan.FromMilliseconds(90),
+                    Duration = TimeSpan.FromMilliseconds(_settings.PanelEffects == PanelEffects.Subtle ? 90 : 165),
                     Easing = new Avalonia.Animation.Easings.CubicEaseOut()
                 }
             };
@@ -568,8 +575,8 @@ public partial class MainWindow : Window
             HeaderBrandSearch.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
             HeaderBrandSearch.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             HeaderBrandSearch.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            Grid.SetRow(SearchBorder, 1);
-            Grid.SetColumn(SearchBorder, 0);
+            Grid.SetRow(SearchAndPrimaryAction, 1);
+            Grid.SetColumn(SearchAndPrimaryAction, 0);
 
             SpaceSwitcher.HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
             SpaceSwitcher.Margin = stacked ? new Thickness(
@@ -606,8 +613,8 @@ public partial class MainWindow : Window
 
             HeaderBrandSearch.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             HeaderBrandSearch.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)) { MaxWidth = 448 });
-            Grid.SetRow(SearchBorder, 0);
-            Grid.SetColumn(SearchBorder, 1);
+            Grid.SetRow(SearchAndPrimaryAction, 0);
+            Grid.SetColumn(SearchAndPrimaryAction, 1);
 
             SpaceSwitcher.HorizontalAlignment = HorizontalAlignment.Center;
             SpaceSwitcher.Margin = new Thickness(14, 0);
@@ -661,6 +668,7 @@ public partial class MainWindow : Window
             HeaderLayout.Compact => 370,
             _ => 290
         });
+        ArrangeActionBar(width);
         PanelBrand.IsVisible = sideDock || !compact;
         HintText.IsVisible = sideDock || width >= 1080;
         HeaderBrandSearch.ColumnSpacing = PanelBrand.IsVisible ? 16 : 0;
@@ -681,12 +689,20 @@ public partial class MainWindow : Window
         RefreshHeaderArtwork(this, EventArgs.Empty);
     }
 
-    /// <summary>Shows the winter ornament when the horizontal header has room for it.</summary>
+    /// <summary>Fits ambient artwork after a full search field, or alongside the title on a side dock.</summary>
     /// <param name="sender">Panel refreshing its header layout or resolved palette</param>
     /// <param name="e">Theme-change notification, or an empty notification after sizing</param>
     private void RefreshHeaderArtwork(object? sender, EventArgs e)
     {
-        HeaderArtwork.IsVisible = _headerLayout == HeaderLayout.Horizontal && Width >= 1180 && ActualThemeVariant == App.NewYearTheme;
+        Classes.Set("winter", ActualThemeVariant == App.NewYearTheme);
+        var available = HeaderArtSlot.Bounds.Width - PanelBrand.Bounds.Width - 12;
+        if (_headerLayout == HeaderLayout.Horizontal)
+        {
+            available -= HeaderBrandSearch.ColumnSpacing + SearchBorder.MaxWidth;
+        }
+        HeaderArtwork.Width = HeaderArtwork.FitHeaderArtwork(available, ThemeScene.Resolve(ActualThemeVariant));
+        Canvas.SetRight(HeaderArtwork, Math.Max(0, (available - HeaderArtwork.Width) / 2));
+        HeaderArtwork.IsVisible = PanelBrand.IsVisible && HeaderArtwork.Width > 0;
     }
 
     /// <summary>Closes an active panel on Escape or toggle, without performing a clip action.</summary>
@@ -741,6 +757,7 @@ public partial class MainWindow : Window
             }
         }
         ReleasePanelView();
+        ClearActionTarget();
         ConfigureMotion();
         CloseCommandPalette(restoreFocus: false);
         _searchSession++;
@@ -752,10 +769,9 @@ public partial class MainWindow : Window
         _pauseTimer = null;
         ClearCombination();
         ResetCardPress();
+        _rejectedFirstPress = null;
         _viewModel.QuickModeReset();
         _viewModel.SuspendSearchForPanelHide();
-        // Re-arm the slide-in while hidden, so the reset is never visible.
-        PanelBorder.RenderTransform = DockEntryOffset(_settings.PanelDock);
         if (wasShown)
         {
             PanelDiagnostics?.RecordOperation(DiagnosticStage.PanelHide, reason, started);
@@ -785,6 +801,7 @@ public partial class MainWindow : Window
         RevokePanelInput();
         StopRegionOcr();
         DisposePanelMotion();
+        DisposeActionBar();
         ExchangeWindow?.Close();
         EndFieldPaste();
         DetachHotkeys();
@@ -1183,6 +1200,14 @@ public partial class MainWindow : Window
                         return new(ClipDispatch.Handled);
                     }
 
+                    // A rejection can also mean the clipboard owner changed. Only offer feedback
+                    // for a write that can still be identified and a request that still owns its target.
+                    if (result == PasteResult.Rejected && field is null && revision != ClipboardRevision.Unknown &&
+                        ReferenceEquals(_pasteTarget, target) && PasteIsCurrent())
+                    {
+                        _feedback.Flash(FeedbackKind.Failure, caption: _l10n["paste.rejected"]);
+                    }
+
                     return default;
 
                     // Require both the current input sequence and the clipboard revision before any paste or fallback
@@ -1415,6 +1440,8 @@ public partial class MainWindow : Window
     private void HandlePanelFocusLoss(nint activatingWindow)
     {
         _searchSession++;
+        // An inactive panel can remain visible. Invalidate gestures before handling a later release.
+        RevokeActionGestures();
         var returnsToTarget = PlatformPasteService.IsWindowsTargetWindow(_pasteTarget, activatingWindow);
         if (FieldSurface.IsVisible)
         {
@@ -1523,6 +1550,7 @@ public partial class MainWindow : Window
 
     private readonly HashSet<PhysicalKey> _heldEnterKeys = [];
     private long _localEnter;
+    private bool _spaceHeld;
 
     /// <summary>
     /// Marks Enter as released so the next key-down starts a distinct press
@@ -1537,6 +1565,10 @@ public partial class MainWindow : Window
         if (FieldSurface.IsVisible)
         {
             ReleaseFieldEnter(enter, e);
+        }
+        if (e.Key == Key.Space)
+        {
+            _spaceHeld = false;
         }
         _heldPanelShortcuts.Remove(e.Key);
     }
@@ -1555,6 +1587,17 @@ public partial class MainWindow : Window
         var enterKey = PhysicalEnter(e);
         var enterPressed = enterKey != PhysicalKey.None;
         var firstEnter = enterPressed && _heldEnterKeys.Add(enterKey);
+        // Space can start on another control or before a hide/show. If the release
+        // was lost, require a fresh press rather than redeeming a repeat as a paste.
+        if (e.Key == Key.Space)
+        {
+            if (_spaceHeld && FocusManager?.GetFocusedElement() is PanelActionButton)
+            {
+                e.Handled = true;
+                return;
+            }
+            _spaceHeld = true;
+        }
         if (e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or
             Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) && (!enterPressed || firstEnter))
         {
@@ -1614,7 +1657,38 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        // Enter on a focused button belongs to the button itself.
+        if (enterPressed && focused is CardSelectionButton select)
+        {
+            e.Handled = true;
+            if (firstEnter && e.KeyModifiers == KeyModifiers.None)
+            {
+                CardSelection_Click(select, e);
+            }
+            return;
+        }
+        if (enterPressed && focused is PanelActionButton action)
+        {
+            // A plain Enter invokes this button. Modified Enter keeps the same meaning as in the list.
+            e.Handled = true;
+            if (firstEnter && action == PaletteShortcutHint && !_viewModel.HasToast)
+            {
+                var shortcutCommand = e.KeyModifiers == KeyModifiers.None ? PanelCommand.OpenPalette : FindPanelShortcut(e)?.Command;
+                if (shortcutCommand.HasValue)
+                {
+                    await ExecuteEnterCommandAsync(shortcutCommand.Value);
+                }
+            }
+            else if (firstEnter && CanInvokeAction(action))
+            {
+                var command = e.KeyModifiers == KeyModifiers.None ? ActionCommand(action) : FindPanelShortcut(e)?.Command;
+                if (command.HasValue)
+                {
+                    await ExecuteEnterCommandAsync(command.Value, _barTarget.Item, _barTarget);
+                }
+            }
+            return;
+        }
+        // Other buttons own their Enter gesture.
         if (enterPressed && focused is Button)
         {
             return;
@@ -1646,8 +1720,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (focused is Button ||
-            (_editingSearch && ReferenceEquals(focused, SearchBox) && e.Key is Key.Left or Key.Right or Key.Home or Key.End))
+        if (focused is Button and not PanelActionButton ||
+            (ReferenceEquals(focused, SearchBox) && (_editingSearch || !string.IsNullOrEmpty(SearchBox.Text)) &&
+                e.Key is Key.Left or Key.Right or Key.Home or Key.End))
         {
             return;
         }
@@ -1655,6 +1730,11 @@ public partial class MainWindow : Window
         if (_viewModel.IsSearching || e.Key is not (Key.Left or Key.Up or Key.Right or Key.Down or Key.Home or Key.End))
         {
             return;
+        }
+        if (focused is PanelActionButton)
+        {
+            _editingSearch = false;
+            SearchBox.Focus();
         }
         var previousSelection = _viewModel.SelectedClip;
         switch (e.Key)
@@ -1728,8 +1808,9 @@ public partial class MainWindow : Window
         _openSettings();
     }
 
-    private (Control Card, IPointer Pointer, ClipItem Item, int ClickCount, bool ReplacesDeferredPaste)? _cardPress;
+    private (Control Card, IPointer Pointer, ClipItem Item, int SearchSession, int ClickCount, bool ReplacesDeferredPaste)? _cardPress;
     private ClipItem? _lastActivated;
+    private IPointer? _rejectedFirstPress;
     private Task? _deferredSingleClick;
 
     /// <summary>
@@ -1746,14 +1827,18 @@ public partial class MainWindow : Window
         }
 
         ResetCardPress();
-        var replacesDeferredPaste = e.ClickCount == 2 && ReferenceEquals(item, _lastActivated) &&
+        // Avalonia counts presses, including gestures rejected on release. Only an aborted
+        // first press can restart a pair. A completed queue paste must never arm the next card.
+        var clickCount = e.ClickCount == 2 && ReferenceEquals(e.Pointer, _rejectedFirstPress) ? 1 : e.ClickCount;
+        _rejectedFirstPress = null;
+        var replacesDeferredPaste = clickCount == 2 && ReferenceEquals(item, _lastActivated) &&
                                     _deferredSingleClick is { IsCompleted: false };
         if (replacesDeferredPaste)
         {
             _clipActions.Cancel();
         }
 
-        _cardPress = (control, e.Pointer, item, e.ClickCount, replacesDeferredPaste);
+        _cardPress = (control, e.Pointer, item, _searchSession, clickCount, replacesDeferredPaste);
         control.Classes.Add("pressed");
     }
 
@@ -1762,8 +1847,12 @@ public partial class MainWindow : Window
     /// </summary>
     private void ResetCardPress()
     {
-        _cardPress?.Card.Classes.Remove("pressed");
-        _cardPress = null;
+        if (_cardPress is { } press)
+        {
+            press.Card.Classes.Remove("pressed");
+            _rejectedFirstPress = press.ClickCount == 1 ? press.Pointer : null;
+            _cardPress = null;
+        }
     }
 
     /// <summary>
@@ -1794,7 +1883,8 @@ public partial class MainWindow : Window
 
         ResetCardPress();
         var card = press.Card;
-        if (!IsPanelOnScreen || !IsActive || !new Rect(card.Bounds.Size).Contains(e.GetPosition(card)) ||
+        var position = e.GetPosition(card);
+        if (!IsPanelOnScreen || !IsActive || !new Rect(card.Bounds.Size).Contains(position) ||
             card.Tag is not ClipItem { IsEditing: false } item)
         {
             return;
@@ -1802,10 +1892,18 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         // A virtualized card may now hold a different clip than it did at press time
-        if (_viewModel.IsSearching || !ReferenceEquals(item, press.Item))
+        if (_viewModel.IsSearching || press.SearchSession != _searchSession || !ReferenceEquals(item, press.Item))
         {
             return;
         }
+        // Moving a press from the card body onto a nested command must not paste on release.
+        if (card.InputHitTest(position) is Visual hit &&
+            (hit is Button or TextBox || hit.FindAncestorOfType<Button>() is not null ||
+                hit.FindAncestorOfType<TextBox>() is not null))
+        {
+            return;
+        }
+        _rejectedFirstPress = null;
         if (_combined.Count > 0 || (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0)
         {
             ToggleCombination(item);
@@ -1896,6 +1994,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        OpenImageViewer(item);
+    }
+
+    /// <summary>Opens a full-size image from its card or from the current panel selection.</summary>
+    private void OpenImageViewer(ClipItem item)
+    {
         // The viewer is a window of its own, so the panel steps aside — leaving it up would put
         // a topmost strip across the picture the user just asked to look at.
         HidePanel();

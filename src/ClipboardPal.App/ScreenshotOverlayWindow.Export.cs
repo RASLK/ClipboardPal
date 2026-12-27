@@ -19,7 +19,7 @@ namespace ClipboardPal;
 internal delegate Task<byte[]> Mp4RecordingWriter(Stream output, Func<CancellationToken, Task<byte[]>> sample,
     RecordingSession session, int quality, CancellationToken stop, CancellationToken shutdown, string ffmpegPath);
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private const int PreparationSeconds = 3;
 
@@ -289,12 +289,13 @@ public partial class ScreenshotOverlayWindow
         AnimationInfo.Text = string.Format(_l10n["shot.record.source"], _settings.RecordingFramesPerSecond);
         UpdateRecordingDestination();
         RecordFormat.Text = format;
-        RecordTime.Text = $"{DurationValue.Text} · {RecordFormat.Text}";
+        var rate = string.Format(_l10n["shot.record.rate.value"], _settings.RecordingFramesPerSecond);
+        RecordTime.Text = $"{RecordFormat.Text} · {DurationValue.Text} · {rate}";
         GifHint.IsVisible = gif;
         var label = string.Format(_l10n["shot.record"], seconds, format);
         AutomationProperties.SetName(RecordButton, label);
         AutomationProperties.SetHelpText(RecordButton, AnimationInfo.Text);
-        AutomationProperties.SetHelpText(RecordingOptions, unavailable ? Mp4Unavailable.Text : AnimationInfo.Text);
+        AutomationProperties.SetHelpText(RecordingOptions, unavailable ? Mp4Unavailable.Text : RecordTime.Text);
     }
 
     /// <summary>Shows the effective destination without changing the configured folder.</summary>
@@ -303,6 +304,27 @@ public partial class ScreenshotOverlayWindow
         RecordingSaveAs.IsVisible = _destination is not null;
         RecordingFolder.IsVisible = RecordingSaveAs.IsChecked != true;
         RecordingFolder.Text = DestinationHint.Text;
+        UpdateFileDestinationSummary();
+    }
+
+    /// <summary>Names the file or folder decision the current export action will use.</summary>
+    /// <param name="destination">Configured folder, empty for first save, or null for a file picker</param>
+    /// <returns>Localized destination summary for the toolbar and options</returns>
+    private string DescribeFileDestination(string? destination) => destination switch
+    {
+        null => _l10n["shot.destination.pickFile"],
+        _ when string.IsNullOrWhiteSpace(destination) => _l10n["settings.capture.folder.default"],
+        _ => string.Format(_l10n["shot.destination.folder"], destination)
+    };
+
+    /// <summary>Keeps the visible destination aligned with the selected goal and any one-off recording choice.</summary>
+    private void UpdateFileDestinationSummary()
+    {
+        FileDestination.IsVisible = _goal != CaptureGoal.Text;
+        Grid.SetColumnSpan(ModeLabel, FileDestination.IsVisible ? 1 : 2);
+        FileDestination.Text = _goal == CaptureGoal.Recording && RecordingSaveAs.IsChecked == true
+            ? DescribeFileDestination(null)
+            : DestinationHint.Text;
     }
 
     /// <summary>Show the effective format and hide the lossy-quality slider for PNG.</summary>
@@ -399,14 +421,17 @@ public partial class ScreenshotOverlayWindow
         }
     }
 
+    private enum CaptureDisposition { Completed, Retry, ClipboardUnconfirmed }
+
     /// <summary>Freezes geometry and vector marks on the dispatcher, then hides all editor surfaces.</summary>
     /// <param name="action">Output command determining how to use the captured pixels</param>
     /// <param name="recognizeText">Whether to recognize text for history when publishing an image</param>
     /// <param name="prepareRecording">Whether recording waits through the preparation countdown</param>
     /// <param name="token">Token that cancels capture and publication</param>
-    /// <returns>For file exports, whether a file was saved, and for other actions, true when the command finishes without throwing</returns>
-    private async Task<bool> CaptureSelectionAsync(ConfirmAction action, bool recognizeText, bool prepareRecording,
-        CancellationToken token)
+    /// <param name="retain">Session-local recovery target for unmarked live pixels, if the action supports retry</param>
+    /// <returns>Whether to close, retain the crop, or warn about an unconfirmed write</returns>
+    private async Task<CaptureDisposition> CaptureSelectionAsync(ConfirmAction action, bool recognizeText, bool prepareRecording,
+        CancellationToken token, Action<CaptureArea, byte[]>? retain = null)
     {
         var area = CurrentArea();
         RecordingOptions.Flyout?.Hide();
@@ -414,7 +439,6 @@ public partial class ScreenshotOverlayWindow
         using var marks = AnnotationLayer.Children.Count > 0 ? CaptureRenderer.RecordAnnotations(AnnotationLayer) : null;
         HideCaptureHost();
 
-        var stillExport = action is ConfirmAction.File or ConfirmAction.FileAs;
         byte[] png;
         try
         {
@@ -426,7 +450,7 @@ public partial class ScreenshotOverlayWindow
                     marks: marks,
                     prepare: prepareRecording,
                     token: token);
-                return true;
+                return CaptureDisposition.Completed;
             }
 
             if (!area.NativeRegion && _frozen is null)
@@ -435,19 +459,29 @@ public partial class ScreenshotOverlayWindow
                 await Task.Delay(150, token);
             }
             EnsureCaptureDisplay(_frozen is null, area.Viewport);
-            png = _showingBurst
-                ? await (_burstArea ?? throw new UnmappedDesktopCaptureException()).AnnotateBurstAsync(_frozen!, marks, token)
-                : await area.ReadAsync(
-                    source: _screenCapture,
-                    frozen: _frozen,
-                    annotations: marks,
-                    token: token);
+            if (_displayedCrop is { } crop)
+            {
+                png = await crop.AnnotateBurstAsync(_frozen!, marks, token);
+            }
+            else if (retain is not null && _frozen is null)
+            {
+                // Capture only the selection. Reusing the burst grid keeps fractional redaction edges exact.
+                var live = area.ForBurst();
+                var original = await live.ReadAsync(_screenCapture, frozen: null, annotations: null, token);
+                EnsureCaptureDisplay(usesLivePixels: true, area.Viewport);
+                retain(live, original);
+                png = await live.AnnotateBurstAsync(original, marks, token);
+            }
+            else
+            {
+                png = await area.ReadAsync(_screenCapture, _frozen, marks, token);
+            }
             EnsureCaptureDisplay(_frozen is null, area.Viewport);
         }
         finally
         {
             ResumeFeedback();
-            if (!stillExport)
+            if (retain is null)
             {
                 ReleasePreview();
             }
@@ -468,19 +502,22 @@ public partial class ScreenshotOverlayWindow
                     cancellationToken: token);
                 break;
             case ConfirmAction.ReviewText:
+                var opened = false;
                 await _saveService.ReviewAndSaveTextAsync(
                     png: png,
-                    review: (draft, publish, ct) => OcrReviewWindow.ShowAsync(
-                        draft: draft,
-                        l10n: _l10n,
-                        publish: publish,
-                        token: ct),
+                    review: (draft, publish, ct) =>
+                    {
+                        opened = true;
+                        return OcrReviewWindow.ShowAsync(draft, _l10n, publish, ct);
+                    },
                     anchor: PointerAnchor,
                     cancellationToken: token);
-                break;
+                // Closing an actual review is a deliberate dismissal. Empty OCR never opened it.
+                return opened ? CaptureDisposition.Completed : CaptureDisposition.Retry;
             case ConfirmAction.Text:
-                await _saveService.RecognizeAndSaveTextAsync(png, PointerAnchor, cancellationToken: token);
-                break;
+                var result = await _saveService.CaptureTextAsync(png, PointerAnchor, cancellationToken: token);
+                return result.CopiedText is not null ? CaptureDisposition.Completed
+                    : result.ClipboardAttempted ? CaptureDisposition.ClipboardUnconfirmed : CaptureDisposition.Retry;
             case ConfirmAction.Image:
                 await _saveService.SaveImageAsync(
                     png: png,
@@ -490,9 +527,10 @@ public partial class ScreenshotOverlayWindow
                 break;
             case ConfirmAction.File:
             case ConfirmAction.FileAs:
-                return await ExportStillAsync(png, action == ConfirmAction.FileAs, token);
+                return await ExportStillAsync(png, action == ConfirmAction.FileAs, token)
+                    ? CaptureDisposition.Completed : CaptureDisposition.Retry;
         }
-        return true;
+        return CaptureDisposition.Completed;
     }
 
     /// <summary>Allows completion messages only once feedback can no longer contaminate captured pixels.</summary>
@@ -575,8 +613,8 @@ public partial class ScreenshotOverlayWindow
                         stop: stop.Token,
                         shutdown: token,
                         gif: format == "GIF"), token);
-                EnsureCaptureDisplay(true, area.Viewport);
             }
+            // A display change during finalization does not invalidate frames already checked by the sampler.
             EndRecording();
             token.ThrowIfCancellationRequested();
             await PublishAsync(
@@ -584,7 +622,6 @@ public partial class ScreenshotOverlayWindow
                 png: preview,
                 extension: format.ToLowerInvariant(),
                 folder: folder,
-                animation: true,
                 token: token);
         }
         catch (OperationCanceledException) when (_recordingStop is not null && stop.IsCancellationRequested)
@@ -712,26 +749,24 @@ public partial class ScreenshotOverlayWindow
         return saved;
     }
 
-    /// <summary>Saves immediately to a configured directory or asks once with a native, preview-backed picker.</summary>
+    /// <summary>Keeps the completed recording available until it is saved, discarded or the session is cancelled.</summary>
     /// <param name="source">Stream containing the encoded output</param>
     /// <param name="png">PNG shown in the picker preview</param>
     /// <param name="extension">File extension without a leading dot</param>
     /// <param name="folder">Preferred destination folder, or null to ask for a file path</param>
-    /// <param name="animation">Whether to use recording-specific picker and success text</param>
     /// <param name="token">Token that cancels the save</param>
-    private async Task PublishAsync(Stream source, byte[] png, string extension, string? folder, bool animation,
+    private async Task PublishAsync(Stream source, byte[] png, string extension, string? folder,
         CancellationToken token)
     {
-        if (await SaveExportAsync(
+        if (await SaveRecordingWithRecoveryAsync(
             source: source,
-            png: png,
-            extension: extension,
             folder: folder,
-            animation: animation,
+            save: (recording, destination, ct) => SaveExportAsync(recording, png, extension, destination,
+                animation: true, token: ct),
+            choose: (problem, ct) => new RecordingRecoveryWindow(_l10n, problem, folder).RunAsync(ct),
             token: token) && !token.IsCancellationRequested)
         {
-            _feedback.Flash(FeedbackKind.Success, PointerAnchor,
-                _l10n[animation ? "shot.record.saved" : "screenshot.saved.file"]);
+            _feedback.Flash(FeedbackKind.Success, PointerAnchor, _l10n["shot.record.saved"]);
         }
     }
 

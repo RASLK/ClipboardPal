@@ -13,7 +13,7 @@ using ClipboardPal.Core.ViewModels;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private const int MaxPreviewCharacters = SearchHighlights.MaxCharacters;
     private const int MaxPreviewPixels = 960;
@@ -368,7 +368,14 @@ public partial class MainWindow
     private void UpdatePreviewHeading(ClipItem clip)
     {
         PreviewTitle.Text = clip.DisplayTitle;
-        PreviewType.Text = _l10n[clip.IsImage ? "type.image" : string.IsNullOrEmpty(clip.LinkUrl) ? "type.text" : "type.link"];
+        PreviewType.Text = _l10n[ClipContentPreview.Classify(clip, out _) switch
+        {
+            GlyphRole.ClipImage => "type.image",
+            GlyphRole.ClipLink => "type.link",
+            GlyphRole.ClipCode => "type.code",
+            GlyphRole.ClipColor => "type.color",
+            _ => "type.text"
+        }];
     }
 
     /// <summary>Decodes one managed image at a time and publishes only the current preview request.</summary>

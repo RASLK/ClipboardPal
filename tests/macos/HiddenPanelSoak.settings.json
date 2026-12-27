@@ -1,0 +1,21 @@
+{
+  "SchemaVersion": 3,
+  "Language": "english",
+  "ClipboardMonitoringEnabled": false,
+  "PermissionClipboardRead": false,
+  "CaptureImages": false,
+  "FetchLinkPreview": false,
+  "ScreenshotHotkeyEnabled": false,
+  "PermissionScreenRecording": false,
+  "LaunchAtLogin": false,
+  "QuickModeEnabled": false,
+  "QuickSlotsEnabled": false,
+  "Hotkey": { "Win": false, "Shift": false, "Ctrl": true, "KeyName": "Undefined" },
+  "ShowTrayIcon": true,
+  "HidePopupOnOutsideClick": true,
+  "KeepWindowOnTop": true,
+  "PanelHeight": 296,
+  "PanelDock": "bottom",
+  "OpenAtPointer": false,
+  "HotEdgeEnabled": false
+}

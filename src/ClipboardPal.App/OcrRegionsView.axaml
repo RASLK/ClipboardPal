@@ -64,7 +64,7 @@
     </Style>
   </UserControl.Styles>
   <Grid x:Name="Page" RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="18,14">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+    <Grid x:Name="RegionHeading" ColumnDefinitions="*,Auto" ColumnSpacing="8">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
         <Border x:Name="TitleIcon" Padding="7" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10"
                 VerticalAlignment="Center">
@@ -135,11 +135,33 @@
       <Button x:Name="BackButton" Grid.Row="1" Classes="quiet region-action" Click="Back_Click" />
       <TextBlock x:Name="StatusText" Grid.Row="1" Grid.Column="1" Classes="subtle" VerticalAlignment="Center"
                  AutomationProperties.LiveSetting="Polite" />
-      <StackPanel Grid.Column="2" Grid.Row="1" Orientation="Horizontal">
+      <StackPanel Grid.Column="2" Grid.Row="1" Orientation="Horizontal" Spacing="6">
+        <Button x:Name="EditTextButton" Classes="quiet region-action" IsVisible="False" Click="EditText_Click" />
         <Button x:Name="RecognizeButton" Classes="primary region-action" Click="Recognize_Click" />
         <Button x:Name="StopButton" Classes="region-action" IsVisible="False" Click="Stop_Click" />
         <Button x:Name="UseButton" Classes="primary region-action" IsVisible="False" Click="Use_Click" />
       </StackPanel>
+    </Grid>
+    <Grid Grid.RowSpan="3" x:Name="RegionTextPage" IsVisible="False" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+      <StackPanel Spacing="3">
+        <TextBlock x:Name="RegionTextHeading" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
+        <TextBlock x:Name="RegionTextHint" Classes="subtle" />
+      </StackPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="1*,2.5*" ColumnSpacing="10">
+        <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource FieldBorderBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="6" ClipToBounds="True">
+          <Image x:Name="RegionTextPreview" Stretch="Uniform" />
+        </Border>
+        <Border Grid.Column="1" x:Name="RegionTextField" />
+      </Grid>
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="RegionTextError" Classes="subtle issue" VerticalAlignment="Center"
+                   AutomationProperties.LiveSetting="Polite" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="CancelTextEditButton" Classes="quiet region-action" Click="CancelTextEdit_Click" />
+          <Button x:Name="ApplyTextEditButton" Classes="primary region-action" Click="ApplyTextEdit_Click" />
+        </StackPanel>
+      </Grid>
     </Grid>
   </Grid>
 </UserControl>

@@ -29,12 +29,33 @@ internal readonly partial struct ThemeIllustration
     internal static void Draw(SKCanvas canvas, float width, float height, ThemeKind theme, ScenePlacement placement,
         float seconds, ThemeKind? outgoing = null, float progress = 1)
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
         using var path = new SKPath();
         using var restore = new SKAutoCanvasRestore(canvas, true);
         canvas.ClipRect(new SKRect(0, 0, width, height));
-        var art = new ThemeIllustration(canvas, paint, path, width, height, seconds);
-        if (placement == ScenePlacement.Preview)
+        var art = new ThemeIllustration(canvas, paint, path,
+            placement == ScenePlacement.Village ? Min(490, width) : width, height, seconds);
+        if (placement is ScenePlacement.Garland or ScenePlacement.Village)
+        {
+            if (theme != ThemeKind.NewYear)
+            {
+                art.DrawPanelArtwork(theme, placement == ScenePlacement.Garland);
+            }
+            else if (placement == ScenePlacement.Garland)
+            {
+                art.WinterLights();
+            }
+            else
+            {
+                art.WinterVillage();
+            }
+        }
+        else if (placement == ScenePlacement.Preview)
         {
             // Crossfade the scenery only. Switch the opaque title area and its text together for contrast.
             var baseColor = art.Panorama(theme);
@@ -48,6 +69,14 @@ internal readonly partial struct ThemeIllustration
             }
             art.Gradient(0, 0, width, height, Max(151, width * .20f), 0, Max(221, width * .56f), 0,
                 baseColor, baseColor & 0x00FFFFFF);
+        }
+        else if (placement == ScenePlacement.GalleryTile)
+        {
+            const float galleryHeight = 144;
+            var galleryWidth = Math.Clamp(width * galleryHeight / height, 280, 540);
+            canvas.Scale(width / galleryWidth, height / galleryHeight);
+            var tile = new ThemeIllustration(canvas, paint, path, galleryWidth, galleryHeight, time: 0);
+            tile.Panorama(theme, tile: true);
         }
         else if (placement == ScenePlacement.Capture)
         {
@@ -67,14 +96,18 @@ internal readonly partial struct ThemeIllustration
             DrawCollectionScene(theme, capture: true);
             return;
         }
+        if (theme is ThemeKind.Dark or ThemeKind.System)
+        {
+            DarkFacets(tile: true);
+            return;
+        }
 
         var winter = theme == ThemeKind.NewYear;
         var (sky, horizon, branches, light) = theme switch
         {
             ThemeKind.NewYear => (0xFF16314Cu, 0xFFA8C9E2u, 0xFF112D41u, 0xFFFFD18Du),
             ThemeKind.Light => (0xFF99CBCD, 0xFFFFE6B9u, 0xFF165955u, 0xFFFFF4D6u),
-            ThemeKind.Dusk => (0xFF543F65u, 0xFFF9B48Fu, 0xFF3D2D49u, 0xFFFFDEBAu),
-            _ => (0xFF1E2249u, 0xFF95AEDBu, 0xFF1B2340u, 0xFFC9F4FFu)
+            _ => (0xFF543F65u, 0xFFF9B48Fu, 0xFF3D2D49u, 0xFFFFDEBAu)
         };
         Gradient(0, 0, _width, _height, 0, 0, 0, _height, sky, horizon);
         var phase = Sin(_time * 1.91f);
@@ -182,73 +215,35 @@ internal readonly partial struct ThemeIllustration
     }
 
     /// <summary>Keep the sky continuous on compact displays and reserve an opaque margin for translated controls.</summary>
-    private uint Panorama(ThemeKind theme)
+    private uint Panorama(ThemeKind theme, bool tile = false)
     {
         if (ThemeCollectionArt.HasArtwork(theme))
         {
-            return DrawCollectionScene(theme, capture: false);
+            return DrawCollectionScene(theme, capture: false, tile: tile);
+        }
+        if (theme is ThemeKind.Dark or ThemeKind.System)
+        {
+            DarkFacets(tile);
+            return 0xFF1A1D22;
+        }
+        if (theme != ThemeKind.NewYear)
+        {
+            return LakePanorama(theme == ThemeKind.Dusk, tile);
         }
 
-        var (baseColor, sky, horizon, far, near, shore) = theme switch
-        {
-            ThemeKind.NewYear => (0xFF192F43u, 0xFF1E3856u, 0xFF91B7D1u, 0xFF6386A3u, 0xFF3B5D79u, 0xFF193750u),
-            ThemeKind.Dusk => (0xFF392C3Du, 0xFF564665u, 0xFFF9B48Fu, 0xFFAE737Cu, 0xFF764E66u, 0xFF3C3049u),
-            ThemeKind.Light => (0xFFE5EEE9u, 0xFF94C5C6u, 0xFFFFEBC4u, 0xFF95B8AEu, 0xFF5C918Cu, 0xFF22535Bu),
-            _ => (0xFF212734u, 0xFF19203Du, 0xFF758BC5u, 0xFF515F91u, 0xFF313D65u, 0xFF1B243Du)
-        };
-        var winter = theme == ThemeKind.NewYear;
-        var light = theme == ThemeKind.Light;
-        var dusk = theme == ThemeKind.Dusk;
-        var horizonY = _height * .73f;
-        var sunX = _width * (winter ? .67f : .755f);
-        var sunY = _height * (winter ? .325f : dusk ? .31f : .38f);
-        Gradient(0, 0, _width, _height, 0, 0, 0, horizonY, sky, horizon);
-        if (!light)
-        {
-            Stars(dusk ? 0xFFFFE6DF : 0xFFE3EFF9, 29, .55f);
-        }
-        var disk = light || dusk ? 0xFFFFE6B7u : 0xFFE5F3FAu;
-        Glow(sunX, sunY, light ? 58 : 40, disk, light ? .64f : .27f);
-        if (dusk)
-        {
-            Crescent(sunX, sunY, 15, disk);
-            Spark(sunX + 10, sunY - 8, 2.7f + Sin(_time * 1.2f), disk);
-        }
-        else
-        {
-            Circle(sunX, sunY, light ? 19 : winter ? 11 : 13, disk);
-        }
-        if (theme == ThemeKind.Dark)
-        {
-            Meteor(0, 8);
-        }
-        if (light || dusk)
-        {
-            for (var i = 0; i < 6; i++)
-            {
-                var center = (_width * (.28f + i * .14f) + _time * (3 + i % 3) + 60) % (_width + 120) - 60;
-                var top = 15 + i * 19 % 51;
-                _path.Rewind();
-                _path.AddOval(new SKRect(center - 42, top, center + 40, top + 3));
-                _path.AddOval(new SKRect(center - 16, top - 3, center + 16, top + 2));
-                Fill(light ? 0x65FFFFF5u : 0x28FFD7B1u);
-            }
-        }
-        Ridge(.52f, .16f, far, 0);
-        Ridge(.61f, .12f, near, 2);
-        Ridge(.72f, .09f, shore, 4);
-        if (winter)
-        {
-            WinterValley();
-            Snow();
-            Garland();
-        }
-        else
-        {
-            Lake(horizonY, sunX, horizon, near, shore, disk);
-        }
-
-        return baseColor;
+        var moonX = _width * .67f;
+        var moonY = _height * .325f;
+        Gradient(0, 0, _width, _height, 0, 0, 0, _height * .73f, 0xFF1E3856, 0xFF91B7D1);
+        Stars(0xFFE3EFF9, 29, .55f);
+        Glow(moonX, moonY, 40, 0xFFE5F3FA, .27f);
+        Circle(moonX, moonY, 11, 0xFFE5F3FA);
+        Ridge(.52f, .16f, 0xFF6386A3, 0);
+        Ridge(.61f, .12f, 0xFF3B5D79, 2);
+        Ridge(.72f, .09f, 0xFF193750, 4);
+        WinterValley();
+        Snow();
+        Garland();
+        return 0xFF192F43;
     }
 
     /// <summary>Reflect the sky in moving bands across the lake between two forested shores.</summary>
@@ -363,6 +358,7 @@ internal readonly partial struct ThemeIllustration
             }
         }
         Cabin(house, floor + 4);
+        FestiveFir(house - Min(84, _width * .14f), floor + 8, Min(82, _height * .51f));
         _path.Rewind();
         _path.MoveTo(0, floor);
         _path.CubicTo(_width * .4f, floor - 12, house - 72, floor + 18, _width, floor - 6);
@@ -505,22 +501,6 @@ internal readonly partial struct ThemeIllustration
             {
                 Circle(x, y, i % 2 == 0 ? .8f : 1.3f, Fade(color, alpha));
             }
-        }
-    }
-
-    /// <summary>Leave a short tapering trail during a small part of each orbital period.</summary>
-    private void Meteor(float offset, float period)
-    {
-        var progress = (_time + offset) % period / 1.8f;
-        if (progress >= 1)
-        {
-            return;
-        }
-        var x = _width * (1.04f - .55f * progress);
-        var y = _height * (.10f + .45f * progress);
-        for (var i = 0; i < 14; i++)
-        {
-            Circle(x + i * 4, y - i * 1.3f, 1.5f - .075f * i, Fade(0xFFCAECFF, (14 - i) / 14f));
         }
     }
 

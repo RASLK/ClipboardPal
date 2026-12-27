@@ -352,7 +352,7 @@ public sealed partial class OcrReviewTests
     }
 
     /// <summary>Advances the one-shot clipboard deadline without making the test sleep for five seconds.</summary>
-    private sealed class ConfirmationClock : TimeProvider
+    internal sealed class ConfirmationClock : TimeProvider
     {
         private Expiry? _expiry;
         internal bool Disposed => _expiry?.Disposed == true;

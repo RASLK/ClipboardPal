@@ -9,13 +9,13 @@ internal enum GlyphRole
 {
     Emblem, System, Light, Dark, Winter, Dusk, Search, Save, Copy, Ocr, Settings, Camera, Panel,
     History, Privacy, Pin, Filters, Options, Text, View, Edit, Delete, Queue, Record, ClipText, ClipLink, ClipImage,
-    Graphite, Nordic, Aurora, Forest, Paper, Midnight, Autumn
+    Graphite, Nordic, Aurora, Forest, Paper, Midnight, Autumn, ClipCode, ClipColor
 }
 
 /// <summary>Draws a semantic command at 24 design units. Only the artwork changes, never the button's hit area.</summary>
 internal sealed partial class ThemeGlyph : TemplatedControl
 {
-    private static readonly Geometry Snow = Geometry.Parse(
+    internal static readonly Geometry Snow = Geometry.Parse(
         "M12 2V22 M3.34 7L20.66 17 M3.34 17L20.66 7 M9 4L12 7 15 4 M9 20L12 17 15 20 " +
         "M4 10L7.67 9.5 6.5 6 M17.5 18L16.33 14.5 20 14 M4 14L7.67 14.5 6.5 18 M17.5 6L16.33 9.5 20 10");
     private static readonly Geometry Star = Geometry.Parse(
@@ -78,6 +78,16 @@ internal sealed partial class ThemeGlyph : TemplatedControl
         IsHitTestVisible = false;
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
     }
+
+    /// <summary>Shares the active theme's emblem with the queue receipt drawn above the card strip.</summary>
+    internal static Geometry? QueueEmblem(ThemeKind palette) => palette switch
+    {
+        ThemeKind.Light => Sun,
+        ThemeKind.Dark => Crystal,
+        ThemeKind.NewYear => Snow,
+        ThemeKind.Dusk => Star,
+        _ => ThemeCollectionArt.EmblemGlyph(GlyphRole.Emblem, palette)
+    };
 
     /// <summary>Choose a distinct silhouette for the most frequent actions. Keep common navigation unambiguous.</summary>
     private Geometry Shape(int index) => Role switch

@@ -8,7 +8,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private static readonly TimeSpan HintDelay = TimeSpan.FromMilliseconds(800);
     private IDisposable? _hintTimer;
@@ -91,7 +91,7 @@ public partial class ScreenshotOverlayWindow
         ToolTipLine.IsVisible = !string.IsNullOrWhiteSpace(ToolTipLine.Text);
         var anchor = new Rect(origin, control.Bounds.Size);
         var bounds = Toolbar.IsVisualAncestorOf(control) ? Toolbar.Bounds : anchor;
-        var preview = tool.HasValue && tool != ScreenshotTool.EditObjects && !(tool == ScreenshotTool.Select && _showingBurst);
+        var preview = tool.HasValue && tool != ScreenshotTool.EditObjects && !(tool == ScreenshotTool.Select && IsCroppedFrame);
         if (!PlaceHint(bounds, anchor, preview))
         {
             DismissHint();
@@ -159,7 +159,8 @@ public partial class ScreenshotOverlayWindow
     /// <returns>Localized guidance for the tool, or an empty string when no guidance applies</returns>
     private string ToolHelp(ScreenshotTool tool) => tool switch
     {
-        ScreenshotTool.Select => _l10n[_showingBurst ? "shot.burst.lock" : "shot.tip.crop"],
+        ScreenshotTool.Select => _l10n[!IsCroppedFrame ? "shot.tip.crop" :
+            ReferenceEquals(_displayedCrop, _burstArea) ? "shot.burst.lock" : "shot.retry.crop"],
         ScreenshotTool.EditObjects => _l10n["shot.editor.mark.select"],
         ScreenshotTool.Rectangle => _l10n["shot.tip.box"],
         ScreenshotTool.Ellipse => _l10n["shot.tip.oval"],

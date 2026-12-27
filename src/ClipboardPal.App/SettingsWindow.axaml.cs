@@ -5,6 +5,7 @@ using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -25,7 +26,7 @@ public static class PlatformInfo
     public static bool NeedsMp4Configuration => !Mp4Configured;
 }
 
-public partial class SettingsWindow : Window
+internal partial class SettingsWindow : Window
 {
     private readonly SettingsViewModel _vm;
     internal TimeProvider PreviewClock { get; set; } = TimeProvider.System;
@@ -48,7 +49,7 @@ public partial class SettingsWindow : Window
     /// <param name="sender">Palette layout whose size changed</param>
     /// <param name="args">Updated width used to choose the number of theme columns</param>
     private void PaletteSizeChanged(object? sender, SizeChangedEventArgs args) =>
-        ThemeChoices.Columns = args.NewSize.Width switch { < 345 => 2, < 460 => 3, < 670 => 4, _ => 6 };
+        ThemeChoices.Columns = args.NewSize.Width switch { < 321 => 2, < 428 => 3, < 642 => 4, _ => 6 };
 
     /// <summary>Fits the capture pairs into one or two columns when the viewport changes.</summary>
     /// <param name="sender">Capture grid whose arrangement may need to change</param>
@@ -142,6 +143,7 @@ public partial class SettingsWindow : Window
 
         _vm.ConfirmAsync = ShowConfirmDialogAsync;
         _vm.ConfirmHistoryClearAsync = ConfirmHistoryClearAsync;
+        _vm.ConfirmHistoryRetentionAsync = ConfirmHistoryRetentionAsync;
         if (_vm.History is { } history)
         {
             history.HistoryCleared += InvalidateStorageMeasurement;
@@ -179,7 +181,7 @@ public partial class SettingsWindow : Window
         };
     }
 
-    /// <summary>Restarts the section accent only when the selected category changes.</summary>
+    /// <summary>Restarts the section entrance only when the selected category changes.</summary>
     /// <param name="sender">Tab control whose category selection changed</param>
     /// <param name="e">Added and removed selections checked before playing the accent</param>
     private void SettingsTabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -190,6 +192,10 @@ public partial class SettingsWindow : Window
         }
 
         tabs.Classes.Remove("section-arrival");
+        if (_isFiltering && tabs.SelectedItem is TabItem { Content: ScrollViewer page })
+        {
+            page.ScrollToHome();
+        }
         if (IsVisible && !Classes.Contains("reduced") && !_isFiltering
             && e.RemovedItems.Count > 0 && e.AddedItems.Count > 0)
         {
@@ -218,6 +224,10 @@ public partial class SettingsWindow : Window
     /// <param name="sender">Control that clears the settings query</param>
     /// <param name="e">Routed click notification</param>
     private void SettingsSearchClear_Click(object? sender, RoutedEventArgs e)
+        => ClearSettingsQuery();
+
+    /// <summary>Restores unfiltered navigation and focuses the search field.</summary>
+    private void ClearSettingsQuery()
     {
         SettingsSearchBox.Text = string.Empty;
         SettingsSearchBox.Focus();
@@ -234,6 +244,7 @@ public partial class SettingsWindow : Window
         {
             _tabBeforeSearch = SettingsTabs.SelectedItem as TabItem;
             _isFiltering = true;
+            SettingsTabs.Classes.Add("filtering");
             SettingsTabs.Classes.Remove("section-arrival");
         }
 
@@ -247,7 +258,9 @@ public partial class SettingsWindow : Window
             }
         }
 
-        NoMatchesText.IsVisible = filtering && firstMatch is null;
+        SearchEmptyState.IsVisible = filtering && firstMatch is null;
+        SearchNavigationHint.IsVisible = filtering && firstMatch is not null;
+        SettingsTabs.IsVisible = !SearchEmptyState.IsVisible;
         if (clearing && _tabBeforeSearch is { } tabBeforeSearch)
         {
             SettingsTabs.SelectedItem = tabBeforeSearch;
@@ -259,6 +272,14 @@ public partial class SettingsWindow : Window
         }
 
         _isFiltering = filtering;
+        if (clearing)
+        {
+            SettingsTabs.Classes.Remove("filtering");
+        }
+        if (filtering && SettingsTabs.SelectedItem is TabItem { Content: ScrollViewer page })
+        {
+            page.ScrollToHome();
+        }
         // Filtering can hide a parent without changing the preview's viewport or detaching it.
         PreviewScene.RefreshPlayback();
     }
@@ -325,8 +346,9 @@ public partial class SettingsWindow : Window
     private static bool FilterCard(Border card, string context, string[] terms)
     {
         var pair = card.Child is Grid grid && grid.Classes.Contains("capture-pair") ? grid : null;
-        var rows = card.Child as StackPanel ?? (Panel?)pair;
-        if (card.Classes.Contains("settings-group") || rows is null)
+        var gallery = card.Child as UniformGrid;
+        var rows = card.Child as StackPanel ?? (Panel?)pair ?? gallery;
+        if ((card.Classes.Contains("settings-group") && gallery is null) || rows is null)
         {
             return Matches($"{context} {CollectText(card)}", terms);
         }
@@ -486,6 +508,11 @@ public partial class SettingsWindow : Window
     /// <param name="e">Key event checked for Escape during shortcut capture</param>
     private void Window_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (!_vm.IsCapturingHotkey && !_vm.IsCapturingScreenshotHotkey)
+        {
+            HandleSettingsNavigation(e);
+            return;
+        }
         if (e.Key != Key.Escape)
         {
             return;
@@ -631,7 +658,7 @@ public partial class SettingsWindow : Window
         var tcs = new TaskCompletionSource<bool>();
 
         var confirm = new Button { Content = confirmText, Classes = { "danger" }, Padding = new Thickness(14, 6) };
-        var cancel = new Button { Content = _vm.Loc["dialog.cancel"], Padding = new Thickness(14, 6) };
+        var cancel = new Button { Content = _vm.Loc["dialog.cancel"], IsCancel = true, Padding = new Thickness(14, 6) };
         var buttons = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -661,6 +688,7 @@ public partial class SettingsWindow : Window
 
         confirm.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
         cancel.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
+        dialog.Opened += (_, _) => cancel.Focus(NavigationMethod.Tab);
         dialog.Closed += (_, _) => tcs.TrySetResult(false);
 
         dialog.ShowDialog(this);

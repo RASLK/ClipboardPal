@@ -33,6 +33,25 @@ public sealed class ClipboardPrivacyTests
         Assert.True(privacy.TryPublish(privacy.CaptureGeneration!.Value, () => { }));
     }
 
+    /// <summary>Updates the tray without opening it, including an expiry while the panel is hidden.</summary>
+    [Fact]
+    public void PauseNotificationsExposeTheCommittedStateOnExtensionExpiryAndManualResume()
+    {
+        var clock = new TestClock();
+        var privacy = new ClipboardPrivacy(clock);
+        var deadlines = new List<DateTimeOffset?>();
+        privacy.Paused += () => deadlines.Add(privacy.Until);
+        privacy.Resumed += () => deadlines.Add(privacy.Until);
+        var start = clock.GetUtcNow();
+        privacy.Pause(TimeSpan.FromMinutes(1));
+        privacy.Pause(TimeSpan.FromMinutes(2));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        privacy.Pause(TimeSpan.FromMinutes(1));
+        privacy.Resume();
+        Assert.Equal(new DateTimeOffset?[] { start.AddMinutes(1), start.AddMinutes(2), null, start.AddMinutes(3), null },
+            deadlines);
+    }
+
     /// <summary>
     /// Checks that the resume notification establishes the clipboard revision before acquisition can proceed
     /// </summary>

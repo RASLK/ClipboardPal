@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using ClipboardPal.Core.Models;
 using ClipboardPal.Core.Services;
@@ -14,6 +15,8 @@ public sealed partial class MainViewModel
 {
     private const int SearchSnapshotBatchSize = 512;
     private const int SearchSnapshotBatchesPerTurn = 4;
+    // Cover the UI's 1,000-row limit without retaining buffers from larger configured pages.
+    private const int MaxReusablePageCapacity = 1024;
     private static readonly TimeSpan SearchDelay = TimeSpan.FromMilliseconds(25);
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan RegexSearchBudget = TimeSpan.FromSeconds(1);
@@ -25,6 +28,7 @@ public sealed partial class MainViewModel
     private CancellationTokenSource? _pendingSearch;
     private TaskCompletionSource? _searchCompletion;
     private List<List<SearchEntry>>? _searchSnapshot;
+    private List<ClipItem>? _unfilteredPageBuffer;
     private HashSet<Guid>? _hiddenResultIds;
     private Guid? _pendingUndoSelectionId;
     private long _searchScheduledAt;
@@ -184,6 +188,7 @@ public sealed partial class MainViewModel
         _namedQueueItems = null;
         InvalidatePendingSearch();
         _searchSnapshot = null;
+        _unfilteredPageBuffer = null;
         FinishSearch(canceled: true);
     }
 
@@ -457,7 +462,7 @@ public sealed partial class MainViewModel
         if (!criteria.HasPredicates && ((!_settings.HideExcludedAppHistory && !HasActiveCollection) || items.Count <= 200))
         {
             timing?.BeginApply();
-            if (!PublishSearchResults(items.Where(IsVisibleInSearch).Take(criteria.Limit).ToList(), false, null))
+            if (!PublishUnfilteredPage(items, criteria.Limit))
             {
                 return;
             }
@@ -491,6 +496,43 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>Publishes the visible prefix using a temporary buffer that can be reused by subsequent clears.</summary>
+    /// <param name="items">Active space in display order</param>
+    /// <param name="limit">Maximum number of visible clips to collect</param>
+    /// <returns>Whether publication finished without a deferred search taking over</returns>
+    private bool PublishUnfilteredPage(IReadOnlyList<ClipItem> items, int limit)
+    {
+        var page = _unfilteredPageBuffer ?? new List<ClipItem>();
+        _unfilteredPageBuffer = null;
+        try
+        {
+            // Scoped pages can be sparse. Reserve space up front only for unrestricted history.
+            if (!_settings.HideExcludedAppHistory && !HasActiveCollection)
+            {
+                page.EnsureCapacity(Math.Clamp(limit, 0, items.Count));
+            }
+            for (var index = 0; index < items.Count && page.Count < limit; index++)
+            {
+                var item = items[index];
+                if (IsVisibleInSearch(item))
+                {
+                    page.Add(item);
+                }
+            }
+            return PublishSearchResults(page, false, null);
+        }
+        finally
+        {
+            // Publication copies the range payloads and may synchronously start a deferred search.
+            // Release every clip reference before making this buffer available to another request.
+            page.Clear();
+            if (!_searchStopped && !_searchSuspended && page.Capacity <= MaxReusablePageCapacity)
+            {
+                _unfilteredPageBuffer ??= page;
+            }
+        }
+    }
+
     /// <summary>Cancels and releases the superseded request while preserving completion for its replacement.</summary>
     private void InvalidatePendingSearch()
     {
@@ -511,6 +553,7 @@ public sealed partial class MainViewModel
         _searchStopped = true;
         InvalidatePendingSearch();
         _searchSnapshot = null;
+        _unfilteredPageBuffer = null;
         FinishSearch(canceled: true);
     }
 
@@ -791,7 +834,7 @@ public sealed partial class MainViewModel
             var position = -1;
             foreach (var batch in snapshot)
             {
-                foreach (var entry in batch)
+                foreach (ref readonly var entry in CollectionsMarshal.AsSpan(batch))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (matches.Count >= criteria.Limit)
@@ -859,7 +902,7 @@ public sealed partial class MainViewModel
         /// <summary>Keeps the scope of exact hits and local suggestions identical.</summary>
         /// <param name="entry">A clip's immutable snapshot entry</param>
         /// <returns>Whether the entry satisfies the selected type, pin, date and source controls</returns>
-        public bool Includes(SearchEntry entry) =>
+        public bool Includes(in SearchEntry entry) =>
             (!Type.HasValue || entry.Type == Type.Value) &&
             (!PinnedOnly || entry.IsPinned) &&
             (Today is null || entry.CreatedAt.Date == Today) &&
@@ -954,15 +997,24 @@ public sealed partial class MainViewModel
         /// <summary>Evaluates structured conditions once per entry for both matches and suggestions.</summary>
         /// <param name="entry">Snapshot entry checked against recognized query qualifiers</param>
         /// <returns>Whether every qualifier is satisfied, including when there are none</returns>
-        public bool MatchesQualifiers(SearchEntry entry) => _qualifiers is null || _qualifiers.Matches(entry);
+        public bool MatchesQualifiers(in SearchEntry entry) => _qualifiers is null || _qualifiers.Matches(entry);
 
         /// <summary>Matches a clip against its searchable text, metadata and localized image label.</summary>
         /// <param name="entry">Snapshot entry whose fields are searched</param>
         /// <returns>Whether a searchable field matches or no free-text condition remains</returns>
-        public bool MatchesText(SearchEntry entry) => _text is null ||
+        public bool MatchesText(in SearchEntry entry) => _text is null ||
             FieldMatches(entry.Text, Evidence.Text) || FieldMatches(entry.OcrText, Evidence.Ocr) || FieldMatches(entry.FullImageOcrText) ||
-            FieldMatches(entry.DisplayTitle, Evidence.Title) || FieldMatches(entry.SourceApp) || FieldMatches(entry.LinkUrl, Evidence.Url) ||
-            FieldMatches(entry.LinkPreviewTitle) || (entry.Type == ClipItemType.Image && FieldMatches(_imageTypeName));
+            FieldMatches(entry.DisplayTitle, Evidence.Title) ||
+            MatchesSeparateField(entry.SourceApp, entry.DisplayTitle) || FieldMatches(entry.LinkUrl, Evidence.Url) ||
+            MatchesSeparateField(entry.LinkPreviewTitle, entry.DisplayTitle) ||
+            (entry.Type == ClipItemType.Image && FieldMatches(_imageTypeName));
+
+        /// <summary>Skips a repeated literal comparison when the same field already supplied the displayed title.</summary>
+        /// <param name="value">The captured source application or link title</param>
+        /// <param name="displayTitle">The display title already checked for this clip</param>
+        private bool MatchesSeparateField(string? value, string displayTitle) =>
+            // Regex tracks field order for its cumulative timeout and evidence.
+            (_regex is not null || !ReferenceEquals(value, displayTitle)) && FieldMatches(value);
 
         /// <summary>Checks a nonempty field using the prepared query and enforces the regex search budget.</summary>
         /// <param name="value">A searchable field value that may be empty or absent</param>
@@ -1051,6 +1103,11 @@ public sealed partial class MainViewModel
     private void SyncFiltered(List<ClipItem> target)
     {
         _syncKeep.Clear();
+        if (TrySyncOrderedPage(target))
+        {
+            return;
+        }
+
         foreach (var item in target)
         {
             _syncKeep.Add(item);
@@ -1102,5 +1159,72 @@ public sealed partial class MainViewModel
                 i++;
             }
         }
+    }
+
+    /// <summary>Applies an ordered expansion or reduction using the existing range notifications.</summary>
+    /// <param name="target">The complete desired result page in display order</param>
+    /// <returns>Whether one page was an ordered subset of the other and has been synchronized</returns>
+    private bool TrySyncOrderedPage(List<ClipItem> target)
+    {
+        if (FilteredItems.Count <= target.Count)
+        {
+            if (!IsOrderedSubset(FilteredItems, target))
+            {
+                return false;
+            }
+
+            for (var index = 0; index < target.Count; index++)
+            {
+                var start = index;
+                var retained = index < FilteredItems.Count ? FilteredItems[index] : null;
+                while (index < target.Count && !ReferenceEquals(target[index], retained))
+                {
+                    index++;
+                }
+                if (index > start)
+                {
+                    _filteredItems.InsertRange(start, target, index - start);
+                }
+            }
+            return true;
+        }
+
+        if (!IsOrderedSubset(target, FilteredItems))
+        {
+            return false;
+        }
+
+        var end = FilteredItems.Count;
+        for (var index = target.Count - 1; index >= -1; index--)
+        {
+            var start = end;
+            var retained = index >= 0 ? target[index] : null;
+            while (start > 0 && !ReferenceEquals(FilteredItems[start - 1], retained))
+            {
+                start--;
+            }
+            if (start < end)
+            {
+                _filteredItems.RemoveRange(start, end - start);
+            }
+            end = start - 1;
+        }
+        return true;
+    }
+
+    /// <summary>Checks that the smaller page occurs in the larger page in the same reference order.</summary>
+    /// <param name="subset">Page whose references must appear in order</param>
+    /// <param name="page">Page that may include additional references</param>
+    private static bool IsOrderedSubset(IReadOnlyList<ClipItem> subset, IReadOnlyList<ClipItem> page)
+    {
+        var matched = 0;
+        for (var index = 0; index < page.Count && matched < subset.Count; index++)
+        {
+            if (ReferenceEquals(page[index], subset[matched]))
+            {
+                matched++;
+            }
+        }
+        return matched == subset.Count;
     }
 }

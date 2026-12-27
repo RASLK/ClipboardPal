@@ -1,19 +1,20 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ClipboardPal.Core.Models;
 using ClipboardPal.Core.Services;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private enum PanelCommand
     {
         Find, Paste, PasteText, Copy, ToggleQueue, TogglePin, OpenPalette, Compare, Templates, Layout,
         QueueFront, QueueUp, QueueDown, SavedSearches, Collections, NamedQueues, DefaultQueue, PasteFields,
-        SendClip, ReceiveClip
+        SendClip, ReceiveClip, Inspect
     }
 
     /// <summary>Defines a panel command and the gesture shown in its menu and palette entries.</summary>
@@ -160,6 +161,23 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Selects the card shown by a live header control without dispatching a clip action.</summary>
+    /// <param name="sender">Header button bound to the card to select</param>
+    /// <param name="e">Input event owned by the header button</param>
+    private void CardSelection_Click(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (!IsPanelOnScreen || !IsActive || _viewModel.IsSearching || PanelCommandsOwnInput ||
+            sender is not CardSelectionButton { Tag: ClipItem { IsEditing: false } item } button ||
+            !ReferenceEquals(button.DataContext, item) || !_viewModel.FilteredItems.Contains(item))
+        {
+            return;
+        }
+
+        ResetCardPress();
+        PreviewClip_Click(button, e);
+    }
+
     /// <summary>Matches a panel gesture, accepting either primary modifier as with the existing search shortcut.</summary>
     /// <param name="e">Key and modifiers supplied by the panel event</param>
     /// <returns>Matching shortcut after primary-modifier normalization, or <c>null</c> for an unmatched or reserved combination</returns>
@@ -225,9 +243,7 @@ public partial class MainWindow
     {
         var captionKey = shortcut.Command switch
         {
-            PanelCommand.Paste when HasImagePair => "imageCompare.start",
-            PanelCommand.Paste when _combined.Count > 0 => "tools.title",
-            PanelCommand.Paste when item?.IsInTrash == true => "panel.command.restore",
+            PanelCommand.Paste => PasteCaption(item),
             PanelCommand.ToggleQueue when item?.IsQueued == true => "tip.queue.remove",
             PanelCommand.TogglePin when item?.IsPinned == true => "panel.command.unpin",
             _ => shortcut.CaptionKey
@@ -307,6 +323,11 @@ public partial class MainWindow
         if (_viewModel.IsSearching)
         {
             return false;
+        }
+        if (command == PanelCommand.Inspect)
+        {
+            return !_toolsOpen && _combined.Count == 0 && item is not null && !item.IsInTrash &&
+                !_viewModel.IsTrashSpace && ReferenceEquals(item, _viewModel.SelectedOrFirst());
         }
         if (command == PanelCommand.Compare)
         {
@@ -430,6 +451,20 @@ public partial class MainWindow
             case PanelCommand.SavedSearches:
                 await OpenSavedSearchesAsync();
                 break;
+            case PanelCommand.Inspect when item is not null:
+                if (!CanUseMarkedItem(item))
+                {
+                    return;
+                }
+                if (item.IsImage)
+                {
+                    OpenImageViewer(item);
+                }
+                else
+                {
+                    ShowTextTools();
+                }
+                break;
             case PanelCommand.Compare:
                 ShowTextTools(PanelCommand.Compare);
                 break;
@@ -512,7 +547,9 @@ public partial class MainWindow
     /// <summary>Validates an Enter command against its panel session and, on X11, the matching native key event.</summary>
     /// <param name="command">Command bound to the Enter gesture</param>
     /// <param name="capturedItem">Card captured by the palette, or <c>null</c> to resolve the current selection after validation</param>
-    private async Task ExecuteEnterCommandAsync(PanelCommand command, ClipItem? capturedItem = null)
+    /// <param name="actionTarget">An action bar selection to revalidate after waiting for a native receipt</param>
+    private async Task ExecuteEnterCommandAsync(PanelCommand command, ClipItem? capturedItem = null,
+        PanelCommandTarget? actionTarget = null)
     {
         _clipActions.Cancel();
         if (command != PanelCommand.Paste && _viewModel.IsSearching)
@@ -546,6 +583,11 @@ public partial class MainWindow
             {
                 return;
             }
+        }
+
+        if (actionTarget is { } target && (target != _barTarget || target != CurrentCommandTarget() || _viewModel.HasToast))
+        {
+            return;
         }
 
         await ExecutePanelCommandAsync(

@@ -69,8 +69,10 @@ public sealed partial class PanelInteractionTests
                 model.SearchText = "synthetic";
             await model.AwaitSearchAsync(token);
             await SettleLayoutAsync(window);
-            Press(window, Key.End, PhysicalKey.End);
+            model.SelectIndex(model.FilteredItems.Count - 2);
+            Press(window, Key.Down, PhysicalKey.ArrowDown);
             var card = model.FilteredItems.Last();
+            Assert.True(card.IsSelected);
             foreach (var (key, physical, index) in new[]
             {
                 (Key.Up, PhysicalKey.ArrowUp, 12),

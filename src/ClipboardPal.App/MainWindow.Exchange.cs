@@ -6,7 +6,7 @@ using ClipboardPal.Core.Services;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     internal ClipExchangeWindow? ExchangeWindow { get; private set; }
     internal Task PendingExchange { get; private set; } = Task.CompletedTask;

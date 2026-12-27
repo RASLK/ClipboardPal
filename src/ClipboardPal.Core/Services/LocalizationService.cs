@@ -39,10 +39,13 @@ public sealed partial class LocalizationService : ILocalizationService
         AddSettingsTranslations();
         AddHistoryClearTranslations();
         AddCaptureTranslations();
+        AddCaptureClarityTranslations();
         AddPanelTranslations();
+        AddCardKindTranslations();
         AddTextActionsTranslations();
         AddOcrReviewTranslations();
         AddOcrRegionsTranslations();
+        AddOcrRegionEditingTranslations();
         AddTemplateTranslations();
         AddArchiveTranslations();
         AddSavedSearchTranslations();
@@ -52,8 +55,14 @@ public sealed partial class LocalizationService : ILocalizationService
         AddImageComparisonTranslations();
         AddBurstStripTranslations();
         AddAppearanceTranslations();
+        AddGalleryTranslations();
         AddEditorTranslations();
         AddRecordingTranslations();
+        AddRecordingRecoveryTranslations();
+        AddRetentionPreviewStrings();
+        AddPanelIntentTranslations();
+        AddCaptureRetryTranslations();
+        AddObservationTranslations();
         AddProtectedArchiveTranslations();
         AddOperationsTranslations();
         AddExchangeTranslations();

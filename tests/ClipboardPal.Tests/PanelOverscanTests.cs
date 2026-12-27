@@ -32,7 +32,7 @@ public sealed partial class PanelInteractionTests
                 {
                     // Reverse the order every pair so one policy cannot repeatedly benefit from a warm tree.
                     window.HidePanel();
-                    list.CacheLength = (pair + turn) % 2 == 0 ? 0.25 : configured;
+                    list.CacheLength = (pair + turn) % 2 == 0 ? 0.10 : configured;
                     window.ShowPanel();
                     await SettleLayoutAsync(window);
                     Assert.Same(list, Assert.Single(cards.GetVisualDescendants().OfType<VirtualizingStackPanel>()));

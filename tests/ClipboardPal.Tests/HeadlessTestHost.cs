@@ -56,6 +56,7 @@ internal sealed class HeadlessTestHost
     /// <summary>Owns the application selector until all of the callback's asynchronous work has returned.</summary>
     internal async Task<T> Dispatch<T>(Func<Task<T>> action, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (Interlocked.CompareExchange(ref _activeFactory, _factory, null) is not null)
         {
             throw new InvalidOperationException("Headless scenarios must run in the non-parallel rendering collection.");
@@ -68,7 +69,16 @@ internal sealed class HeadlessTestHost
             {
                 session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(HeadlessTestHost).Assembly);
             }
-            return await session.Dispatch<T>(action, token).ConfigureAwait(false);
+            // Avalonia.Headless 11.3.18 stops its nested dispatcher frame on token cancellation
+            // and then blocks on the callback. Its async cleanup still needs this same dispatcher.
+            // Cancel the scenario cooperatively and keep pumping until all its work has returned.
+            return await session.Dispatch<T>(async () =>
+            {
+                token.ThrowIfCancellationRequested();
+                var result = await action();
+                token.ThrowIfCancellationRequested();
+                return result;
+            }, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {

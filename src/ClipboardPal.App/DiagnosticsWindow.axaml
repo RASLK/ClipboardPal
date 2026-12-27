@@ -23,7 +23,7 @@
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="3">
             <TextBlock x:Name="MemoryLabel" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock x:Name="MemoryText" />
+            <TextBlock x:Name="MemoryText" TextWrapping="Wrap" />
           </StackPanel>
         </Grid>
         <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,12,0,0">

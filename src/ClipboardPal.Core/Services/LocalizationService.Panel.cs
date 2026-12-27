@@ -40,6 +40,8 @@ public sealed partial class LocalizationService
         Translate("time.yesterday", "yesterday {0}", "вчера {0}", "gestern {0}", "hier à {0}", "昨天 {0}", "昨日 {0}");
         Translate("panel.command.find", "Search clips", "Поиск по клипам", "Clips suchen", "Rechercher des éléments", "搜索剪贴记录", "クリップを検索");
         Translate("panel.command.pasteText", "Paste as text", "Вставить как текст", "Als Text einfügen", "Coller en texte", "以文本粘贴", "テキストとして貼り付け");
+        Translate("panel.action.copy", "Copy", "Копировать", "Kopieren", "Copier", "复制", "コピー");
+        Translate("panel.action.draft", "Edit a copy", "В черновик", "Kopie bearbeiten", "Modifier une copie", "编辑副本", "コピーを編集");
         Translate("panel.command.copy", "Copy to clipboard", "Скопировать в буфер", "In die Zwischenablage kopieren", "Copier dans le presse-papiers", "复制到剪贴板", "クリップボードにコピー");
         Translate("panel.command.unpin", "Unpin", "Открепить", "Loslösen", "Désépingler", "取消固定", "固定を解除");
         Translate("panel.command.restore", "Restore clip", "Восстановить клип", "Clip wiederherstellen", "Restaurer l’élément", "恢复剪贴记录", "クリップを復元");

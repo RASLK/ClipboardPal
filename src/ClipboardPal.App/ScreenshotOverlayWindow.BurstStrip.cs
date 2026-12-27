@@ -5,7 +5,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private BurstStripSession? _strip;
     private Task _stripCleanup = Task.CompletedTask;

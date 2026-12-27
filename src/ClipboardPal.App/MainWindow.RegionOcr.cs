@@ -10,7 +10,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     /// <summary>Keeps the selected pixels available for a deliberate retry after a recognition failure.</summary>
     /// <param name="Png">PNG bytes for the selected crop to retry</param>

@@ -9,7 +9,7 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Edits a private draft. Only an explicit copy publishes it to the clipboard.</summary>
-public partial class TextToolsWindow : Window
+internal partial class TextToolsWindow : Window
 {
     private readonly string[] _parts;
     private readonly ILocalizationService _l10n;

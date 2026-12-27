@@ -5,7 +5,7 @@ using ClipboardPal.Core.Services;
 
 namespace ClipboardPal;
 
-public partial class SettingsWindow
+internal partial class SettingsWindow
 {
     private static readonly string[] StorageUnits = ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
     private readonly Func<CancellationToken, Task<HistoryStorageUsage>> _measureStorage;

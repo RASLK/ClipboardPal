@@ -107,24 +107,20 @@
                     BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
                     Background="{DynamicResource PanelBrush}">
               <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <Grid>
-                  <Canvas IsHitTestVisible="False">
-                    <Border Name="CategoryHighlight" CornerRadius="8"
-                            Width="{CompiledBinding ((TabItem)SelectedItem).Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
-                            Height="{CompiledBinding ((TabItem)SelectedItem).Bounds.Height, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
-                            Canvas.Top="{CompiledBinding ((TabItem)SelectedItem).Bounds.Y, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=0}"
-                            IsVisible="{CompiledBinding ((TabItem)SelectedItem).IsVisible, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=False}"
-                            Background="{DynamicResource AccentSoftBrush}">
-                      <Border Width="3" Height="17" CornerRadius="2" HorizontalAlignment="Left"
-                              VerticalAlignment="Center" Background="{DynamicResource ThemeDetailBrush}" />
-                    </Border>
-                  </Canvas>
-                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                </Grid>
+                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
               </ScrollViewer>
             </Border>
-            <Grid Grid.Column="1" RowDefinitions="5,*">
-              <Border Name="SettingsSectionAccent" Width="48" Height="3" CornerRadius="1.5"
+            <Grid Grid.Column="1" RowDefinitions="5,*" ClipToBounds="True">
+              <Border Grid.Row="1" Name="SettingsSectionTint" Height="168" Margin="9,0,0,0"
+                      VerticalAlignment="Top" CornerRadius="12" Opacity="0" IsHitTestVisible="False">
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                    <GradientStop Color="{DynamicResource SystemAccentColor}" Offset="0" />
+                    <GradientStop Color="Transparent" Offset="1" />
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+              <Border Name="SettingsSectionAccent" Width="68" Height="3" CornerRadius="1.5"
                       HorizontalAlignment="Left" VerticalAlignment="Top" Margin="19,0,0,0"
                       RenderTransformOrigin="0%,50%" IsHitTestVisible="False"
                       IsVisible="{CompiledBinding ((TabItem)SelectedItem).IsVisible, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=False}"
@@ -142,26 +138,63 @@
       <Setter Property="Width" Value="166" />
       <Setter Property="Padding" Value="12,8" />
       <Setter Property="MinHeight" Value="40" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Grid>
+              <Border Name="CategorySurface" CornerRadius="8" Background="Transparent"
+                      BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False" />
+              <Border Name="CategoryMarker" Width="3" Height="17" CornerRadius="2" HorizontalAlignment="Left"
+                      VerticalAlignment="Center" Background="{DynamicResource ThemeDetailBrush}"
+                      IsVisible="{TemplateBinding IsSelected}" IsHitTestVisible="False" />
+              <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}" />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem:pointerover:not(:selected) /template/ Border#CategorySurface">
+      <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem:selected /template/ Border#CategorySurface">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem:pointerover /template/ Border#CategorySurface, TabControl.settings-nav.rail > TabItem:selected /template/ Border#CategorySurface">
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+    </Style>
+    <Style Selector="TabControl.settings-nav.rail > TabItem:focus-visible /template/ Border#CategorySurface">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Window:not(.reduced) TabControl.settings-nav.rail:not(.filtering) > TabItem /template/ Border#CategorySurface">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.22" Easing="CubicEaseOut" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.22" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
     </Style>
     <Style Selector="TabControl.settings-nav.rail > TabItem:selected">
+      <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="TabControl.settings-nav.rail > TabItem:selected Grid.nav-label > local|ThemeGlyph">
       <Setter Property="Foreground" Value="{DynamicResource ThemeDetailBrush}" />
     </Style>
-    <!-- Snap the highlight to the selected row. Its motion must never pass through another category. -->
-    <Style Selector="Window:not(.reduced) TabControl.settings-nav.rail.section-arrival /template/ Border#CategoryHighlight">
+    <!-- The tab surface and page tint animate independently of the marker, text and input. -->
+    <Style Selector="Window:not(.reduced) TabControl.settings-nav.rail.section-arrival /template/ Border#SettingsSectionTint">
       <Style.Animations>
-        <Animation Duration="0:0:0.17" Easing="CubicEaseOut">
-          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleY" Value="0.76" /></KeyFrame>
-          <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+        <Animation Duration="0:0:0.38" Easing="SineEaseInOut">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.11" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0" /></KeyFrame>
         </Animation>
       </Style.Animations>
     </Style>
     <Style Selector="Window:not(.reduced) TabControl.settings-nav.rail.section-arrival /template/ Border#SettingsSectionAccent">
       <Style.Animations>
-        <Animation Duration="0:0:0.22" Easing="CubicEaseOut">
-          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.24" /></KeyFrame>
+        <Animation Duration="0:0:0.32" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.12" /></KeyFrame>
           <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /></KeyFrame>
         </Animation>
       </Style.Animations>
@@ -278,6 +311,51 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextAlignment" Value="Right" />
     </Style>
+
+    <Style Selector="RadioButton.palette.landscape">
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="Margin" Value="3,0,3,7" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <Border Name="Swatch" CornerRadius="10" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" ClipToBounds="True">
+              <Grid RowDefinitions="56,*">
+                <Border CornerRadius="9,9,0,0" ClipToBounds="True" Margin="1,1,1,0">
+                  <local:ThemeSwatch Palette="{TemplateBinding Tag}" />
+                </Border>
+                <TextBlock Grid.Row="1" Name="TileLabel" Text="{TemplateBinding Content}" TextWrapping="Wrap"
+                           Foreground="{TemplateBinding Foreground}" FontSize="{StaticResource CommandTextSize}" FontWeight="Medium"
+                           VerticalAlignment="Center" Margin="7,8" />
+                <Border Name="Chosen" Width="18" Height="18" CornerRadius="9" Margin="0,5,5,0"
+                        BorderThickness="1" BorderBrush="{DynamicResource PanelBrush}"
+                        Background="{DynamicResource AccentBrush}" Opacity="0" RenderTransform="scale(0.72)"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
+                  <Path Data="M1 4 L3.7 6.7 L9 1.4" Width="10" Height="8" StrokeLineCap="Round"
+                        StrokeJoin="Round" StrokeThickness="1.5" Stroke="{DynamicResource AccentTextBrush}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+              </Grid>
+            </Border>
+            <Border Name="TileOutline" CornerRadius="10" BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1" IsHitTestVisible="False" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.palette.landscape:pointerover /template/ Border#TileOutline">
+      <Setter Property="BorderBrush" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="RadioButton.palette.landscape:checked /template/ Border#TileOutline, RadioButton.palette.landscape:focus-visible /template/ Border#TileOutline">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Window:not(.reduced) RadioButton.palette.landscape /template/ Border#Chosen">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
   </Window.Styles>
 
   <DockPanel Margin="20,16,20,12">
@@ -287,7 +365,7 @@
          scattered across unrelated sections. -->
     <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,9,0,0">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto,Auto">
         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <TextBlock Text="{Binding AppVersionFull}" VerticalAlignment="Center"
                      Foreground="{DynamicResource TextMutedBrush}" FontSize="12" />
@@ -303,6 +381,10 @@
                    Text="{Binding UpdateStatus}" Foreground="{DynamicResource TextMutedBrush}"
                    FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
                    IsVisible="{Binding UpdateStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="4"
+                   Text="{Binding ResetRetentionFeedback}" Foreground="{DynamicResource TextMutedBrush}"
+                   FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"
+                   IsVisible="{Binding ResetRetentionFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
     </Border>
 
@@ -316,6 +398,8 @@
         <TextBlock Text="{Binding Loc[settings.title]}" FontSize="19" FontWeight="SemiBold"
                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
       </StackPanel>
+      <local:ThemeScene Grid.Column="1" x:Name="SettingsGarland" Placement="Garland"
+                        Margin="14,0" MaxWidth="460" Height="38" />
       <Border Grid.Column="2" Classes="search-field" Background="{DynamicResource FieldBrush}"
               BorderThickness="1" CornerRadius="9" Padding="10,0,6,0" Height="36" Width="262"
               HorizontalAlignment="Right">
@@ -341,10 +425,23 @@
     </Grid>
     </Border>
 
-    <TextBlock x:Name="NoMatchesText" DockPanel.Dock="Top"
-               Classes="row-hint" Margin="2,0,0,10" IsVisible="False"
-               Text="{Binding Loc[settings.search.empty]}" />
-
+    <TextBlock x:Name="SearchNavigationHint" DockPanel.Dock="Top"
+               Classes="row-hint" Margin="2,0,0,9" IsVisible="False" TextWrapping="Wrap"
+               Text="{Binding Loc[settings.search.navigation]}" />
+    <Grid>
+    <Border x:Name="SearchEmptyState" Background="{DynamicResource PanelBrush}"
+            BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="14"
+            Margin="0,0,0,8" IsVisible="False">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" Spacing="12">
+        <local:ThemeGlyph Role="Search" Width="25" Height="25" HorizontalAlignment="Center"
+                          Foreground="{DynamicResource ThemeDetailBrush}" IsHitTestVisible="False" />
+        <TextBlock x:Name="NoMatchesText" Classes="row-title" TextWrapping="Wrap" TextAlignment="Center"
+                   IsVisible="{Binding #SearchEmptyState.IsVisible}" AutomationProperties.LiveSetting="Polite"
+                   Text="{Binding Loc[settings.search.empty]}" />
+        <Button Classes="quiet" HorizontalAlignment="Center" Click="SettingsSearchClear_Click"
+                Content="{Binding Loc[tip.search.clear]}" />
+      </StackPanel>
+    </Border>
     <TabControl x:Name="SettingsTabs" Classes="settings-nav rail" TabStripPlacement="Left"
                 SelectionChanged="SettingsTabs_SelectionChanged">
 
@@ -356,8 +453,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.general]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.general]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -437,8 +534,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.capture]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.capture]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -640,8 +737,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.appearance]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.appearance]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -650,166 +747,84 @@
             </DockPanel>
 
             <Border Classes="section-card settings-group flat">
-              <StackPanel Spacing="9">
-                <Border x:Name="ThemePreview" Background="{DynamicResource PanelBrush}"
-                        CornerRadius="14" ClipToBounds="True">
-                  <Grid MinHeight="184">
-                    <local:ThemeScene x:Name="PreviewScene" Placement="Preview"
-                                      AutomationProperties.Name="{Binding Loc[theme.preview]}" />
-                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20,18" Spacing="10">
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <local:ThemeGlyph Role="Emblem" x:Name="PreviewEmblem" Width="20" Height="20"
-                                          Foreground="{DynamicResource ThemeDetailBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding ThemeLabel}" FontSize="21" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+              <Border x:Name="ThemePreview" Background="{DynamicResource PanelBrush}"
+                      CornerRadius="14" ClipToBounds="True">
+                <Grid MinHeight="184">
+                  <local:ThemeScene x:Name="PreviewScene" Placement="Preview"
+                                    AutomationProperties.Name="{Binding Loc[theme.preview]}" />
+                  <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20,18" Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <local:ThemeGlyph Role="Emblem" x:Name="PreviewEmblem" Width="20" Height="20"
+                                        Foreground="{DynamicResource ThemeDetailBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding ThemeLabel}" FontSize="21" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button Classes="primary" x:Name="EffectPreviewButton" Click="PreviewEffect_Click"
+                            AutomationProperties.Name="{Binding Loc[theme.preview.effect]}" Padding="11,7">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <local:ThemeGlyph Role="Save" Width="15" Height="15" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Loc[theme.preview.effect]}" FontSize="{StaticResource CommandTextSize}" VerticalAlignment="Center" />
                       </StackPanel>
-                      <Button Classes="primary" x:Name="EffectPreviewButton" Click="PreviewEffect_Click"
-                              AutomationProperties.Name="{Binding Loc[theme.preview.effect]}" Padding="11,7">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                          <local:ThemeGlyph Role="Save" Width="15" Height="15" VerticalAlignment="Center" />
-                          <TextBlock Text="{Binding Loc[theme.preview.effect]}" FontSize="12.5" VerticalAlignment="Center" />
-                        </StackPanel>
-                      </Button>
-                    </StackPanel>
-                    <ContentControl x:Name="PreviewFeedback" IsHitTestVisible="False"
-                                    HorizontalAlignment="Right" Margin="0,28,21,0" VerticalAlignment="Center" />
-                  </Grid>
-                </Border>
-                <UniformGrid Columns="6" x:Name="ThemeChoices" SizeChanged="PaletteSizeChanged">
-                  <RadioButton x:Name="ThemeSystemOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.system]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=System}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#313842" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="System" Foreground="#F6F7F9" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.system]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeLightOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.light]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Light}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#DBEDE6" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Light" Foreground="#126A62" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.light]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeDarkOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.dark]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Dark}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#29334B" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Dark" Foreground="#ABBEF1" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.dark]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeNewYearOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.newYear]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=NewYear}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#27495F" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Winter" Foreground="#CAEBFF" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.newYear]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeDuskOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.dusk]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Dusk}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#533E4C" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Dusk" Foreground="#FFD7BC" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.dusk]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeGraphiteOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.graphite]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Graphite}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#404B56" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Graphite" Foreground="#D4DEE9" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.graphite]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeNordicOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.nordic]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Nordic}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#DCEBF3" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Nordic" Foreground="#245E7E" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.nordic]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeAuroraOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.aurora]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Aurora}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#244C46" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Aurora" Foreground="#88E6BC" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.aurora]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeForestOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.forest]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Forest}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#445737" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Forest" Foreground="#BDD992" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.forest]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemePaperOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.paper]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Paper}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#EEDFC8" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Paper" Foreground="#704D31" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.paper]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeMidnightOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.midnight]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Midnight}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#354470" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Midnight" Foreground="#BCC7FF" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.midnight]}" />
-                    </StackPanel>
-                  </RadioButton>
-                  <RadioButton x:Name="ThemeAutumnOption" GroupName="Theme" Classes="palette"
-                               AutomationProperties.Name="{Binding Loc[theme.autumn]}"
-                               IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Autumn}">
-                    <StackPanel Spacing="6">
-                      <Border Background="#63402E" CornerRadius="17" Width="34" Height="34" HorizontalAlignment="Center">
-                        <local:ThemeGlyph Role="Autumn" Foreground="#FFBD86" Width="20" Height="20"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Loc[theme.autumn]}" />
-                    </StackPanel>
-                  </RadioButton>
-                </UniformGrid>
-              </StackPanel>
+                    </Button>
+                  </StackPanel>
+                  <ContentControl x:Name="PreviewFeedback" IsHitTestVisible="False"
+                                  HorizontalAlignment="Right" Margin="0,28,21,0" VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="{Binding Loc[theme.gallery]}" />
+            <Border Classes="section-card settings-group flat">
+              <UniformGrid Columns="6" x:Name="ThemeChoices" SizeChanged="PaletteSizeChanged">
+                <RadioButton x:Name="ThemeSystemOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.System}" Content="{Binding Loc[theme.system]}"
+                             AutomationProperties.Name="{Binding Loc[theme.system]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=System}" />
+                <RadioButton x:Name="ThemeLightOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Light}" Content="{Binding Loc[theme.light]}"
+                             AutomationProperties.Name="{Binding Loc[theme.light]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Light}" />
+                <RadioButton x:Name="ThemeDarkOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Dark}" Content="{Binding Loc[theme.dark]}"
+                             AutomationProperties.Name="{Binding Loc[theme.dark]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Dark}" />
+                <RadioButton x:Name="ThemeNewYearOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.NewYear}" Content="{Binding Loc[theme.newYear]}"
+                             AutomationProperties.Name="{Binding Loc[theme.newYear]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=NewYear}" />
+                <RadioButton x:Name="ThemeDuskOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Dusk}" Content="{Binding Loc[theme.dusk]}"
+                             AutomationProperties.Name="{Binding Loc[theme.dusk]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Dusk}" />
+                <RadioButton x:Name="ThemeGraphiteOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Graphite}" Content="{Binding Loc[theme.graphite]}"
+                             AutomationProperties.Name="{Binding Loc[theme.graphite]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Graphite}" />
+                <RadioButton x:Name="ThemeNordicOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Nordic}" Content="{Binding Loc[theme.nordic]}"
+                             AutomationProperties.Name="{Binding Loc[theme.nordic]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Nordic}" />
+                <RadioButton x:Name="ThemeAuroraOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Aurora}" Content="{Binding Loc[theme.aurora]}"
+                             AutomationProperties.Name="{Binding Loc[theme.aurora]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Aurora}" />
+                <RadioButton x:Name="ThemeForestOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Forest}" Content="{Binding Loc[theme.forest]}"
+                             AutomationProperties.Name="{Binding Loc[theme.forest]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Forest}" />
+                <RadioButton x:Name="ThemePaperOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Paper}" Content="{Binding Loc[theme.paper]}"
+                             AutomationProperties.Name="{Binding Loc[theme.paper]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Paper}" />
+                <RadioButton x:Name="ThemeMidnightOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Midnight}" Content="{Binding Loc[theme.midnight]}"
+                             AutomationProperties.Name="{Binding Loc[theme.midnight]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Midnight}" />
+                <RadioButton x:Name="ThemeAutumnOption" GroupName="Theme" Classes="palette landscape"
+                             Tag="{x:Static m:ThemeKind.Autumn}" Content="{Binding Loc[theme.autumn]}"
+                             AutomationProperties.Name="{Binding Loc[theme.autumn]}"
+                             IsChecked="{Binding Settings.Theme, Mode=TwoWay, Converter={StaticResource EnumMatch}, ConverterParameter=Autumn}" />
+              </UniformGrid>
             </Border>
 
             <Border Classes="section-card">
@@ -828,6 +843,7 @@
                     <ComboBoxItem Content="{Binding Loc[appearance.effects.off]}" Tag="{x:Static m:PanelEffects.Off}" />
                     <ComboBoxItem Content="{Binding Loc[appearance.effects.subtle]}" Tag="{x:Static m:PanelEffects.Subtle}" />
                     <ComboBoxItem Content="{Binding Loc[appearance.effects.standard]}" Tag="{x:Static m:PanelEffects.Standard}" />
+                    <ComboBoxItem Content="{Binding Loc[appearance.effects.atmospheric]}" Tag="{x:Static m:PanelEffects.Atmospheric}" />
                   </ComboBox>
                 </Grid>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -933,8 +949,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.panel]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.panel]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -1170,8 +1186,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.behavior]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.behavior]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -1330,8 +1346,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.ocr]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.ocr]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -1388,8 +1404,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.history]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.history]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -1421,16 +1437,6 @@
                     </StackPanel>
                   <ToggleSwitch Grid.Column="1" IsChecked="{Binding Settings.CaptureImages}" />
                 </Grid>
-
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="row-title" Text="{Binding Loc[row.history.limit]}" />
-                  <TextBlock Classes="row-hint" Text="{Binding HistoryLimitHint}" />
-                  <!-- A slider compressed 50-100000 into one track before, so a tiny mouse
-                       move could jump the value by thousands. A precise numeric field fixes that. -->
-                  <NumericUpDown Minimum="50" Maximum="{Binding HistoryLimitMaximum}" Increment="10"
-                                 FormatString="0" HorizontalAlignment="Left" Width="140"
-                                 Value="{Binding Settings.MaxHistoryItems, Converter={StaticResource IntToDecimal}}" />
-                </StackPanel>
 
                 <StackPanel Spacing="4">
                   <TextBlock Classes="row-title" Text="{Binding Loc[row.exclude]}" />
@@ -1493,18 +1499,38 @@
                   <Button Content="{Binding Loc[history.retry]}" Command="{Binding History.RetryHistoryCommand}"
                           IsVisible="{Binding History.CanRetryHistorySave}" />
                 </StackPanel>
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="row-title" Text="{Binding Loc[row.retention]}" />
-                  <TextBlock Classes="row-hint" Text="{Binding Loc[hint.retention]}" />
-                  <ComboBox SelectedIndex="{Binding Settings.HistoryRetention, Converter={StaticResource EnumInt}, ConverterParameter=HistoryRetention}">
-                    <ComboBoxItem Content="{Binding Loc[ret.day]}" />
-                    <ComboBoxItem Content="{Binding Loc[ret.week]}" />
-                    <ComboBoxItem Content="{Binding Loc[ret.month]}" />
-                    <ComboBoxItem Content="{Binding Loc[ret.3months]}" />
-                    <ComboBoxItem Content="{Binding Loc[ret.6months]}" />
-                    <ComboBoxItem Content="{Binding Loc[ret.year]}" />
-                    <ComboBoxItem Content="{Binding Loc[ret.forever]}" />
-                  </ComboBox>
+                <StackPanel Spacing="10">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.history.limit]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding HistoryLimitHint}" />
+                    <NumericUpDown x:Name="HistoryLimitInput" Minimum="50" Maximum="{Binding HistoryLimitMaximum}" Increment="10"
+                                   FormatString="0" HorizontalAlignment="Left" Width="140"
+                                   AutomationProperties.Name="{Binding Loc[row.history.limit]}"
+                                   Value="{Binding HistoryLimitDraft, Converter={StaticResource IntToDecimal}}" />
+                  </StackPanel>
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="row-title" Text="{Binding Loc[row.retention]}" />
+                    <TextBlock Classes="row-hint" Text="{Binding Loc[hint.retention]}" />
+                    <ComboBox x:Name="HistoryRetentionInput" AutomationProperties.Name="{Binding Loc[row.retention]}"
+                              SelectedIndex="{Binding HistoryRetentionDraft, Converter={StaticResource EnumInt}, ConverterParameter=HistoryRetention}">
+                      <ComboBoxItem Content="{Binding Loc[ret.day]}" />
+                      <ComboBoxItem Content="{Binding Loc[ret.week]}" />
+                      <ComboBoxItem Content="{Binding Loc[ret.month]}" />
+                      <ComboBoxItem Content="{Binding Loc[ret.3months]}" />
+                      <ComboBoxItem Content="{Binding Loc[ret.6months]}" />
+                      <ComboBoxItem Content="{Binding Loc[ret.year]}" />
+                      <ComboBoxItem Content="{Binding Loc[ret.forever]}" />
+                    </ComboBox>
+                  </StackPanel>
+                  <WrapPanel Orientation="Horizontal" IsVisible="{Binding HasRetentionDraft}">
+                    <Button x:Name="ReviewHistoryRetentionButton" Content="{Binding Loc[history.retention.review]}"
+                            Command="{Binding ApplyRetentionDraftCommand}" Padding="14,8" Margin="0,0,8,4" />
+                    <Button Content="{Binding Loc[history.retention.discard]}" Classes="quiet"
+                            Command="{Binding DiscardRetentionDraftCommand}" Padding="14,8" Margin="0,0,0,4" />
+                  </WrapPanel>
+                  <TextBlock Classes="row-hint" Text="{Binding HistoryRetentionFeedback}" TextWrapping="Wrap"
+                             AutomationProperties.LiveSetting="Polite"
+                             IsVisible="{Binding HistoryRetentionFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
 
                 <StackPanel Spacing="6">
@@ -1575,8 +1601,8 @@
             <TextBlock Grid.Column="1" Text="{Binding Loc[settings.tab.permissions]}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </Grid>
         </TabItem.Header>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Padding="19,0,8,0">
-          <StackPanel Spacing="8" MaxWidth="740">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" MaxWidth="740" Margin="19,0,8,0">
             <DockPanel>
               <TextBlock Classes="page-title" Text="{Binding Loc[settings.tab.permissions]}" />
               <ContentControl Classes="section-deck narrow" Theme="{StaticResource SectionDeck}" SizeChanged="SectionDeck_SizeChanged">
@@ -1625,5 +1651,6 @@
       </TabItem>
 
     </TabControl>
+    </Grid>
   </DockPanel>
 </Window>

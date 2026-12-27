@@ -6,7 +6,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private sealed class RecordingWindowVisibleException : Exception;
 

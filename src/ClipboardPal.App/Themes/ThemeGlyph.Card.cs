@@ -9,6 +9,8 @@ internal sealed partial class ThemeGlyph
     private static readonly Geometry LinkEnd = Geometry.Parse("M8 13V16A4 4 0 0 0 16 16V13");
     private static readonly Geometry Mountains = Geometry.Parse("M3 17L9 11L13 15L16 12L21 17");
     private static readonly Geometry Eye = Geometry.Parse("M2 12Q12 -3 22 12Q12 27 2 12Z");
+    private static readonly Geometry CodeBracket = Geometry.Parse("M8 5L2 12L8 19 M16 5L22 12L16 19");
+    private static readonly Geometry Dropper = Geometry.Parse("M3 17L14 6L18 10L7 21L2 22Z M12 4L20 12 M15 7L19 3Q22 1 22 5L18 9");
     private static readonly Geometry Pencil = Geometry.Parse("M3 20L5 14L16 3L20 7L9 18Z M13 6L17 10");
     private static readonly Geometry Bin = Geometry.Parse("M5 8L6 21H18L19 8 M10 11V17 M14 11V17");
     private static readonly Geometry Lid = Geometry.Parse("M3 6H21 M9 3H15");
@@ -38,6 +40,16 @@ internal sealed partial class ThemeGlyph
         var t = Engagement;
         switch (Role)
         {
+            case GlyphRole.ClipCode:
+                context.DrawGeometry(null, pen, CodeBracket);
+                context.DrawLine(pen, new Point(14 + t, 3), new Point(10 - t, 21));
+                break;
+            case GlyphRole.ClipColor:
+                using (context.PushTransform(Matrix.CreateTranslation(t, -t)))
+                {
+                    context.DrawGeometry(null, pen, Dropper);
+                }
+                break;
             case GlyphRole.ClipText:
                 context.DrawLine(pen, new Point(4, 5), new Point(16 + 4 * t, 5));
                 context.DrawLine(pen, new Point(4, 12), new Point(20 - 5 * t, 12));

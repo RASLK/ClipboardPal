@@ -211,13 +211,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         Loc.Detach();
         ConfirmAsync = null;
         ConfirmHistoryClearAsync = null;
+        ConfirmHistoryRetentionAsync = null;
         ClearAllHistoryCommand.Cancel();
+        ApplyRetentionDraftCommand.Cancel();
+        ResetDefaultsCommand.Cancel();
     }
 
     /// <summary>Refreshes computed labels after switching the UI language.</summary>
     private void LanguageChanged()
     {
         OnPropertyChanged(nameof(HistoryClearFeedback));
+        OnPropertyChanged(nameof(HistoryRetentionFeedback));
+        OnPropertyChanged(nameof(ResetRetentionFeedback));
         OnPropertyChanged(nameof(HistoryLimitHint));
         OnPropertyChanged(nameof(QuickSlotsHint));
         OnPropertyChanged(nameof(PanelHotkeyError));
@@ -232,6 +237,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Updates dependent controls and applies desktop settings that take effect immediately.</summary>
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(AppSettings.MaxHistoryItems) or nameof(AppSettings.HistoryRetention))
+        {
+            RefreshRetentionDraft();
+        }
         if (e.PropertyName == nameof(AppSettings.Hotkey))
         {
             if (!IsCapturingHotkey)
@@ -623,17 +632,31 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Restores the default profile values while reflecting the current login-start status.</summary>
+    /// <summary>Restores defaults, asking for separate approval when the reset affects retained cards.</summary>
     [RelayCommand]
-    private async Task ResetDefaultsAsync()
+    private async Task ResetDefaultsAsync(CancellationToken cancellationToken)
     {
+        // Reset changes the deletion destination to the default before a lower limit takes effect.
         if (ConfirmAsync is not null &&
             !await ConfirmAsync(_l10n["settings.reset.confirm"], _l10n["settings.reset.confirm.yes"]).ConfigureAwait(true))
         {
             return;
         }
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var defaults = HistoryRetentionPolicy.Read(new AppSettings());
+        var current = HistoryRetentionPolicy.Read(Settings);
+        if ((defaults.Limit != current.Limit || defaults.Period != current.Period) &&
+            await ReviewAndApplyRetentionAsync(defaults, reset: true, cancellationToken) != RetentionReviewOutcome.Applied)
+        {
+            return;
+        }
 
         Settings.ResetToDefaults();
+        DiscardRetentionDraft();
         Settings.LaunchAtLogin = _autostart.IsEnabled;
         HotkeyDisplay = Settings.Hotkey.ToString();
         ScreenshotHotkeyDisplay = Settings.ScreenshotHotkey.ToString();

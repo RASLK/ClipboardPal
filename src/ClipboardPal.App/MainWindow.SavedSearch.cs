@@ -6,7 +6,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private readonly HashSet<PhysicalKey> _libraryEnterKeys = [];
     private Task? _libraryClosed;

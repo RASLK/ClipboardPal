@@ -8,7 +8,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private static readonly (string Label, PixelSize Ratio)[] SelectionRatios =
     [
@@ -163,7 +163,7 @@ public partial class ScreenshotOverlayWindow
     /// <summary>Uses the capture backend's actual coordinate grid and labels it independently of the editor scale.</summary>
     private (CaptureRegionGrid Grid, string UnitKey)? GetConstraintGrid()
     {
-        if (_showingBurst || _frameError || _initialCaptureDisplay is null)
+        if (IsCroppedFrame || _frameError || _initialCaptureDisplay is null)
         {
             return null;
         }

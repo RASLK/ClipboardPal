@@ -102,6 +102,23 @@ public sealed partial class PanelInteractionTests
             Assert.False(glyph.IsAnimating(ThemeGlyph.EngagementProperty));
         });
 
+    /// <summary>Checks the active header control and rules out a second stripe on top of the selected card.</summary>
+    private static void AssertCardSelection(Border card, bool selected)
+    {
+        var borders = card.GetVisualDescendants().OfType<Border>().ToArray();
+        Assert.DoesNotContain(borders, border => border.Classes.Contains("selection-mark"));
+        var indicator = Assert.Single(borders, border =>
+            border.Classes.Contains("card-select-indicator") && border.IsEffectivelyVisible);
+        Assert.False(indicator.IsHitTestVisible);
+        var dot = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(indicator.Child);
+        Assert.Equal(selected, dot.IsVisible);
+        if (selected)
+        {
+            Assert.Equal(card.BorderBrush, dot.Fill);
+            Assert.Equal(card.BorderBrush, indicator.BorderBrush);
+        }
+    }
+
     /// <summary>Selection and focus light the current clip only. Recycling must not carry a previous clip's check.</summary>
     [Fact]
     public Task CardFocusAndPinStayWithTheClipAcrossVirtualization() =>
@@ -130,8 +147,8 @@ public sealed partial class PanelInteractionTests
             Assert.True(Application.Current!.TryGetResource("AccentBrush", window.ActualThemeVariant, out var accent));
             Assert.Equal(accent, selected.BorderBrush);
             Assert.NotEqual(accent, first.BorderBrush);
-            Assert.Equal(0, CardPart<Border>(first, "selection-mark").Opacity);
-            Assert.Equal(1, CardPart<Border>(selected, "selection-mark").Opacity);
+            AssertCardSelection(first, false);
+            AssertCardSelection(selected, true);
             var kind = selected.GetVisualDescendants().OfType<ThemeGlyph>().Single(g => g.Role == GlyphRole.ClipText);
             clock.Advance(TimeSpan.FromMilliseconds(50));
             AssertIntermediateStroke(kind, ThemeGlyph.EngagementProperty);
@@ -139,8 +156,8 @@ public sealed partial class PanelInteractionTests
             await SettleLayoutAsync(window);
             Assert.Equal(accent, first.BorderBrush);
             Assert.NotEqual(accent, selected.BorderBrush);
-            Assert.Equal(1, CardPart<Border>(first, "selection-mark").Opacity);
-            Assert.Equal(0, CardPart<Border>(selected, "selection-mark").Opacity);
+            AssertCardSelection(first, true);
+            AssertCardSelection(selected, false);
             Press(window, Key.End, PhysicalKey.End);
             await SettleLayoutAsync(window);
             var last = CardAt(window, model.FilteredItems.Count - 1);
@@ -174,33 +191,32 @@ public sealed partial class PanelInteractionTests
         {
             var first = CardAt(window, 0);
             var second = CardAt(window, 1);
-            var firstMark = CardPart<Border>(first, "selection-mark");
-            var secondMark = CardPart<Border>(second, "selection-mark");
+            var light = CardPart<Border>(second, "card-light");
             var firstActions = CardPart<StackPanel>(first, "card-actions");
             var secondActions = CardPart<StackPanel>(second, "card-actions");
-            Assert.Equal(1, firstMark.Opacity);
-            Assert.Equal(0, secondMark.Opacity);
-            Assert.Null(secondMark.Transitions);
-            Assert.False(secondMark.IsHitTestVisible);
+            AssertCardSelection(first, true);
+            AssertCardSelection(second, false);
+            Assert.Null(light.Transitions);
+            Assert.False(light.IsHitTestVisible);
 
             Press(window, Key.Right, PhysicalKey.ArrowRight);
             await SettleLayoutAsync(window);
             Assert.True(SearchBox(window).IsFocused);
-            Assert.Equal(0, firstMark.Opacity);
-            Assert.Equal(1, secondMark.Opacity);
+            AssertCardSelection(first, false);
+            AssertCardSelection(second, true);
             Assert.Equal(1, secondActions.Opacity);
             Assert.True(firstActions.Opacity < 1);
 
             window.MouseMove(first.TranslatePoint(new Point(8, 40), window)!.Value);
             await SettleLayoutAsync(window);
             Assert.Equal(1, firstActions.Opacity);
-            Assert.Equal(0, firstMark.Opacity);
-            Assert.Equal(1, secondMark.Opacity);
+            AssertCardSelection(first, false);
+            AssertCardSelection(second, true);
 
             settings.ReducePanelMotion = false;
-            Assert.NotNull(secondMark.Transitions);
+            Assert.NotNull(light.Transitions);
             window.HidePanel();
-            Assert.Null(secondMark.Transitions);
+            Assert.Null(light.Transitions);
         });
 
     /// <summary>Checks the working clip area and search focus at the supported minimum horizontal height.</summary>
@@ -287,7 +303,7 @@ public sealed partial class PanelInteractionTests
         }
 
         var localization = new LocalizationService();
-        await WithPanelAsync(PanelDocumentationClips(), async (window, _, settings, platform, token) =>
+        await WithPanelAsync(PanelDocumentationClips(), async (window, model, settings, platform, token) =>
         {
             var app = Assert.IsAssignableFrom<App>(Application.Current);
             var previousTimes = RelativeTimeConverter.Localize;
@@ -340,6 +356,30 @@ public sealed partial class PanelInteractionTests
                     animation.Complete();
                 }
                 File.WriteAllBytes(Path.Combine(output, "panel-interaction.ru.webp"), buffer.ToArray());
+
+                // Keep the queue example in sync with the current selection styling and real command targets.
+                Press(window, Key.Home, PhysicalKey.Home);
+                await SettleCapturedPanelAsync(window, token);
+                var card = CardAt(window, 0);
+                AssertCardSelection(card, true);
+                var clip = Assert.IsType<ClipItem>(card.Tag);
+                Assert.False(clip.IsQueued);
+                var point = ActionCenter(window, CardPart<Button>(card, "queue-toggle"));
+                using var queueFile = File.Open(Path.Combine(output, "card-actions.ru.webp"), FileMode.CreateNew);
+                using var queueDemo = new AnimatedWebP(queueFile, quality: 92);
+                queueDemo.AddFrame(CapturePanelFrame(window), 650);
+                window.MouseMove(point);
+                await AddPanelFramesAsync(queueDemo, window, token);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                await SettleLayoutAsync(window);
+                Assert.True(clip.IsQueued);
+                Assert.Same(clip, model.SelectedClip);
+                await AddPanelFramesAsync(queueDemo, window, token);
+                window.MouseMove(new Point(5, 5));
+                await AddPanelFramesAsync(queueDemo, window, token);
+                queueDemo.AddFrame(CapturePanelFrame(window), 900);
+                queueDemo.Complete();
             }
             finally
             {

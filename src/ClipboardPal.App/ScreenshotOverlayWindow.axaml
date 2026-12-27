@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:converters="using:Avalonia.Data.Converters"
         xmlns:local="using:ClipboardPal"
         xmlns:platform="using:ClipboardPal.Platform"
         x:Class="ClipboardPal.ScreenshotOverlayWindow"
@@ -175,12 +176,6 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style Selector="TextBlock.goal-detail">
-      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="Margin" Value="0,2,0,0" />
-    </Style>
     <Style Selector="Border.compact Button.goal">
       <Setter Property="Padding" Value="5,3" />
     </Style>
@@ -230,7 +225,7 @@
                      Border.compact local|ThemeGlyph.action-icon, Border.compact Grid.record-icon">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Border.tiny Border#EscKey, TextBlock#RecordFormat">
+    <Style Selector="Border.tiny Border#CopyKey, TextBlock#RecordFormat">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Border#Toolbar Button.output">
@@ -342,7 +337,6 @@
       <StackPanel Orientation="Horizontal" Spacing="8">
         <local:ThemeGlyph Role="Emblem" Width="16" Height="16" Foreground="{DynamicResource ThemeDetailBrush}" />
         <TextBlock x:Name="SizeText" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" />
-        <TextBlock x:Name="ModeLabel" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
       </StackPanel>
     </Border>
 
@@ -357,24 +351,29 @@
                   StrokeThickness="2.8" StrokeLineCap="Round" Stroke="{DynamicResource TextMutedBrush}"
                   Width="10" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <WrapPanel Grid.Column="1" x:Name="FrameBar" VerticalAlignment="Center" IsVisible="False" ItemSpacing="5" LineSpacing="2">
-            <TextBlock x:Name="FrameTitle" Foreground="{DynamicResource ThemeDetailBrush}" FontSize="12.5"
-                       FontWeight="SemiBold" Margin="8,0" VerticalAlignment="Center" />
-            <Button x:Name="ShortcutFrame" Classes="icon-btn shot-command" Click="Frame_Click" />
-            <Button x:Name="LiveFrame" Classes="icon-btn shot-command" Click="Frame_Click" />
-            <Button x:Name="FreezeNow" Classes="icon-btn shot-command" Click="Frame_Click">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Path Classes="shot-glyph" Data="M6,4V14 M12,4V14" />
-                <TextBlock x:Name="FreezeLabel" />
-              </StackPanel>
-            </Button>
-            <Button x:Name="BurstButton" Classes="icon-btn shot-command" Click="Frame_Click">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Path Classes="shot-glyph" Data="M2,11V3H13 M5,14V6H16V15H5Z M6,13L9,10L12,13L14,11L16,13" />
-                <TextBlock x:Name="BurstLabel" />
-              </StackPanel>
-            </Button>
-          </WrapPanel>
+          <Panel Grid.Column="1" IsVisible="{Binding !#RecordActions.IsVisible}">
+            <WrapPanel x:Name="FrameBar" VerticalAlignment="Center" IsVisible="False" ItemSpacing="5" LineSpacing="2">
+              <TextBlock x:Name="FrameTitle" Foreground="{DynamicResource ThemeDetailBrush}" FontSize="12.5"
+                         FontWeight="SemiBold" Margin="8,0" VerticalAlignment="Center" />
+              <Button x:Name="ShortcutFrame" Classes="icon-btn shot-command" Click="Frame_Click" />
+              <Button x:Name="LiveFrame" Classes="icon-btn shot-command" Click="Frame_Click" />
+              <Button x:Name="FreezeNow" Classes="icon-btn shot-command" Click="Frame_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Classes="shot-glyph" Data="M6,4V14 M12,4V14" />
+                  <TextBlock x:Name="FreezeLabel" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="BurstButton" Classes="icon-btn shot-command" Click="Frame_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Classes="shot-glyph" Data="M2,11V3H13 M5,14V6H16V15H5Z M6,13L9,10L12,13L14,11L16,13" />
+                  <TextBlock x:Name="BurstLabel" />
+                </StackPanel>
+              </Button>
+            </WrapPanel>
+          </Panel>
+          <TextBlock Grid.Column="1" x:Name="LiveRecordingSource" IsVisible="False" VerticalAlignment="Center" Margin="8,0"
+                     FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource ThemeDetailBrush}" AutomationProperties.LiveSetting="Polite" />
           <Button Grid.Column="2" x:Name="PrecisionButton" Classes="icon-btn shot-command">
             <Path Classes="shot-glyph" Data="M9,2V6 M9,12V16 M2,9H6 M12,9H16 M9,6A3,3 0 1 1 9,12A3,3 0 1 1 9,6" />
             <Button.Flyout>
@@ -418,60 +417,56 @@
           <TextBlock x:Name="GoalShortcut" Grid.Column="5" VerticalAlignment="Center" FontSize="11" Margin="4,0"
                      Foreground="{DynamicResource TextMutedBrush}" />
         </Grid>
-        <Grid x:Name="RecentBar" ClipToBounds="True" IsVisible="False" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5" Margin="2,0">
-          <Button Classes="icon-btn shot-command" x:Name="RecentButton" Click="Frame_Click" />
-          <Button Grid.Column="1" Classes="icon-btn shot-command" x:Name="PreviousFrame" Click="StepFrame_Click">
-            <Path Classes="shot-glyph" Data="M11,4L6,9L11,14" />
-          </Button>
-          <Slider Grid.Column="2" x:Name="RecentSlider" Minimum="0" Maximum="1" TickFrequency="1"
-                  IsSnapToTickEnabled="True" ValueChanged="RecentSlider_Changed" MinWidth="40" />
-          <Button Grid.Column="3" Classes="icon-btn shot-command" x:Name="NextFrame" Click="StepFrame_Click">
-            <Path Classes="shot-glyph" Data="M7,4L12,9L7,14" />
-          </Button>
-          <TextBlock Grid.Column="4" x:Name="RecentTime" FontSize="13" Foreground="{DynamicResource ThemeDetailBrush}"
-                     MinWidth="45" VerticalAlignment="Center" />
-          <Button Grid.Column="5" Classes="icon-btn shot-command" x:Name="OpenBurstStrip" Click="OpenBurstStrip_Click">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Path Classes="shot-glyph" Data="M2,3H16V15H2Z M2,6H16 M2,12H16 M6,3V6 M12,3V6 M6,12V15 M12,12V15" />
-              <TextBlock x:Name="OpenBurstStripLabel" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
-        </Grid>
+        <Panel>
+          <Panel.IsVisible>
+            <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
+              <Binding Path="#RecentBar.IsVisible" />
+              <Binding Path="!#RecordActions.IsVisible" />
+            </MultiBinding>
+          </Panel.IsVisible>
+          <Grid x:Name="RecentBar" ClipToBounds="True" IsVisible="False" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5" Margin="2,0">
+            <Button Classes="icon-btn shot-command" x:Name="RecentButton" Click="Frame_Click" />
+            <Button Grid.Column="1" Classes="icon-btn shot-command" x:Name="PreviousFrame" Click="StepFrame_Click">
+              <Path Classes="shot-glyph" Data="M11,4L6,9L11,14" />
+            </Button>
+            <Slider Grid.Column="2" x:Name="RecentSlider" Minimum="0" Maximum="1" TickFrequency="1"
+                    IsSnapToTickEnabled="True" ValueChanged="RecentSlider_Changed" MinWidth="40" />
+            <Button Grid.Column="3" Classes="icon-btn shot-command" x:Name="NextFrame" Click="StepFrame_Click">
+              <Path Classes="shot-glyph" Data="M7,4L12,9L7,14" />
+            </Button>
+            <TextBlock Grid.Column="4" x:Name="RecentTime" FontSize="13" Foreground="{DynamicResource ThemeDetailBrush}"
+                       MinWidth="45" VerticalAlignment="Center" />
+            <Button Grid.Column="5" Classes="icon-btn shot-command" x:Name="OpenBurstStrip" Click="OpenBurstStrip_Click">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Path Classes="shot-glyph" Data="M2,3H16V15H2Z M2,6H16 M2,12H16 M6,3V6 M12,3V6 M6,12V15 M12,12V15" />
+                <TextBlock x:Name="OpenBurstStripLabel" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Panel>
         <UniformGrid x:Name="Goals" Rows="1" Columns="4" ColumnSpacing="5" Margin="0,2,0,0">
           <Button x:Name="ScreenshotGoal" Classes="icon-btn goal" Click="Goal_Click">
             <Grid ColumnDefinitions="Auto,*">
               <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M2.5,4H15.5V14H2.5Z M3,12L7,8L10,11L12,9L15,12" />
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="ScreenshotGoalTitle" Classes="goal-title" />
-                <TextBlock x:Name="ScreenshotGoalDetail" Classes="goal-detail" />
-              </StackPanel>
+              <TextBlock Grid.Column="1" x:Name="ScreenshotGoalTitle" Classes="goal-title" />
             </Grid>
           </Button>
           <Button x:Name="MarkupGoal" Classes="icon-btn goal" Click="Goal_Click">
             <Grid ColumnDefinitions="Auto,*">
               <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M4,12L12.5,3.5Q13.5,2.5 14.5,3.5L15,4Q16,5 15,6L6.5,14.5L3,15.5Z M11.5,4.5L14,7" />
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="MarkupGoalTitle" Classes="goal-title" />
-                <TextBlock x:Name="MarkupGoalDetail" Classes="goal-detail" />
-              </StackPanel>
+              <TextBlock Grid.Column="1" x:Name="MarkupGoalTitle" Classes="goal-title" />
             </Grid>
           </Button>
           <Button x:Name="TextGoal" Classes="icon-btn goal" Click="Goal_Click">
             <Grid ColumnDefinitions="Auto,*">
               <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M3,4H15 M9,4V14 M6,14H12 M3,4V6 M15,4V6" />
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="TextGoalTitle" Classes="goal-title" />
-                <TextBlock x:Name="TextGoalDetail" Classes="goal-detail" />
-              </StackPanel>
+              <TextBlock Grid.Column="1" x:Name="TextGoalTitle" Classes="goal-title" />
             </Grid>
           </Button>
           <Button x:Name="RecordingGoal" Classes="icon-btn goal" Click="Goal_Click">
             <Grid ColumnDefinitions="Auto,*">
               <Path Classes="shot-glyph" Margin="0,0,8,0" Data="M2,5H11V13H2Z M11,8L16,5.5V12.5L11,10" />
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="RecordingGoalTitle" Classes="goal-title" />
-                <TextBlock x:Name="RecordingGoalDetail" Classes="goal-detail" />
-              </StackPanel>
+              <TextBlock Grid.Column="1" x:Name="RecordingGoalTitle" Classes="goal-title" />
             </Grid>
           </Button>
         </UniformGrid>
@@ -551,7 +546,7 @@
                 <Border Grid.Column="1" Height="18" Background="{DynamicResource FieldBorderBrush}" />
                 <Button Grid.Column="2" x:Name="RecordingOptions" Classes="icon-btn shot-command output">
                   <StackPanel Orientation="Horizontal" Spacing="5">
-                    <TextBlock x:Name="RecordTime" MinWidth="78" TextAlignment="Center" FontSize="12" />
+                    <TextBlock x:Name="RecordTime" MinWidth="148" TextAlignment="Center" FontSize="12" />
                     <TextBlock x:Name="RecordFormat" MinWidth="38" TextAlignment="Center" FontSize="12" />
                     <Path Classes="shot-glyph" Data="M1,1.5L4,4.5L7,1.5" Width="8" Height="6" VerticalAlignment="Center" />
                   </StackPanel>
@@ -682,9 +677,9 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <local:ThemeGlyph Classes="action-icon" Role="Copy" Width="18" Height="18" />
                 <TextBlock Classes="action-label" x:Name="CopyLabel" />
-                <Border x:Name="EscKey" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentTextBrush}"
+                <Border x:Name="CopyKey" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentTextBrush}"
                         Opacity="0.8" Padding="4,1">
-                  <TextBlock Text="Esc" FontSize="10.5" FontWeight="SemiBold" />
+                  <TextBlock x:Name="CopyShortcutLabel" FontSize="10.5" FontWeight="SemiBold" />
                 </Border>
               </StackPanel>
             </Button>
@@ -692,6 +687,14 @@
               <Path Classes="shot-glyph" Data="M3,5H15 M7,5V3H11V5 M5,5L6,15H12L13,5 M8,8V12 M10,8V12" />
             </Button>
             </Grid>
+        </Grid>
+        <Grid ColumnDefinitions="*,1.25*" ColumnSpacing="10" Margin="3,0">
+          <TextBlock x:Name="ModeLabel" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource ThemeDetailBrush}" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                     AutomationProperties.LiveSetting="Polite" />
+          <TextBlock Grid.Column="1" x:Name="FileDestination" FontSize="12" TextAlignment="Right"
+                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextMutedBrush}"
+                     ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" />
         </Grid>
       </StackPanel>
     </Border>

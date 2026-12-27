@@ -17,7 +17,9 @@ internal enum DiagnosticStage
     RegionRecognition,
     OcrProbe,
     ShutdownHandoff,
-    ShutdownHistory
+    ShutdownHistory,
+    CaptureHostShown,
+    CaptureInitialRead
 }
 
 internal enum DiagnosticReason

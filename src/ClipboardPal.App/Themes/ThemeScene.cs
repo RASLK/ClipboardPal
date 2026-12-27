@@ -13,19 +13,21 @@ using SkiaSharp;
 
 namespace ClipboardPal;
 
-internal enum ScenePlacement { Preview, Header, Trim, Capture }
+internal enum ScenePlacement { Preview, Header, Trim, Capture, Garland, Village, GalleryTile }
 
 /// <summary>Paints one decorative surface without adding input targets or a visual per particle.</summary>
 internal sealed class ThemeScene : Control
 {
-    // Panel and header marks acknowledge an opening or a palette change, then go idle.
+    // Emblems and the miniature village settle. Only a visible preview and an active garland loop.
     private const float EmblemSeconds = 1.65f;
     private const float PaletteSeconds = .25f;
+    private const double StandardArtworkWidth = 180;
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background)
     {
-        Interval = TimeSpan.FromMilliseconds(50)
+        Interval = SceneCadence.Normal
     };
     private readonly Stopwatch _clock = new();
+    private SceneCadence _cadence;
     private App? _app;
     private Window? _window;
     private bool _attached;
@@ -39,6 +41,26 @@ internal sealed class ThemeScene : Control
     public ScenePlacement Placement { get; set; }
     internal bool IsPlaying => _timer.IsEnabled;
     internal ThemeKind Palette => Resolve(ActualThemeVariant);
+    private bool IsPanelArt => Placement is ScenePlacement.Garland or ScenePlacement.Village;
+
+    internal PanelEffects EffectLevel
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+            field = value;
+            RefreshPlayback();
+            InvalidateVisual();
+        }
+    }
+
+    private bool HasArtwork => !IsPanelArt || FitsPanelArtwork(Bounds.Width, Palette);
+    private bool CanAnimateArtwork => !IsPanelArt || Palette == ThemeKind.NewYear || EffectLevel == PanelEffects.Atmospheric;
+    private bool Loops => Placement is ScenePlacement.Preview or ScenePlacement.Garland;
 
     /// <summary>Decorations never compete with the controls underneath, including the capture overlay.</summary>
     public ThemeScene()
@@ -48,6 +70,38 @@ internal sealed class ThemeScene : Control
         _timer.Tick += Tick;
         EffectiveViewportChanged += ViewportChanged;
         ActualThemeVariantChanged += ThemeChanged;
+        SizeChanged += ArtworkSizeChanged;
+        PropertyChanged += HostChanged;
+    }
+
+    /// <summary>Fit the header motif after the panel has reserved space for its controls.</summary>
+    /// <param name="available">Available logical width of the header artwork slot</param>
+    /// <param name="palette">Resolved panel palette, which may change before the child inherits it</param>
+    internal double FitHeaderArtwork(double available, ThemeKind palette) =>
+        FitsPanelArtwork(available, palette) ? Math.Min(available, UsesStandardArtwork(palette) ? StandardArtworkWidth : 480) : 0;
+
+    /// <summary>Choose the compact, still version of the non-seasonal panel art.</summary>
+    /// <param name="palette">Resolved palette of the panel or its artwork slot</param>
+    private bool UsesStandardArtwork(ThemeKind palette) =>
+        IsPanelArt && palette != ThemeKind.NewYear && EffectLevel == PanelEffects.Standard;
+
+    /// <summary>Show the motif only when the panel has room outside its controls.</summary>
+    /// <param name="width">Available logical width of the corresponding artwork slot</param>
+    /// <param name="palette">Resolved palette of the panel or its artwork slot</param>
+    private bool FitsPanelArtwork(double width, ThemeKind palette) =>
+        (palette == ThemeKind.NewYear || EffectLevel is PanelEffects.Standard or PanelEffects.Atmospheric) &&
+        width >= (Placement == ScenePlacement.Garland ? 90 : 160);
+
+    /// <summary>Repaint a resized artwork slot even when it has no animation timer.</summary>
+    /// <param name="sender">Scene whose layout bounds changed</param>
+    /// <param name="args">Notification that the layout assigned this scene a new size</param>
+    private void ArtworkSizeChanged(object? sender, SizeChangedEventArgs args)
+    {
+        RefreshPlayback();
+        if (IsPanelArt)
+        {
+            InvalidateVisual();
+        }
     }
 
     /// <summary>Restart the small one-shot motion on a palette change without resetting the landscape.</summary>
@@ -132,12 +186,13 @@ internal sealed class ThemeScene : Control
         RefreshPlayback();
     }
 
-    /// <summary>The reusable Windows and Linux panels also hide by setting their opacity to zero.</summary>
-    /// <param name="sender">Application or host window reporting the change</param>
-    /// <param name="args">Notification checked for reduced motion, window state, opacity, or visibility changes</param>
+    /// <summary>Pause a covered footer or inactive strand immediately, including while a window stays open.</summary>
+    /// <param name="sender">Scene, application or host window reporting the change</param>
+    /// <param name="args">Notification checked for motion, state, opacity or visibility changes</param>
     private void HostChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
     {
         if (args.Property == App.ReduceMotionProperty || args.Property == Window.WindowStateProperty ||
+            args.Property == Window.IsActiveProperty && IsPanelArt ||
             args.Property == OpacityProperty || args.Property == IsVisibleProperty)
         {
             RefreshPlayback();
@@ -160,11 +215,12 @@ internal sealed class ThemeScene : Control
     /// <summary>Keep a complete still illustration while motion is reduced or the host is minimized.</summary>
     internal void RefreshPlayback()
     {
-        var active = _attached && _inView && IsEffectivelyVisible && !_motionSuppressed && _app?.ReduceMotion != true &&
+        var active = _attached && _inView && CanAnimateArtwork && HasArtwork && Opacity > 0 && IsEffectivelyVisible &&
+            !_motionSuppressed && _app?.ReduceMotion != true && (!IsPanelArt || _window?.IsActive == true) &&
             _window is not { IsVisible: false } and not { Opacity: <= 0 } and not { WindowState: WindowState.Minimized };
         if (active && !_active)
         {
-            if (Placement == ScenePlacement.Preview)
+            if (Loops)
             {
                 _clock.Start();
             }
@@ -172,6 +228,8 @@ internal sealed class ThemeScene : Control
             {
                 _clock.Restart();
             }
+            _cadence.Resume(_clock.Elapsed);
+            _timer.Interval = SceneCadence.Normal;
             _timer.Start();
         }
         else if (!active)
@@ -183,7 +241,7 @@ internal sealed class ThemeScene : Control
                 _outgoing = null;
                 InvalidateVisual();
             }
-            if (Placement != ScenePlacement.Preview)
+            if (!Loops)
             {
                 _clock.Reset();
                 InvalidateVisual();
@@ -202,7 +260,12 @@ internal sealed class ThemeScene : Control
             RefreshPlayback();
             return;
         }
-        if (Placement != ScenePlacement.Preview && _clock.Elapsed.TotalSeconds >= EmblemSeconds)
+        var interval = _cadence.Sample(_clock.Elapsed);
+        if (_timer.Interval != interval)
+        {
+            _timer.Interval = interval;
+        }
+        if (!Loops && _clock.Elapsed.TotalSeconds >= EmblemSeconds)
         {
             _timer.Stop();
             _clock.Reset();
@@ -218,13 +281,16 @@ internal sealed class ThemeScene : Control
     /// <param name="context">Drawing context that receives the compositor operation for the current scene</param>
     public override void Render(DrawingContext context)
     {
-        if (Bounds.Width > 0 && Bounds.Height > 0)
+        if (HasArtwork && Bounds.Width > 0 && Bounds.Height > 0)
         {
-            var elapsed = (float)_clock.Elapsed.TotalSeconds;
+            var palette = Palette;
+            var standard = UsesStandardArtwork(palette);
+            var elapsed = standard ? 0 : (float)_clock.Elapsed.TotalSeconds;
+            var width = standard ? Math.Min(StandardArtworkWidth, Bounds.Width) : Bounds.Width;
             var progress = _outgoing.HasValue ? Math.Clamp((elapsed - _transitionStart) / PaletteSeconds, 0, 1) : 1;
             context.Custom(new SceneFrame(
-                bounds: new Rect(Bounds.Size),
-                theme: Palette,
+                bounds: new Rect(0, 0, width, Bounds.Height),
+                theme: palette,
                 placement: Placement,
                 seconds: elapsed,
                 outgoing: _outgoing,

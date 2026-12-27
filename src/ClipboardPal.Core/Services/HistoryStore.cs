@@ -54,8 +54,15 @@ public sealed class HistoryStore
 
     private static readonly string SessionImagePrefix = $"{Guid.NewGuid():N}-";
     private static readonly SemaphoreSlim HistoryGate = new(1, 1);
+    private static readonly Encoding HistoryUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
     private static readonly Encoding[] HistoryByteOrderMarks =
-        [Encoding.UTF32, new UTF32Encoding(bigEndian: true, byteOrderMark: true), Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF8];
+    [
+        new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true),
+        new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true),
+        HistoryUtf8
+    ];
     private ClipItem[] _unavailableImages = [];
     private int _unavailableImageCountAtLoad = -1;
     private PrimaryBaseline? _baseline;
@@ -327,26 +334,37 @@ public sealed class HistoryStore
     }
 
     /// <summary>
-    /// Decodes legacy BOM encodings without replacing invalid bytes before parsing the preserved history format
+    /// Parses UTF-8 history directly and strictly decodes legacy BOM encodings
     /// </summary>
     /// <param name="bytes">Raw history file bytes including any encoding preamble</param>
     internal static HistoryDocument Parse(byte[] bytes)
     {
         // Files written by ClipboardPal use UTF-8. Retain the BOM encodings accepted by the
         // previous reader, but treat invalid bytes as damage instead of replacing their content.
-        var encoding = Encoding.UTF8;
-        ReadOnlySpan<byte> content = bytes;
+        var encoding = HistoryUtf8;
+        ReadOnlyMemory<byte> content = bytes;
         foreach (var candidate in HistoryByteOrderMarks)
         {
-            if (!content.StartsWith(candidate.Preamble))
+            if (!content.Span.StartsWith(candidate.Preamble))
+            {
                 continue;
+            }
             content = content[candidate.Preamble.Length..];
             encoding = candidate;
             break;
         }
-        var strictEncoding = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback);
-        try { return HistoryDocument.Parse(strictEncoding.GetString(content)); }
+        try
+        {
+            if (encoding != HistoryUtf8)
+            {
+                return HistoryDocument.Parse(encoding.GetString(content.Span));
+            }
+
+            // JSON can skip comments and leave extension values undecoded. Validate every byte
+            // before parsing so damaged text cannot be loaded or subsequently rewritten.
+            HistoryUtf8.GetCharCount(content.Span);
+            return HistoryDocument.Parse(content);
+        }
         catch (DecoderFallbackException error) { throw new JsonException("History text encoding is invalid.", error); }
     }
 

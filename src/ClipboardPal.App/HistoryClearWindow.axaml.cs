@@ -9,7 +9,7 @@ using ClipboardPal.Core.ViewModels;
 namespace ClipboardPal;
 
 /// <summary>Shows aggregate history counts and asks for explicit confirmation before clearing history.</summary>
-public partial class HistoryClearWindow : Window
+internal partial class HistoryClearWindow : Window
 {
     private readonly LocView? _panelLabels;
     private Func<Task<HistoryClearOutcome>>? _commit;

@@ -5,7 +5,7 @@ using ClipboardPal.Core.Models;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     internal Func<string, string, CancellationToken, Task<ImageComparisonOutput>> LoadComparison { get; init; }
         = ImageComparisonLoader.LoadAsync;

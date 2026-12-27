@@ -1,12 +1,15 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -14,6 +17,8 @@ using ClipboardPal.Core.Abstractions;
 using ClipboardPal.Core.Models;
 using ClipboardPal.Core.Services;
 using ClipboardPal.Core.ViewModels;
+using ClipboardPal.Platform;
+using SkiaSharp;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 
 namespace ClipboardPal.Tests;
@@ -150,7 +155,7 @@ public sealed class SettingsInteractionTests
             Assert.Empty(model.OcrEngines);
         });
 
-    /// <summary>Moving the active category must never move its input target or leave a stale mark after a search.</summary>
+    /// <summary>Selection blends only the old and new row surfaces while the marker follows immediately.</summary>
     [Fact]
     public Task HighlightFollowsNavigationAndReducedMotionSkipsTransitions()
     {
@@ -159,50 +164,108 @@ public sealed class SettingsInteractionTests
         {
             var tabs = window.FindControl<TabControl>("SettingsTabs")!;
             var appearance = window.FindControl<TabItem>("AppearanceTab")!;
-            var highlight = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "CategoryHighlight");
-            Assert.False(Assert.IsType<Canvas>(highlight.Parent).IsHitTestVisible);
-            // Skip several rows and reverse before the entrance ends. No unrelated row may light up.
-            foreach (var index in new[] { 5, 1, 4, 0 })
+            var rows = tabs.Items.Cast<TabItem>().ToArray();
+            var surfaces = rows.Select(row => CategoryPart(row, "CategorySurface")).ToArray();
+            var markers = rows.Select(row => CategoryPart(row, "CategoryMarker")).ToArray();
+            var bounds = rows.Select(row => row.Bounds).ToArray();
+            Assert.All(markers.Concat(surfaces), part => Assert.False(part.IsHitTestVisible));
+
+            tabs.SelectedIndex = 5;
+            await SettleAsync(window);
+            Assert.Same(markers[5], Assert.Single(markers, part => part.IsVisible));
+            clock.Advance(TimeSpan.FromMilliseconds(70));
+            Assert.InRange(SurfaceAlpha(surfaces[0]), 1, 254);
+            Assert.InRange(SurfaceAlpha(surfaces[5]), 1, 254);
+            Assert.Equal(0, SurfaceAlpha(surfaces[3]));
+
+            // Reverse before the surface transfer ends and jump over untouched rows.
+            foreach (var index in new[] { 0, 4 })
             {
-                var tab = Assert.IsType<TabItem>(tabs.Items[index]);
-                tabs.SelectedItem = tab;
+                tabs.SelectedIndex = index;
                 await SettleAsync(window);
-                clock.Advance(TimeSpan.FromMilliseconds(50));
-                Assert.Equal(tab.Bounds.Y, Canvas.GetTop(highlight), 1);
-                Assert.Equal(tab.Bounds.Height, highlight.Height, 1);
-                Assert.InRange(highlight.RenderTransform?.Value.M22 ?? 1, 0.75, 0.99);
+                clock.Advance(TimeSpan.FromMilliseconds(70));
+                Assert.Same(markers[index], Assert.Single(markers, part => part.IsVisible));
+                Assert.Equal(0, SurfaceAlpha(surfaces[3]));
+                Assert.Equal(bounds, rows.Select(row => row.Bounds).ToArray());
             }
-            var target = appearance.Bounds;
             settings.Settings.ReducePanelMotion = true;
+            await SettleAsync(window);
+            Assert.All(surfaces, surface => Assert.Null(surface.Transitions));
+            Assert.Same(surfaces[4], Assert.Single(surfaces, surface => SurfaceAlpha(surface) > 0));
+            Assert.Equal(255, SurfaceAlpha(surfaces[4]));
             tabs.SelectedItem = appearance;
             await SettleAsync(window);
-            clock.Advance(TimeSpan.FromMilliseconds(50));
-            Assert.Equal(target, appearance.Bounds);
-            Assert.Equal(target.Y, Canvas.GetTop(highlight), 1);
-            Assert.Equal(target.Height, highlight.Height, 1);
-            Assert.Equal(1, highlight.RenderTransform?.Value.M22 ?? 1, 2);
             var chosen = window.FindControl<RadioButton>("ThemeSystemOption")!.GetVisualDescendants()
                 .OfType<Border>().Single(b => b.Name == "Chosen");
             Assert.Null(chosen.Transitions);
+            Assert.True(CategoryPart(appearance, "CategoryMarker").IsVisible);
+
+            settings.Settings.ReducePanelMotion = false;
+            await SettleAsync(window);
+            Assert.All(surfaces, surface => Assert.NotNull(surface.Transitions));
+            Assert.NotNull(chosen.Transitions);
             var search = window.FindControl<TextBox>("SettingsSearchBox")!;
             search.Text = localization["panel.reduced"];
             await SettleAsync(window);
-            Assert.Equal(appearance.Bounds.Y, Canvas.GetTop(highlight), 1);
+            Assert.True(CategoryPart(appearance, "CategoryMarker").IsEffectivelyVisible);
+            Assert.All(surfaces, surface => Assert.Null(surface.Transitions));
             search.Text = "no matching setting 82795";
             await SettleAsync(window);
-            Assert.False(highlight.IsVisible);
+            Assert.All(markers, marker => Assert.False(marker.IsEffectivelyVisible));
             search.Text = string.Empty;
             await SettleAsync(window);
-            Assert.True(highlight.IsVisible);
-            Assert.Equal(appearance.Bounds.Y, Canvas.GetTop(highlight), 1);
-            settings.Settings.ReducePanelMotion = false;
-            await SettleAsync(window);
-            Assert.Equal(1, highlight.RenderTransform?.Value.M22 ?? 1, 2);
-            Assert.NotNull(chosen.Transitions);
+            Assert.True(CategoryPart(appearance, "CategoryMarker").IsEffectivelyVisible);
+            Assert.Equal(255, SurfaceAlpha(CategoryPart(appearance, "CategorySurface")));
+            Assert.All(surfaces, surface => Assert.NotNull(surface.Transitions));
         }, clock);
     }
 
-    /// <summary>The section accent animates independently of layout and stays settled during filtering.</summary>
+    /// <summary>Hover blends in place and the same edge remains clickable before that blend finishes.</summary>
+    [Fact]
+    public Task CategoryHoverBlendsWithoutMovingThePointerTarget()
+    {
+        var clock = new HeadlessAnimationClock();
+        return WithSettingsAsync(async (window, settings, _, _) =>
+        {
+            var tab = window.FindControl<TabItem>("CaptureTab")!;
+            var sibling = window.FindControl<TabItem>("AppearanceTab")!;
+            var surface = CategoryPart(tab, "CategorySurface");
+            var siblingSurface = CategoryPart(sibling, "CategorySurface");
+            var bounds = tab.Bounds;
+            var edge = tab.TranslatePoint(new Point(bounds.Width - 2, bounds.Height / 2), window)!.Value;
+            var siblingEdge = sibling.TranslatePoint(new Point(2, sibling.Bounds.Height / 2), window)!.Value;
+
+            window.MouseMove(edge);
+            clock.Advance(TimeSpan.FromMilliseconds(65));
+            Assert.True(tab.IsPointerOver);
+            Assert.InRange(SurfaceAlpha(surface), 1, 254);
+            Assert.False(CategoryPart(tab, "CategoryMarker").IsVisible);
+            Assert.Equal(0, SurfaceAlpha(siblingSurface));
+
+            window.MouseMove(siblingEdge);
+            clock.Advance(TimeSpan.FromMilliseconds(65));
+            Assert.InRange(SurfaceAlpha(surface), 1, 254);
+            Assert.InRange(SurfaceAlpha(siblingSurface), 1, 254);
+            window.MouseMove(edge);
+            window.MouseDown(edge, MouseButton.Left);
+            window.MouseUp(edge, MouseButton.Left);
+            await SettleAsync(window);
+            Assert.True(tab.IsSelected);
+            Assert.True(CategoryPart(tab, "CategoryMarker").IsEffectivelyVisible);
+            Assert.Equal(bounds, tab.Bounds);
+
+            settings.Settings.ReducePanelMotion = true;
+            window.MouseMove(siblingEdge);
+            await SettleAsync(window);
+            Assert.Equal(255, SurfaceAlpha(siblingSurface));
+            window.MouseMove(edge);
+            await SettleAsync(window);
+            Assert.Equal(0, SurfaceAlpha(siblingSurface));
+            Assert.Equal(255, SurfaceAlpha(surface));
+        }, clock);
+    }
+
+    /// <summary>The section accent and tint animate independently of layout and stay settled during filtering.</summary>
     [Fact]
     public Task SectionAccentRespondsToNavigationWithoutShiftingThePage()
     {
@@ -213,38 +276,49 @@ public sealed class SettingsInteractionTests
             var appearance = window.FindControl<TabItem>("AppearanceTab")!;
             var capture = window.FindControl<TabItem>("CaptureTab")!;
             var accent = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SettingsSectionAccent");
-            var highlight = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "CategoryHighlight");
-            var presenter = accent.GetVisualParent()!.GetVisualChildren().Single(c => c != accent);
+            var tint = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SettingsSectionTint");
+            var presenter = accent.GetVisualParent()!.GetVisualChildren().OfType<ContentPresenter>().Single();
             var accentBounds = accent.Bounds;
             var pageBounds = presenter.Bounds;
             Assert.False(accent.IsHitTestVisible);
+            Assert.False(tint.IsHitTestVisible);
+            Assert.Equal(0, tint.Opacity);
 
             tabs.SelectedItem = capture;
             Assert.Contains("section-arrival", tabs.Classes);
             await SettleAsync(window);
             clock.Advance(TimeSpan.FromMilliseconds(50));
             Assert.InRange(accent.RenderTransform?.Value.M11 ?? 1, 0.23, 0.99);
+            Assert.InRange(tint.Opacity, 0.08, 0.11);
             var sheet = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BackSheet");
             Assert.InRange(sheet.RenderTransform?.Value.M31 ?? 0, 0.01, 42.01);
             Assert.Equal(accentBounds, accent.Bounds);
             Assert.Equal(pageBounds, presenter.Bounds);
+            var sample = tint.TranslatePoint(new Point(tint.Bounds.Width / 2, 18), window)!.Value;
+            var animatedColor = RenderedColor(window, sample);
 
             settings.Settings.ReducePanelMotion = true;
             await SettleAsync(window);
             Assert.Equal(1, accent.RenderTransform?.Value.M11 ?? 1, 2);
             Assert.Equal(0, sheet.RenderTransform?.Value.M31 ?? 0, 2);
+            Assert.Equal(0, tint.Opacity);
+            var settledColor = RenderedColor(window, sample);
+            Assert.InRange(
+                Math.Abs(animatedColor.Red - settledColor.Red) + Math.Abs(animatedColor.Green - settledColor.Green)
+                                                               + Math.Abs(animatedColor.Blue - settledColor.Blue),
+                16, 85);
             settings.Settings.ReducePanelMotion = false;
             clock.Advance(TimeSpan.FromMilliseconds(50));
             Assert.Equal(1, accent.RenderTransform?.Value.M11 ?? 1, 2);
             Assert.Equal(0, sheet.RenderTransform?.Value.M31 ?? 0, 2);
+            Assert.Equal(0, tint.Opacity);
 
             var search = window.FindControl<TextBox>("SettingsSearchBox")!;
             search.Text = localization["panel.reduced"];
             await SettleAsync(window);
             Assert.Same(appearance, tabs.SelectedItem);
-            Assert.Equal(1, highlight.RenderTransform?.Value.M22 ?? 1, 2);
-            Assert.Equal(appearance.Bounds.Y, Canvas.GetTop(highlight), 1);
             Assert.Equal(1, accent.RenderTransform?.Value.M11 ?? 1, 2);
+            Assert.Equal(0, tint.Opacity);
 
             search.Text = "no matching setting 82795";
             await SettleAsync(window);
@@ -253,18 +327,51 @@ public sealed class SettingsInteractionTests
             await SettleAsync(window);
             Assert.Same(capture, tabs.SelectedItem);
             Assert.True(accent.IsVisible);
-            Assert.Equal(capture.Bounds.Y, Canvas.GetTop(highlight), 1);
-            Assert.Equal(1, highlight.RenderTransform?.Value.M22 ?? 1, 2);
             Assert.Equal(1, accent.RenderTransform?.Value.M11 ?? 1, 2);
+            Assert.Equal(0, tint.Opacity);
 
             tabs.SelectedItem = appearance;
             Assert.Contains("section-arrival", tabs.Classes);
             await SettleAsync(window);
             clock.Advance(TimeSpan.FromMilliseconds(50));
             Assert.InRange(accent.RenderTransform?.Value.M11 ?? 1, 0.23, 0.99);
-            clock.Advance(TimeSpan.FromMilliseconds(260));
+            Assert.InRange(tint.Opacity, 0.08, 0.11);
+            search.Text = localization["panel.reduced"];
+            await SettleAsync(window);
+            Assert.Equal(0, tint.Opacity);
+            search.Text = string.Empty;
+            await SettleAsync(window);
+            tabs.SelectedItem = capture;
+            await SettleAsync(window);
+            clock.Advance(TimeSpan.FromMilliseconds(450));
             Assert.Equal(1, accent.RenderTransform?.Value.M11 ?? 1, 2);
+            Assert.Equal(0, tint.Opacity);
         }, clock);
+    }
+
+    /// <summary>Finds the decorative part of a navigation row without looking in the selected page.</summary>
+    /// <param name="tab">Navigation row that owns the part</param>
+    /// <param name="name">Name of the part in the tab template</param>
+    private static Border CategoryPart(TabItem tab, string name) =>
+        tab.GetVisualDescendants().OfType<Border>().Single(part => part.Name == name);
+
+    /// <summary>Measures the current alpha channel of the animated navigation background.</summary>
+    /// <param name="surface">Decorative background of a navigation row</param>
+    private static byte SurfaceAlpha(Border surface) =>
+        Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color.A;
+
+    /// <summary>Samples the color painted by Skia at the given point in the window.</summary>
+    /// <param name="window">Headless settings window to render</param>
+    /// <param name="point">Pixel position in the window</param>
+    private static SKColor RenderedColor(Window window, Point point)
+    {
+        var size = new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height);
+        using var target = new RenderTargetBitmap(size);
+        target.Render(window);
+        using var png = new MemoryStream();
+        target.Save(png);
+        using var pixels = SKBitmap.Decode(png.ToArray());
+        return pixels.GetPixel((int)point.X, (int)point.Y);
     }
 
     /// <summary>The localized title owns the available width. Decoration is optional and cannot take input.</summary>
@@ -375,9 +482,9 @@ public sealed class SettingsInteractionTests
             Assert.NotNull(knobs.Transitions);
         });
 
-    /// <summary>The window mark settles while the visible landscape continues to play.</summary>
+    /// <summary>The window mark settles while the visible landscape and winter lights continue to play.</summary>
     [Fact]
-    public Task OnlyTheVisiblePreviewKeepsAnimatingAfterTheEmblemSettles() =>
+    public Task WinterLightsAndPreviewKeepAnimatingAfterTheEmblemSettles() =>
         WithSettingsAsync(async (window, settings, _, token) =>
         {
             var tabs = window.FindControl<TabControl>("SettingsTabs")!;
@@ -392,9 +499,12 @@ public sealed class SettingsInteractionTests
                 await Task.Delay(50, token);
             }
             Assert.True(scene.IsPlaying);
+            var lights = window.GetControl<ThemeScene>("SettingsGarland");
+            Assert.True(lights.IsPlaying);
             header.RefreshPlayback();
             Assert.False(header.IsPlaying);
             settings.Settings.Theme = ThemeKind.Dusk;
+            Assert.False(lights.IsPlaying);
             Assert.True(header.IsPlaying);
             window.Close();
             Assert.False(header.IsPlaying);
@@ -410,21 +520,91 @@ public sealed class SettingsInteractionTests
         {
             return;
         }
-        await WithSettingsAsync(async (window, service, text, _) =>
+        var frames = new List<(long Timestamp, byte[] Png)>();
+        await WithSettingsAsync(async (window, service, text, token) =>
         {
             text.SetLanguage(UiLanguage.Russian);
+            // The test runner is the entry assembly. Show the version of the desktop assembly in the fixture.
+            var version = Assert.IsType<SettingsViewModel>(window.DataContext).AppVersionFull;
+            var caption = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == version);
+            caption.Text = $"v{typeof(App).Assembly.GetName().Version!.ToString(3)}";
             service.Settings.ReducePanelMotion = true;
             window.FindControl<TabControl>("SettingsTabs")!.SelectedItem = window.FindControl<TabItem>("AppearanceTab");
-            foreach (var theme in new[] { ThemeKind.Aurora, ThemeKind.Paper, ThemeKind.Autumn })
+            foreach (var theme in new[] { ThemeKind.Aurora, ThemeKind.Paper, ThemeKind.Autumn, ThemeKind.NewYear })
             {
                 service.Settings.Theme = theme;
+                if (theme == ThemeKind.NewYear)
+                {
+                    service.Settings.ReducePanelMotion = false;
+                }
                 await SettleAsync(window);
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
                 using var capture = window.CaptureRenderedFrame();
                 Assert.NotNull(capture);
                 capture.Save(Path.Combine(directory, $"appearance-{theme.ToString().ToLowerInvariant()}.ru.png"));
+                if (theme == ThemeKind.NewYear)
+                {
+                    text.SetLanguage(UiLanguage.English);
+                    await SettleAsync(window);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
+                    using var english = window.CaptureRenderedFrame();
+                    Assert.NotNull(english);
+                    english.Save(Path.Combine(directory, "appearance-newyear.png"));
+                }
             }
-        });
+            text.SetLanguage(UiLanguage.Russian);
+            service.Settings.ReducePanelMotion = true;
+            service.Settings.Theme = ThemeKind.Dusk;
+            var tabs = window.GetControl<TabControl>("SettingsTabs");
+            var appearance = window.GetControl<TabItem>("AppearanceTab");
+            tabs.SelectedIndex = tabs.Items.IndexOf(appearance) + 1;
+            await SettleAsync(window);
+            service.Settings.ReducePanelMotion = false;
+            await SampleAsync(400);
+            tabs.SelectedItem = appearance;
+            await SampleAsync(700);
+            await SelectRadioAsync(window, "ThemeNewYearOption");
+            await SampleAsync(1150);
+            var button = window.GetControl<Button>("EffectPreviewButton");
+            var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(center);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            var feedback = window.GetControl<ContentControl>("PreviewFeedback");
+            Assert.IsType<FeedbackFlashView>(feedback.Content);
+            await SampleAsync(1500);
+            Assert.Null(feedback.Content);
+
+            // Sample the real scene and success clocks. Keep encoding off the UI dispatcher.
+            async Task SampleAsync(int durationMs)
+            {
+                var elapsed = Stopwatch.StartNew();
+                do
+                {
+                    await SettleAsync(window);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
+                    using var frame = window.CaptureRenderedFrame();
+                    Assert.NotNull(frame);
+                    var timestamp = Stopwatch.GetTimestamp();
+                    using var png = new MemoryStream();
+                    frame.Save(png);
+                    frames.Add((timestamp, png.ToArray()));
+                    await Task.Delay(Math.Max(1, 50 - (int)Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds), token);
+                }
+                while (elapsed.ElapsedMilliseconds < durationMs);
+            }
+        }, budget: TimeSpan.FromSeconds(40));
+
+        using var output = File.Open(Path.Combine(directory, "winter-motion.ru.webp"), FileMode.CreateNew, FileAccess.Write);
+        using var animation = new AnimatedWebP(output, quality: 92);
+        for (var i = 0; i < frames.Count; i++)
+        {
+            var duration = i + 1 < frames.Count
+                ? (int)Math.Round(Stopwatch.GetElapsedTime(frames[i].Timestamp, frames[i + 1].Timestamp).TotalMilliseconds)
+                : 50;
+            animation.AddFrame(frames[i].Png, duration);
+        }
+        animation.Complete();
     }
 
     /// <summary>Changes palettes on the settings surface, verifies live brushes, and reloads the saved choice.</summary>
@@ -496,7 +676,10 @@ public sealed class SettingsInteractionTests
             await SelectRadioAsync(window, "ThemeNewYearOption");
             var scene = window.FindControl<ThemeScene>("PreviewScene")!;
             var header = window.FindControl<ThemeScene>("HeaderScene")!;
+            var lights = window.GetControl<ThemeScene>("SettingsGarland");
             Assert.True(scene.IsPlaying);
+            Assert.True(lights.IsPlaying);
+            Assert.False(lights.IsHitTestVisible);
             Assert.True(header.IsPlaying);
             Assert.False(scene.IsHitTestVisible);
             var button = window.FindControl<Button>("EffectPreviewButton")!;
@@ -546,6 +729,7 @@ public sealed class SettingsInteractionTests
             await SettleAsync(window);
             Assert.True(settings.Settings.ReducePanelMotion);
             Assert.False(scene.IsPlaying);
+            Assert.False(lights.IsPlaying);
             Assert.False(header.IsPlaying);
             Assert.Same(flash, preview.Content);
             Assert.Equal(1, flash.GetControl<Border>("StatusCard").Opacity);
@@ -566,11 +750,45 @@ public sealed class SettingsInteractionTests
             await SettleAsync(window);
             Assert.False(scene.IsPlaying);
             Assert.True(header.IsPlaying);
+            Assert.True(lights.IsPlaying);
             Dispatcher.UIThread.RunJobs();
             Assert.Null(preview.Content);
             window.Close();
             Assert.False(header.IsPlaying);
+            Assert.False(lights.IsPlaying);
             Assert.Null(preview.Content);
+        });
+
+    /// <summary>Changing language must not push either picker outside the scroll viewport.</summary>
+    [Fact]
+    public Task AppearancePickersStayInsideThePreviewWidthAfterLanguageChanges() =>
+        WithSettingsAsync(async (window, settings, localization, _) =>
+        {
+            var tabs = window.GetControl<TabControl>("SettingsTabs");
+            tabs.SelectedItem = window.GetControl<TabItem>("AppearanceTab");
+            settings.Settings.Theme = ThemeKind.NewYear;
+            var preview = window.GetControl<Border>("ThemePreview");
+            foreach (var width in new[] { window.Width, window.MinWidth })
+            {
+                window.Width = width;
+                foreach (var language in Enum.GetValues<UiLanguage>().Prepend(UiLanguage.Russian))
+                {
+                    localization.SetLanguage(language);
+                    await SettleAsync(window);
+                    var right = preview.TranslatePoint(new Point(preview.Bounds.Width, 0), window)!.Value.X;
+                    var viewport = preview.FindAncestorOfType<ScrollContentPresenter>()!;
+                    var viewportRight = viewport.TranslatePoint(new Point(viewport.Bounds.Width, 0), window)!.Value.X;
+                    Assert.InRange(right, 1, viewportRight - 8);
+                    foreach (var name in new[] { "PanelEffectsPicker", "CardDensityPicker" })
+                    {
+                        var picker = window.GetControl<ComboBox>(name);
+                        var end = picker.TranslatePoint(new Point(picker.Bounds.Width, 0), window)!.Value.X;
+                        Assert.True(end <= right, $"{language} at {width}: {name} ends at {end}, preview at {right}");
+                        var section = picker.FindAncestorOfType<Border>()!;
+                        Assert.Equal(right, section.TranslatePoint(new Point(section.Bounds.Width, 0), window)!.Value.X);
+                    }
+                }
+            }
         });
 
     /// <summary>Keep the sidebar in one scrollable column and each theme usable in the smallest window.</summary>
@@ -858,12 +1076,13 @@ public sealed class SettingsInteractionTests
     /// <param name="test">Scenario to run before closing the settings window and flushing the profile.</param>
     /// <param name="animationClock">Optional controlled clock for the window's animations.</param>
     /// <param name="isolatedSettingsPath">Optional unused settings path owned by this scenario.</param>
+    /// <param name="budget">Optional render budget for recording the guide with the real scene clocks.</param>
     private static async Task WithSettingsAsync(
         Func<SettingsWindow, SettingsService, LocalizationService, CancellationToken, Task> test,
-        HeadlessAnimationClock? animationClock = null, string? isolatedSettingsPath = null)
+        HeadlessAnimationClock? animationClock = null, string? isolatedSettingsPath = null, TimeSpan? budget = null)
     {
         var session = HeadlessTestHost.For<PanelInteractionTests.PanelApplication>();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var timeout = new CancellationTokenSource(budget ?? TimeSpan.FromSeconds(10));
         // The dispatcher must keep pumping while a timed-out operation closes the window and flushes settings.
         await session.Dispatch<bool>(async () =>
         {

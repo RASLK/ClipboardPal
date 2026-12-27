@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using ClipboardPal.Core.Abstractions;
 using ClipboardPal.Core.Models;
 using ClipboardPal.Core.Services;
@@ -129,6 +130,59 @@ public sealed class Mp4CaptureUiTests
         });
     }
 
+    /// <summary>Rejects a sample across a display change and keeps frames validated before a later display change.</summary>
+    /// <param name="changeDuringRead">Whether the display changes before the first live read can be accepted</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DisplayChangeRejectsAnInFlightSampleAndKeepsACompletedRecording(bool changeDuringRead)
+    {
+        byte[] encoded = [7, 11, 23, 71];
+        var displayReplaced = false;
+        var acceptedFrames = 0;
+        return WithEditorAsync(async (output, sample, _, _, stop, shutdown, _) =>
+        {
+            var preview = await sample(stop);
+            Interlocked.Increment(ref acceptedFrames);
+            Volatile.Write(ref displayReplaced, true);
+            await output.WriteAsync(encoded, shutdown);
+            return preview;
+        }, async (_, editor, source, settings, scenario, running, token) =>
+        {
+            if (changeDuringRead)
+            {
+                source.BeforeRead = () => Volatile.Write(ref displayReplaced, true);
+            }
+            RaiseClick(editor, "RecordButton");
+            await running.WaitAsync(token);
+
+            Assert.True(Volatile.Read(ref displayReplaced));
+            Assert.Equal(2, source.Reads);
+            var files = Directory.GetFiles(settings.ScreenshotFolder);
+            var feedback = Assert.Single(scenario.Feedback);
+            if (changeDuringRead)
+            {
+                Assert.Equal(0, acceptedFrames);
+                Assert.Empty(files);
+                Assert.Equal(FeedbackKind.Failure, feedback.Kind);
+                Assert.Equal(new LocalizationService()["shot.selection.displayChanged"], feedback.Caption);
+            }
+            else
+            {
+                Assert.Equal(1, acceptedFrames);
+                var file = Assert.Single(files);
+                Assert.Equal(".mp4", Path.GetExtension(file));
+                Assert.Equal(encoded, await File.ReadAllBytesAsync(file, token));
+                Assert.Equal(FeedbackKind.Success, feedback.Kind);
+            }
+        }, screen => screen is null ? null : new CaptureDisplay(
+            Kind: "Synthetic",
+            Id: Volatile.Read(ref displayReplaced) ? 2 : 1,
+            Bounds: new Rect(screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height),
+            Scaling: screen.Scaling,
+            Orientation: screen.CurrentOrientation));
+    }
+
     /// <summary>Reports a missing encoder or codec without publishing a substitute animation.</summary>
     /// <param name="codecMissing">Whether the injected writer reports a missing codec or failure to start the encoder</param>
     /// <param name="expectedMessage">Exact caption expected from the failure feedback</param>
@@ -153,8 +207,10 @@ public sealed class Mp4CaptureUiTests
     /// <summary>Creates a synthetic editor session and selects a crop without desktop capture or a codec process.</summary>
     /// <param name="writer">Test implementation of the MP4 writer injected into the editor</param>
     /// <param name="check">Scenario to run after the headless editor selects a region</param>
+    /// <param name="desktopDisplay">Optional display identity reader for the synthetic editor</param>
     private static async Task WithEditorAsync(Mp4RecordingWriter writer, Func<Window, ScreenshotOverlayWindow, Frames,
-        AppSettings, FeedbackCaptureTests.CaptureScenario, Task, CancellationToken, Task> check)
+        AppSettings, FeedbackCaptureTests.CaptureScenario, Task, CancellationToken, Task> check,
+        Func<Screen?, CaptureDisplay?>? desktopDisplay = null)
     {
         var session = HeadlessTestHost.For<ScreenshotEditorTests.ScreenshotEditorApplication>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -184,7 +240,7 @@ public sealed class Mp4CaptureUiTests
                     feedback: scenario,
                     mp4Path: () => LocalEncoder,
                     writeMp4: writer);
-                var running = editor.RunAsync(_ => ValueTask.FromResult<PixelPoint?>(null));
+                var running = editor.RunAsync(_ => ValueTask.FromResult<PixelPoint?>(null), desktopDisplay);
                 try
                 {
                     while (TopLevel.GetTopLevel(editor) is not Window { IsVisible: true } && !running.IsCompleted)
@@ -235,6 +291,7 @@ public sealed class Mp4CaptureUiTests
     {
         private int _reads;
         public int Reads => Volatile.Read(ref _reads);
+        public Action? BeforeRead { get; set; }
 
         /// <summary>Returns a solid image with the origin of the synthetic desktop.</summary>
         /// <param name="cancellationToken">Cancellation token checked before counting the read</param>
@@ -243,6 +300,7 @@ public sealed class Mp4CaptureUiTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _reads);
+            BeforeRead?.Invoke();
             using var bitmap = new SKBitmap(bounds.Width, bounds.Height);
             bitmap.Erase(SKColors.CornflowerBlue);
             using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);

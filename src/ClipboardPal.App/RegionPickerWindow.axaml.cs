@@ -15,7 +15,7 @@ namespace ClipboardPal;
 /// control. Everything is kept in image pixels, so the crop is taken at full resolution no
 /// matter how the preview happens to be scaled.
 /// </summary>
-public partial class RegionPickerWindow : Window
+internal partial class RegionPickerWindow : Window
 {
     /// <summary>Which part of the selection a drag is grabbing.</summary>
     private enum Grip

@@ -5,6 +5,11 @@ public sealed partial class LocalizationService
     /// <summary>Registers the labels for the allowlisted operation stages and outcomes.</summary>
     private static void AddOperationsTranslations()
     {
+        Translate("diag.ui.window", "Last {0} checks · p95 {1} ms", "Последние {0} замеров · p95 {1} мс",
+            "Letzte {0} Messungen · p95 {1} ms", "{0} dernières mesures · p95 {1} ms",
+            "最近 {0} 次检测 · p95 {1} 毫秒", "直近 {0} 回の計測 · p95 {1} ミリ秒");
+        Translate("diag.managed", "Managed heap ≈ {0:N1} MiB", "Управляемая куча ≈ {0:N1} МиБ",
+            "Verwalteter Heap ≈ {0:N1} MiB", "Tas managé ≈ {0:N1} Mio", "托管堆 ≈ {0:N1} MiB", "マネージド ヒープ ≈ {0:N1} MiB");
         Translate(
             key: "diag.operations.title",
             english: "Recent operations",
@@ -46,6 +51,22 @@ public sealed partial class LocalizationService
             french: "Commande de lancement",
             chinese: "启动器命令",
             japanese: "起動コマンド");
+        Translate(
+            key: "diag.stage.CaptureInitialRead",
+            english: "Read initial screen image",
+            russian: "Получение исходного кадра",
+            german: "Erstes Bildschirmbild erfassen",
+            french: "Capture de l’image initiale",
+            chinese: "读取初始屏幕画面",
+            japanese: "初期画面の取得");
+        Translate(
+            key: "diag.stage.CaptureHostShown",
+            english: "Capture editor opened",
+            russian: "Открытие редактора снимка",
+            german: "Aufnahmeeditor geöffnet",
+            french: "Ouverture de l’éditeur de capture",
+            chinese: "打开截图编辑器",
+            japanese: "キャプチャ編集画面を開く");
         Translate(
             key: "diag.stage.PanelShow",
             english: "Show panel",

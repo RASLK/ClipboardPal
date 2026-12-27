@@ -10,7 +10,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private enum ClipDispatch { Rejected, Handled, Next, Complete, QueueChanged, Manual, SaveFailed }
 

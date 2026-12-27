@@ -20,7 +20,7 @@ pasted straight into the app you came from, and the panel disappears.
 
 ## Highlights
 
-[2.1 release goals](./docs/RELEASE-GOALS.ru.md) · [Capture and recording](#capture-a-still-or-record-a-region) · [Transfer one clip](#transfer-one-clip) · [Backup and recovery](#back-up-or-restore-history)
+[Panel design and acceptance criteria (Russian)](./docs/PANEL-GOALS.ru.md) · [2.1 release goals](./docs/RELEASE-GOALS.ru.md) · [Capture and recording](#capture-a-still-or-record-a-region) · [Transfer one clip](#transfer-one-clip) · [Backup and recovery](#back-up-or-restore-history)
 
 | | |
 | --- | --- |
@@ -50,7 +50,7 @@ Download from [Releases](https://github.com/RASLK/ClipboardPal/releases).
 Every asset ships with a `.sha256sum` next to it:
 
 ```bash
-sha256sum -c ClipboardPal-2.1.1-win64.zip.sha256sum
+sha256sum -c ClipboardPal-2.2.0-win64.zip.sha256sum
 ```
 
 The macOS 14 baseline follows the [runtime requirements](https://learn.microsoft.com/en-us/dotnet/core/install/macos) and the bundled Apple Silicon OCR library. Older systems may still start the app and use Apple Vision. macOS builds use an ad hoc signature and currently ship without Apple notarization.
@@ -60,6 +60,10 @@ The macOS 14 baseline follows the [runtime requirements](https://learn.microsoft
 ## How it works
 
 ### The panel
+
+Click the circle, icon or type label in a card header to select it without pasting. Click the body to use your configured action. Code snippets use a fixed-width preview and short hexadecimal colors have a swatch. Copying keeps the original text.
+
+The wide panel offers a draft or an image viewer, a queue toggle and the primary action. Copy appears when space permits. In Trash the primary action restores the selected clip. On a narrow panel use the compact Paste or Restore button. **Ctrl/Cmd+K** opens the full list of actions. After queuing a clip, use the arrows to select another and **Enter** to paste.
 
 Press **Ctrl/Cmd+K** on a card to see actions for its text or OCR result. A suggested transformation opens an editable draft. Review it before copying. The palette also switches between history, manual collections and queues. Switching back restores that workspace’s search during the session. Resetting filters inside a collection keeps you in that collection.
 
@@ -83,13 +87,18 @@ Press **Win/Cmd + Shift + V** by default to open the panel and `Esc` to close it
 | `Alt+↑` / `Alt+↓` / `Alt+Home` | Move up, down or to the front of the visible queue. On a Mac use Option. |
 | `Ctrl/Cmd+Space` / `Ctrl/Cmd+D` | Mark clips in order / compare exactly two marked texts |
 | `Ctrl/Cmd+T` | Fill a local template |
-| `←` `→` `↑` `↓` | Move between cards |
+| `↑` `↓` | Move between cards even while searching |
+| `←` `→` | Move the caret in a query. With an empty search outside edit mode, move between cards. |
 | hotkey modifiers + `1`…`0` | Paste that numbered card |
-| `Home` / `End` | First / last card |
+| `Home` / `End` | Start / end of a query. With an empty search outside edit mode, first / last card. |
 | type anything | Search |
 | `Esc` | Close |
 
 Open the [**…** menu](./docs/screenshots/panel-menu.ru.png) for view options, lists and templates, or actions on the selected card. Paste and Copy are on the first level. Clearing the main queue only removes its staging.
+
+The tray shows the panel shortcut and whether you can pause or resume clipboard monitoring. If monitoring or clipboard access is off, the tray action opens Settings. A temporary pause ends automatically.
+
+Under **History & privacy**, edit the history limit or retention period and choose **Review and apply…**. If the change affects existing cards, check how many will move to Trash or be permanently deleted. Pinned cards are protected. A change to history during confirmation can require another review. If missing images prevent an accurate count, restore the files and reopen ClipboardPal before shortening retention.
 
 New profiles delete cards immediately by default. To enable Trash, open **Settings → History & privacy** and turn off **Skip trash**. You can then choose [Undo](./docs/screenshots/panel-undo.ru.png) within six seconds of a move. Newer copies keep their slots. Cards that would exceed the history limit or duplicate a newer copy stay in Trash. Undo respects subsequent edits to the queue.
 
@@ -193,7 +202,11 @@ For equal dimensions, **Difference map** marks changes in yellow. A ring locates
 
 ![The same selection in Screenshot, Markup, Text and Recording modes](./docs/screenshots/capture-goals.ru.gif)
 
-After selecting an area, pick **Screenshot**, **Markup**, **Text** or **Recording** with the pointer or **Alt+1…4**. In **Markup → Objects**, click a mark or use Space to select it. Drag or use the arrow keys to move it. Delete removes it and Undo puts it back. A failed still export leaves the editor open for another attempt.
+The toolbar identifies the frame source and destination. The recording summary shows the format, time limit and frame rate before capture starts. Use the image button for a marked PNG or **Ctrl+C** in the focused editor on Windows and Linux. On macOS **⌘C** stays with the foreground application. **Esc** still copies a completed selection with your optional text recognition setting.
+
+After selecting an area, pick **Screenshot**, **Markup**, **Text** or **Recording** with the pointer or **Alt+1…4**. In **Markup → Objects**, click a mark or use Space to select it. Drag or use the arrow keys to move it. Delete removes it and Undo puts it back. If saving fails or the picker closes without a destination, retry on the same captured image. When OCR returns no text, you can retry on those pixels or select regions. To capture a later moment, choose **At confirmation** again.
+
+A finished recording stays available in this session if you cancel the picker or the write fails. Retry the original folder, choose **Save as…** for another location or explicitly discard the recording. Closing the prompt alone keeps the recording available. Quitting ClipboardPal removes the temporary file.
 
 Press **Cmd+Shift+7** on macOS or **Ctrl+Shift+7** on Windows and Linux. Drag to select an area or choose **Full screen**. Rest the pointer on a tool for 0.8 seconds to see an example beside the toolbar. Keyboard focus shows it immediately. Click to keep it active. Drag the dotted handle to move the toolbar. Choose **Select** to move or resize the crop.
 
@@ -213,7 +226,7 @@ Press **Cmd+Shift+7** on macOS or **Ctrl+Shift+7** on Windows and Linux. Drag to
 
 Open **Filmstrip** next to the slider. **Use frame** returns the selected still to the editor. For a clip, choose **Start here** and **End here** on two different frames. Both endpoints are included. Save as GIF, WebP or MP4 with a configured local encoder. The last format is remembered. The clip uses the captured frames and the same marks on each one. The screen is never read again. Esc cancels an export or closes the filmstrip without copying. [See the filmstrip](./docs/screenshots/burst-strip.ru.png).
 
-Use the two-box icon next to the OCR pencil for **Text from regions**. Draw up to eight boxes or press Space on the image to add one. Arrows move it, Shift + arrows resize it, and Alt increases the step to ten pixels. Choose **Recognize text**, reorder the rows and choose a separator. **Combine text** opens an editable draft. A retry keeps completed rows. From an existing draft, choose **By region** to append or replace text after previewing it. Only **Copy** writes the result. [See the region editor](./docs/screenshots/ocr-regions.ru.png).
+Use the two-box icon next to the OCR pencil for **Text from regions**. Draw up to eight boxes or press Space on the image to add one. Arrows move it, Shift + arrows resize it, and Alt increases the step to ten pixels. Choose **Recognize text**, reorder the rows and choose a separator. Choose **Edit text** on a recognized region to correct its full text beside the image. Enter inserts a line, Ctrl/Cmd+Enter applies the edit and Esc cancels it. The correction stays with that region when you reorder the rows. **Combine text** opens an editable draft. A retry keeps completed rows. From an existing draft, choose **By region** to append or replace text after previewing it. Only **Copy** writes the result. [See the region editor](./docs/screenshots/ocr-regions.ru.png).
 
 Above the recording size limit, choose a still or capture a smaller region for a clip. For a full 6K display the filmstrip supports stills. Use the editor slider for a full 8K display. If the editor no longer fits the marked area, restore its size to keep every covered pixel under the mask.
 
@@ -237,9 +250,11 @@ After selecting a region, use **Adjust area** to fit an aspect ratio or apply an
 
 ### Settings
 
-**Card density** controls the amount of text and spacing. Try Compact for short snippets, Comfortable for everyday use or Spacious for longer text. **Panel effects** adjusts the highlight when you move with the keyboard, add a card to the queue or open its preview. Choose Off, Subtle or Standard. Motion shortens under load and **Reduce motion** takes priority.
+**Card density** controls the amount of text and spacing. Try Compact for short snippets, Comfortable for everyday use or Spacious for longer text. **Panel effects** adjusts the highlight when you move with the keyboard, add a card to the queue or open its preview. Choose Off, Subtle, Standard or Atmospheric. Standard shows the theme’s artwork where there is room. Atmospheric adds motion to the scene. Motion shortens under load and **Reduce motion** takes priority.
 
-Search across all eight sections in your language. Under **Appearance**, choose System, Light, Dark, [Dusk](./docs/screenshots/settings-dusk.png), New Year, Graphite, Nordic, [Aurora](./docs/screenshots/appearance-aurora.ru.png), Forest, [Paper](./docs/screenshots/appearance-paper.ru.png), Midnight or Autumn. The screenshot shortcut, frame timing, export quality, destination and recording duration share one section.
+With **New Year** and **Standard** effects, snow falls beside the garland. Add a card to the queue and a snowflake travels above the cards to the Queue tab. In a vertical list, an underline opens inside the tab to keep the first row readable. The lights pause when you switch to another window. On smaller screens the decorations give way to the controls and keyboard shortcuts.
+
+Search across all eight sections in your language. Type a theme name to highlight its tile. Use ↑ and ↓ for matching sections, Enter to focus a result and Esc to clear the search and return. The gallery previews all twelve themes. Click a drawing to try it. [Compare the header, card gallery and panel artwork](./docs/screenshots/panel-theme-art.png). Under **Appearance**, choose System, Light, Dark, [Dusk](./docs/screenshots/settings-dusk.png), New Year, Graphite, Nordic, [Aurora](./docs/screenshots/appearance-aurora.ru.png), Forest, [Paper](./docs/screenshots/appearance-paper.ru.png), Midnight or Autumn. The screenshot shortcut, frame timing, export quality, destination and recording duration share one section.
 
 [Watch card actions](./docs/screenshots/card-actions.ru.webp) to see how the plus becomes a check when you queue a clip. [Watch settings navigation](./docs/screenshots/settings-actions.ru.webp) to see the selected section, switches and menus respond. The selection moves immediately and the text and buttons stay in place. **Reduce motion** shows the final state directly.
 

@@ -94,11 +94,15 @@ public sealed partial class CaptureWorkflowTests
             Click(window, editor, "TextGoal");
             window.UpdateLayout();
             Click(window, editor, "ReviewTextButton");
-            await source.Finished.WaitAsync(token);
+            await WaitForRetryAsync(window, editor, source, token);
             Assert.Equal(1, scenario.OcrCalls);
             Assert.Equal(0, writes);
             Assert.Equal(FeedbackKind.Failure, Assert.Single(scenario.Feedback).Kind);
             Assert.False(editor.IsRecognizingText);
+            Assert.Equal(new LocalizationService()["shot.retry.text"], editor.GetControl<TextBlock>("GoalStatus").Text);
+            Click(window, editor, "CancelButton");
+            await source.Finished.WaitAsync(token);
+            Assert.Equal(0, writes);
         });
 
     /// <summary>Both capture paths export the top row even when tools must avoid a camera housing.</summary>
@@ -975,7 +979,7 @@ public sealed partial class CaptureWorkflowTests
     /// <param name="captureHistory">Whether to retain synthetic history entries for clipboard assertions</param>
     private static async Task InEditorAsync(ScreenshotTiming timing, Func<Window, ScreenshotOverlayWindow, Frames,
         FeedbackCaptureTests.CaptureScenario, AppSettings, CancellationToken, Task> check, bool missingDestination = false,
-        string? testEncoder = null, bool captureHistory = false)
+        string? testEncoder = null, bool captureHistory = false, TimeProvider? clipboardClock = null)
     {
         var session = HeadlessTestHost.For<ScreenshotEditorTests.ScreenshotEditorApplication>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -983,7 +987,7 @@ public sealed partial class CaptureWorkflowTests
         await session.Dispatch<bool>(async () =>
         {
             var directory = Directory.CreateTempSubdirectory("capture-workflow-");
-            await using var scenario = new FeedbackCaptureTests.CaptureScenario(captureHistory: captureHistory);
+            await using var scenario = new FeedbackCaptureTests.CaptureScenario(captureHistory: captureHistory, clipboardClock: clipboardClock);
             var settings = new AppSettings
             {
                 ScreenshotTiming = timing, ScreenshotFolder = directory.FullName, ScreenshotQuality = 100,
@@ -994,6 +998,7 @@ public sealed partial class CaptureWorkflowTests
                 settings.ScreenshotFolder = Path.Combine(directory.FullName, "disconnected");
             }
             var source = new Frames();
+            var opened = 0;
             var editor = new ScreenshotOverlayWindow(
                 screenCapture: source,
                 l10n: new LocalizationService(),
@@ -1001,7 +1006,10 @@ public sealed partial class CaptureWorkflowTests
                 settings: settings,
                 feedback: scenario,
                 mp4Path: () => testEncoder,
-                writeMp4: RegionRecording.WriteMp4Async);
+                writeMp4: RegionRecording.WriteMp4Async)
+            {
+                HostShown = () => opened++
+            };
             var display = new Window();
             var bounds = display.Screens.Primary!.Bounds;
             display.Close();
@@ -1017,8 +1025,10 @@ public sealed partial class CaptureWorkflowTests
                 window.UpdateLayout();
 
                 source.Finished = running;
+                Assert.Equal(1, opened);
                 await check(window, editor, source, scenario, settings, token);
                 await running.WaitAsync(token);
+                Assert.Equal(1, opened);
                 return true;
             }
             finally
@@ -1073,6 +1083,7 @@ public sealed partial class CaptureWorkflowTests
         public bool Missing;
         public bool Block;
         public bool Aborted;
+        public NativeScreenCaptureWorker? Worker;
         public Task Finished = Task.CompletedTask;
         public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Func<PixelRect> Bounds = () => new PixelRect(
@@ -1097,7 +1108,10 @@ public sealed partial class CaptureWorkflowTests
                 return null;
             }
             var bounds = Bounds();
-            return MakeFrame(bounds.Width, bounds.Height) with { DesktopOrigin = new ScreenPoint(bounds.X, bounds.Y) };
+            var frame = Worker is null
+                ? MakeFrame(bounds.Width, bounds.Height)
+                : await Worker.TryRunAsync(() => MakeFrame(bounds.Width, bounds.Height), cancellationToken).ConfigureAwait(false);
+            return frame is null ? null : frame with { DesktopOrigin = new ScreenPoint(bounds.X, bounds.Y) };
         }
 
         /// <summary>Emulates macOS region capture at two native pixels per point.</summary>

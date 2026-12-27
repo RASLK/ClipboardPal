@@ -9,7 +9,7 @@ using ClipboardPal.Core.Services;
 namespace ClipboardPal;
 
 /// <summary>Edits reusable template definitions and previews a private, disposable fill session.</summary>
-public partial class ClipTemplatesWindow : Window
+internal partial class ClipTemplatesWindow : Window
 {
     private readonly string? _selectedText;
     private readonly ILocalizationService _l10n;

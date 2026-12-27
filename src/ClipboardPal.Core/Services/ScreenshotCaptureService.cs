@@ -4,6 +4,9 @@ using ClipboardPal.Core.ViewModels;
 
 namespace ClipboardPal.Core.Services;
 
+/// <summary>Separates an empty recognition from a clipboard attempt whose outcome may still be unknown.</summary>
+public readonly record struct TextCaptureResult(string? CopiedText, bool ClipboardAttempted);
+
 /// <summary>
 /// Saves the result of the hotkey screenshot overlay: the annotated crop as an image clip, and
 /// (optionally) its OCR text as a separate clip. Mirrors <see cref="RegionOcrService"/>'s
@@ -96,6 +99,11 @@ public sealed class ScreenshotCaptureService
     /// <param name="cancellationToken">Cancellation for recognition and the clipboard write</param>
     /// <returns>The copied text, or null when no text was available or the clipboard write failed</returns>
     public async Task<string?> RecognizeAndSaveTextAsync(
+        byte[] png, ScreenPoint? anchor = null, bool flashOnSuccess = true, CancellationToken cancellationToken = default) =>
+        (await CaptureTextAsync(png, anchor, flashOnSuccess, cancellationToken).ConfigureAwait(false)).CopiedText;
+
+    /// <summary>Reports whether recognition reached the clipboard so the editor can explain a missing receipt.</summary>
+    public async Task<TextCaptureResult> CaptureTextAsync(
         byte[] png, ScreenPoint? anchor = null, bool flashOnSuccess = true, CancellationToken cancellationToken = default)
     {
         var result = await RecognizeAsync(png, anchor, cancellationToken).ConfigureAwait(false);
@@ -107,10 +115,11 @@ public sealed class ScreenshotCaptureService
                 ? (string.IsNullOrWhiteSpace(result.Error) ? _l10n["ocr.error.failed"] : result.Error)
                 : _l10n["ocr.error.noText"];
             _feedback.Flash(FeedbackKind.Failure, anchor, message);
-            return null;
+            return new(null, ClipboardAttempted: false);
         }
 
-        return await PublishTextAsync(text, anchor, flashOnSuccess, cancellationToken).ConfigureAwait(false);
+        var copied = await PublishTextAsync(text, anchor, flashOnSuccess, cancellationToken).ConfigureAwait(false);
+        return new(copied, ClipboardAttempted: true);
     }
 
     /// <summary>Keeps recognition private until the review explicitly confirms the text to publish.</summary>
@@ -255,6 +264,20 @@ public sealed class ScreenshotCaptureService
     /// <param name="text">The recognized text already published to the clipboard</param>
     /// <param name="reviewed">Whether the user confirmed the exact characters in the OCR editor</param>
     private async Task SaveTextInHistoryAsync(string text, bool reviewed = false)
+    {
+        try
+        {
+            await ArchiveConfirmedTextAsync(text, reviewed).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Publication is irreversible. A failed archive must never ask the editor to submit the text again.
+            _feedback.Flash(FeedbackKind.Failure, caption: _l10n["screenshot.error.history"]);
+        }
+    }
+
+    /// <summary>Archives the confirmed clipboard value through the appropriate history path.</summary>
+    private async Task ArchiveConfirmedTextAsync(string text, bool reviewed)
     {
         await _main.HistoryLoaded.ConfigureAwait(false);
         var item = new ClipItem

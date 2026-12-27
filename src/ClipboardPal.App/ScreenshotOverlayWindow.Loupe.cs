@@ -8,7 +8,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class ScreenshotOverlayWindow
+internal partial class ScreenshotOverlayWindow
 {
     private const string LoupeRedactionClass = "redaction";
     private Task _loupeLoad = Task.CompletedTask;
@@ -87,7 +87,7 @@ public partial class ScreenshotOverlayWindow
         {
             return "shot.loupe.redaction";
         }
-        if (_frozen is not { } png || !FrozenFrame.IsVisible || _showingBurst || _frameError)
+        if (_frozen is not { } png || !FrozenFrame.IsVisible || IsCroppedFrame || _frameError)
         {
             return "shot.loupe.frozen";
         }

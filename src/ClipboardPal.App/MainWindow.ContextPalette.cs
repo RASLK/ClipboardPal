@@ -5,7 +5,7 @@ using ClipboardPal.Core.Services;
 
 namespace ClipboardPal;
 
-public partial class MainWindow
+internal partial class MainWindow
 {
     private const int MaxPaletteDetectionCharacters = 2 * 1024 * 1024;
     private CancellationTokenSource? _paletteDetection;

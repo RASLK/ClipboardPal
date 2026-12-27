@@ -8,7 +8,7 @@ using ClipboardPal.Platform;
 
 namespace ClipboardPal;
 
-public partial class DiagnosticsWindow : Window
+internal partial class DiagnosticsWindow : Window
 {
     private readonly AppDiagnostics _diagnostics;
     private readonly ILocalizationService _l10n;
@@ -71,10 +71,16 @@ public partial class DiagnosticsWindow : Window
     {
         var state = _diagnostics.Snapshot();
         UptimeText.Text = FormatUptime(state.Uptime);
-        MemoryText.Text = Format("diag.memory.value", state.WorkingSetBytes / (1024d * 1024));
+        MemoryText.Text = Format("diag.memory.value", state.WorkingSetBytes / (1024d * 1024)) +
+            Environment.NewLine + Format("diag.managed", state.ManagedBytes / (1024d * 1024));
         ResponsivenessText.Text = state.UiLast is { } last && state.UiMax is { } max
             ? Format("diag.ui.samples", (long)last.TotalMilliseconds, (long)max.TotalMilliseconds, state.UiDelayedSamples, state.UiSamples)
             : _l10n["diag.ui.waiting"];
+        if (state.UiP95 is { } p95)
+        {
+            ResponsivenessText.Text += Environment.NewLine + Format("diag.ui.window", state.UiWindowSamples,
+                (long)p95.TotalMilliseconds);
+        }
         if (state.UiPending is { } pending && pending >= AppDiagnostics.DelayThreshold)
         {
             ResponsivenessText.Text += Environment.NewLine + Format("diag.ui.pending", (long)pending.TotalMilliseconds);
