@@ -31,7 +31,7 @@ public sealed partial class CaptureWorkflowTests
             }
             else
             {
-                PressCaptureCopy(window);
+                PressCaptureCopy(window, closesEditor: true);
             }
 
             await source.Finished.WaitAsync(token);
@@ -65,7 +65,7 @@ public sealed partial class CaptureWorkflowTests
             window.KeyRelease(Key.C, copy, PhysicalKey.C, null);
             Assert.Equal(0, writes);
             Assert.Equal(1, source.Count);
-            PressCaptureCopy(window, RawInputModifiers.Shift);
+            PressCaptureCopy(window, closesEditor: false, extra: RawInputModifiers.Shift);
             Assert.True(window.IsVisible);
 
             foreach (var name in new[] { "PrecisionButton", "ExportOptions", "RecordingOptions" })
@@ -87,7 +87,7 @@ public sealed partial class CaptureWorkflowTests
                     Assert.True(width.Focus());
                     width.SelectAll();
                 }
-                PressCaptureCopy(window);
+                PressCaptureCopy(window, closesEditor: false);
                 Assert.True(button.Flyout.IsOpen);
                 Assert.True(window.IsVisible);
                 Assert.Equal(0, writes);
@@ -98,19 +98,25 @@ public sealed partial class CaptureWorkflowTests
 
             editor.Focus();
             Assert.Equal(0, writes);
-            PressCaptureCopy(window);
+            PressCaptureCopy(window, closesEditor: true);
             await source.Finished.WaitAsync(token);
             Assert.Equal(1, writes);
             Assert.Equal(2, source.Count);
         });
 
-    /// <summary>Emulates a full press of the platform copy chord and any extra test modifier.</summary>
+    /// <summary>Releases the copy chord only for actions that leave the editor open.</summary>
     /// <param name="window">Headless window receiving the key event</param>
+    /// <param name="closesEditor">Whether the key press confirms the capture and ends the session</param>
     /// <param name="extra">Optional modifiers used to test a different chord</param>
-    private static void PressCaptureCopy(Window window, RawInputModifiers extra = RawInputModifiers.None)
+    private static void PressCaptureCopy(Window window, bool closesEditor, RawInputModifiers extra = RawInputModifiers.None)
     {
         var modifiers = extra | (OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
         window.KeyPress(Key.C, modifiers, PhysicalKey.C, null);
-        window.KeyRelease(Key.C, modifiers, PhysicalKey.C, null);
+        // Headless KeyRelease pumps the dispatcher before resolving the window, so even
+        // a visible editor can finish confirmation and lose its platform handle mid-call.
+        if (!closesEditor)
+        {
+            window.KeyRelease(Key.C, modifiers, PhysicalKey.C, null);
+        }
     }
 }
